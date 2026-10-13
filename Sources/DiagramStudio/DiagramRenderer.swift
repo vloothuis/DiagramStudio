@@ -1,0 +1,318 @@
+import Foundation
+import CryptoKit
+import zlib
+
+/// Renderer plugins take source text and return SVG. Add another diagram family
+/// by implementing this protocol and registering it in RendererRegistry.
+protocol DiagramRenderer {
+    var id: String { get }
+    var displayName: String { get }
+    func render(_ source: String) async throws -> String
+}
+
+enum RendererError: LocalizedError {
+    case jarMissing
+    case javaMissing
+    case renderFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .jarMissing: return "Choose a local PlantUML JAR in Settings to render diagrams."
+        case .javaMissing: return "Java was not found. Install a Java runtime, then restart Diagram Studio."
+        case .renderFailed(let message): return message.isEmpty ? "PlantUML could not render this source." : message
+        }
+    }
+}
+
+enum PlantUMLDiagnostics {
+    static func summary(from data: Data) -> String {
+        guard let decoded = String(data: data, encoding: .utf8) else {
+            return "The diagram source could not be rendered. Check the highlighted source."
+        }
+
+        var text = decoded
+        for pattern in [#"(?is)<(script|style)\b[^>]*>.*?</\1>"#, #"(?s)<[^>]+>"#] {
+            if let regex = try? NSRegularExpression(pattern: pattern) {
+                text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: " ")
+            }
+        }
+        let entities = ["&nbsp;": " ", "&quot;": "\"", "&#39;": "'", "&apos;": "'", "&lt;": "<", "&gt;": ">", "&amp;": "&"]
+        for (entity, replacement) in entities { text = text.replacingOccurrences(of: entity, with: replacement) }
+        text = text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+        guard !text.isEmpty else { return "The diagram source could not be rendered. Check the highlighted source." }
+
+        // PlantUML prepends marketing and welcome text to its error responses.
+        // Prefer the actionable diagnostic and keep service metadata out of the UI.
+        if let range = text.range(of: #"(?i)cannot include\s+(.+)$"#, options: .regularExpression) {
+            let detail = String(text[range]).replacingOccurrences(of: #"(?i)^cannot include\s+"#, with: "", options: .regularExpression)
+            let line = lineNumber(in: text).map { "Line \($0): " } ?? ""
+            return "\(line)Could not include ‘\(detail)’. Check that the file exists and is accessible."
+        }
+        if let match = text.range(of: #"(?i)(syntax error[^.]*)(?:\.|$)"#, options: .regularExpression) {
+            let line = lineNumber(in: text).map { "Line \($0): " } ?? ""
+            return "\(line)\(text[match]). Check the highlighted diagram source."
+        }
+        return "The diagram source could not be rendered. Check the highlighted source."
+    }
+
+    static func lineNumber(in message: String) -> Int? {
+        guard let match = message.range(of: #"(?i)\bline\s+(\d+)"#, options: .regularExpression),
+              let number = Int(message[match].split(whereSeparator: { !$0.isNumber }).last ?? "") else { return nil }
+        return number
+    }
+}
+
+struct PlantUMLRenderer: DiagramRenderer {
+    let id = "plantuml"
+    let displayName = "PlantUML"
+    var jarPath: String? { UserDefaults.standard.string(forKey: "plantumlJarPath") }
+
+    func render(_ source: String) async throws -> String {
+        let data = try await request(source, format: "svg")
+        guard let svg = String(data: data, encoding: .utf8), svg.contains("<svg") else {
+            throw RendererError.renderFailed(PlantUMLDiagnostics.summary(from: data))
+        }
+        if let svgStart = svg.range(of: "<svg"),
+           svg[..<svgStart.lowerBound].localizedCaseInsensitiveContains("ERROR") {
+            throw RendererError.renderFailed(PlantUMLDiagnostics.summary(from: data))
+        }
+        return svg
+    }
+
+    func renderPNG(_ source: String) async throws -> Data {
+        try await request(source, format: "png")
+    }
+
+    func renderPDF(_ source: String) async throws -> Data {
+        let executable: String
+        let arguments: [String]
+        if let nativePath = UserDefaults.standard.string(forKey: "plantumlNativePath"),
+           FileManager.default.isExecutableFile(atPath: nativePath) {
+            executable = nativePath
+            arguments = ["-pipe", "-tpdf"]
+        } else {
+            guard let jarPath, FileManager.default.fileExists(atPath: jarPath) else { throw RendererError.jarMissing }
+            let java = ["/opt/homebrew/bin/java", "/usr/local/bin/java", "/usr/bin/java"].first {
+                FileManager.default.isExecutableFile(atPath: $0)
+            }
+            guard let java else { throw RendererError.javaMissing }
+            executable = java
+            arguments = ["-jar", jarPath, "-pipe", "-tpdf"]
+        }
+        return try await Task.detached {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: executable)
+            process.arguments = arguments
+            let input = Pipe(), output = Pipe(), errors = Pipe()
+            process.standardInput = input; process.standardOutput = output; process.standardError = errors
+            try process.run()
+            input.fileHandleForWriting.write(Data(source.utf8))
+            try? input.fileHandleForWriting.close()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            let message = errors.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0, data.starts(with: Data("%PDF".utf8)) else {
+                throw RendererError.renderFailed(String(decoding: message, as: UTF8.self))
+            }
+            return data
+        }.value
+    }
+
+    private func request(_ source: String, format: String) async throws -> Data {
+        let nativePath = UserDefaults.standard.string(forKey: "plantumlNativePath")
+        if let nativePath, FileManager.default.isExecutableFile(atPath: nativePath) {
+            return try await PlantUMLServer.shared.renderData(source, format: format, executable: nativePath, arguments: { port in
+                ["--http-server:\(port):127.0.0.1"]
+            })
+        }
+        guard let jarPath, FileManager.default.fileExists(atPath: jarPath) else { throw RendererError.jarMissing }
+        let candidates = ["/opt/homebrew/bin/java", "/usr/local/bin/java", "/usr/bin/java"]
+        guard let java = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            throw RendererError.javaMissing
+        }
+        return try await PlantUMLServer.shared.renderData(source, format: format, executable: java, arguments: { port in
+            ["-jar", jarPath, "-picoweb:\(port):127.0.0.1"]
+        })
+    }
+}
+
+/// Holds one local PlantUML process open for the lifetime of the app. Edits are
+/// sent over loopback HTTP, so the native image/JVM startup cost is paid once.
+actor PlantUMLServer {
+    static let shared = PlantUMLServer()
+    private var process: Process?
+    private var baseURL: URL?
+    private var requestInProgress = false
+    private var requestWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func renderData(_ source: String, format: String, executable: String, arguments: (Int) -> [String]) async throws -> Data {
+        await acquireRequestSlot()
+        do {
+            let data = try await renderDataUnlocked(source, format: format, executable: executable, arguments: arguments)
+            releaseRequestSlot()
+            return data
+        } catch {
+            releaseRequestSlot()
+            throw error
+        }
+    }
+
+    private func renderDataUnlocked(_ source: String, format: String, executable: String, arguments: (Int) -> [String]) async throws -> Data {
+        if process?.isRunning != true || baseURL == nil {
+            try start(executable: executable, arguments: arguments)
+            try await waitUntilReady()
+        }
+        guard let baseURL else { throw RendererError.renderFailed("The local PlantUML server did not start.") }
+        let encoded = try PlantUMLServer.encode(source)
+        guard let url = URL(string: "plantuml/\(format)/\(encoded)", relativeTo: baseURL)?.absoluteURL else {
+            throw RendererError.renderFailed("Could not prepare the local PlantUML request.")
+        }
+        let (data, response) = try await URLSession.shared.data(from: url)
+        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? -1
+        guard statusCode == 200 else {
+            throw RendererError.renderFailed(PlantUMLDiagnostics.summary(from: data))
+        }
+        return data
+    }
+
+    private func acquireRequestSlot() async {
+        if !requestInProgress {
+            requestInProgress = true
+            return
+        }
+        await withCheckedContinuation { continuation in
+            requestWaiters.append(continuation)
+        }
+    }
+
+    private func releaseRequestSlot() {
+        if requestWaiters.isEmpty {
+            requestInProgress = false
+        } else {
+            requestWaiters.removeFirst().resume()
+        }
+    }
+
+    func stop() {
+        process?.terminate()
+        process = nil
+        self.baseURL = nil
+    }
+
+    private func start(executable: String, arguments: (Int) -> [String]) throws {
+        let port = Int.random(in: 43000...59000)
+        let server = Process()
+        server.executableURL = URL(fileURLWithPath: executable)
+        server.arguments = arguments(port)
+        server.standardOutput = FileHandle.nullDevice
+        server.standardError = FileHandle.nullDevice
+        try server.run()
+        process = server
+        baseURL = URL(string: "http://127.0.0.1:\(port)/")!
+    }
+
+    private func waitUntilReady() async throws {
+        guard let baseURL else { throw RendererError.renderFailed("No local PlantUML server address.") }
+        for _ in 0..<50 {
+            if process?.isRunning != true { break }
+            do {
+                var request = URLRequest(url: baseURL)
+                request.timeoutInterval = 0.5
+                let (_, response) = try await URLSession.shared.data(for: request)
+                if (response as? HTTPURLResponse)?.statusCode == 200 { return }
+            } catch { }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        process?.terminate()
+        process = nil
+        self.baseURL = nil
+        throw RendererError.renderFailed("PlantUML's local server did not become ready.")
+    }
+
+    private static func encode(_ source: String) throws -> String {
+        let input = Array(source.utf8)
+        var compressed = [UInt8](repeating: 0, count: Int(compressBound(uLong(input.count))))
+        var compressedLength = uLong(compressed.count)
+        let result = input.withUnsafeBytes { inputBuffer in
+            compressed.withUnsafeMutableBytes { outputBuffer in
+                compress2(outputBuffer.bindMemory(to: Bytef.self).baseAddress,
+                          &compressedLength,
+                          inputBuffer.bindMemory(to: Bytef.self).baseAddress,
+                          uLong(input.count), Z_BEST_COMPRESSION)
+            }
+        }
+        guard result == Z_OK, compressedLength > 6 else {
+            throw RendererError.renderFailed("Could not encode the PlantUML source for local rendering.")
+        }
+        // PlantUML URLs contain raw DEFLATE data (the zlib wrapper is removed)
+        // and use a URL-safe Base64 alphabet without '=' padding.
+        let deflate = compressed[2..<Int(compressedLength - 4)]
+        let alphabet = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_")
+        var encoded = String()
+        encoded.reserveCapacity((deflate.count * 4 + 2) / 3)
+        var index = deflate.startIndex
+        while index < deflate.endIndex {
+            let remaining = deflate.distance(from: index, to: deflate.endIndex)
+            let a = Int(deflate[index]); index = deflate.index(after: index)
+            let b = remaining > 1 ? Int(deflate[index]) : 0
+            if remaining > 1 { index = deflate.index(after: index) }
+            let c = remaining > 2 ? Int(deflate[index]) : 0
+            if remaining > 2 { index = deflate.index(after: index) }
+            let values = [a >> 2, ((a & 3) << 4) | (b >> 4), ((b & 15) << 2) | (c >> 6), c & 63]
+            for value in values.prefix(remaining + 1) { encoded.append(alphabet[value]) }
+        }
+        return encoded
+    }
+}
+
+enum PlantUMLInstaller {
+    private struct Release: Decodable { let assets: [Asset] }
+    private struct Asset: Decodable { let name: String; let browser_download_url: URL; let digest: String? }
+
+    static func installLatest() async throws -> String {
+        #if !arch(arm64)
+        throw NSError(domain: "DiagramStudio", code: 2, userInfo: [NSLocalizedDescriptionKey: "The official native download currently targets Apple Silicon. On Intel Macs, select a PlantUML JAR and use Java."])
+        #endif
+        let api = URL(string: "https://api.github.com/repos/plantuml/plantuml/releases/latest")!
+        var request = URLRequest(url: api)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        let (metadata, _) = try await URLSession.shared.data(for: request)
+        let release = try JSONDecoder().decode(Release.self, from: metadata)
+        guard let asset = release.assets.first(where: { $0.name.hasPrefix("native-plantuml-macos-arm64-") && $0.name.hasSuffix(".zip") }),
+              let digest = asset.digest, digest.hasPrefix("sha256:") else {
+            throw NSError(domain: "DiagramStudio", code: 3, userInfo: [NSLocalizedDescriptionKey: "GitHub's latest stable release did not include a verifiable Apple Silicon binary."])
+        }
+        let (archiveURL, _) = try await URLSession.shared.download(from: asset.browser_download_url)
+        let archiveData = try Data(contentsOf: archiveURL)
+        let actual = SHA256.hash(data: archiveData).map { String(format: "%02x", $0) }.joined()
+        guard actual == String(digest.dropFirst("sha256:".count)) else {
+            throw NSError(domain: "DiagramStudio", code: 4, userInfo: [NSLocalizedDescriptionKey: "The downloaded PlantUML file did not pass its SHA-256 check."])
+        }
+        let version = asset.name.replacingOccurrences(of: "native-plantuml-macos-arm64-", with: "").replacingOccurrences(of: ".zip", with: "")
+        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("DiagramStudio/engines/plantuml/\(version)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let extracted = root.appendingPathComponent("plantuml")
+        try? FileManager.default.removeItem(at: extracted)
+        let tempZip = root.appendingPathComponent("download.zip")
+        try archiveData.write(to: tempZip, options: .atomic)
+        let unzip = Process(); unzip.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        unzip.arguments = ["-oq", tempZip.path, "-d", root.path]
+        let errors = Pipe(); unzip.standardError = errors
+        try unzip.run(); unzip.waitUntilExit()
+        try? FileManager.default.removeItem(at: tempZip)
+        guard unzip.terminationStatus == 0, FileManager.default.fileExists(atPath: extracted.path) else {
+            throw NSError(domain: "DiagramStudio", code: 5, userInfo: [NSLocalizedDescriptionKey: "Could not unpack the PlantUML download."])
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: extracted.path)
+        UserDefaults.standard.set(extracted.path, forKey: "plantumlNativePath")
+        return version
+    }
+}
+
+struct RendererRegistry {
+    private let renderers: [String: any DiagramRenderer] = ["plantuml": PlantUMLRenderer()]
+    var ids: [String] { Array(renderers.keys).sorted() }
+    func renderer(for id: String) -> (any DiagramRenderer)? { renderers[id] }
+    func displayName(for id: String) -> String { renderers[id]?.displayName ?? id }
+}

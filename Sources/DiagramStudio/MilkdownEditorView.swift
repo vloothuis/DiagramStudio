@@ -1,0 +1,317 @@
+import AppKit
+import SwiftUI
+import WebKit
+
+struct MilkdownEditorView: NSViewRepresentable {
+    let markdown: String
+    let command: String
+    let commandPayload: String
+    let commandSequence: Int
+    let deferDocumentUpdate: Bool
+    let focusedDiagramUpdate: FocusedDiagramUpdate?
+    let onFormattingState: (MarkdownFormattingState) -> Void
+    let onChange: (String) -> Void
+    let onDiagramFocus: (Int) -> Void
+    let onDiagramRenderFailure: (Int, String, Int?) -> Void
+    let onError: (String) -> Void
+    let onReady: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onFormattingState: onFormattingState, onChange: onChange, onDiagramFocus: onDiagramFocus, onDiagramRenderFailure: onDiagramRenderFailure, onError: onError, onReady: onReady)
+    }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.setURLSchemeHandler(PlantUMLImageSchemeHandler(), forURLScheme: "diagramstudio")
+        let controller = configuration.userContentController
+        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "diagramFocus", "formattingState", "diagramRenderFailed"] {
+            controller.add(context.coordinator, name: name)
+        }
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.navigationDelegate = context.coordinator
+        webView.setValue(false, forKey: "drawsBackground")
+        context.coordinator.webView = webView
+
+        if let page = Bundle.module.url(forResource: "index", withExtension: "html", subdirectory: "Milkdown") {
+            webView.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+        } else {
+            context.coordinator.onError("The bundled Milkdown editor could not be found.")
+        }
+        return webView
+    }
+
+    func updateNSView(_ webView: WKWebView, context: Context) {
+        context.coordinator.onFormattingState = onFormattingState
+        context.coordinator.onChange = onChange
+        context.coordinator.onDiagramFocus = onDiagramFocus
+        context.coordinator.onDiagramRenderFailure = onDiagramRenderFailure
+        context.coordinator.onError = onError
+        context.coordinator.onReady = onReady
+        context.coordinator.update(markdown: markdown, command: command, payload: commandPayload, sequence: commandSequence, applyMarkdown: !deferDocumentUpdate, focusedDiagramUpdate: focusedDiagramUpdate)
+    }
+
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+        weak var webView: WKWebView?
+        var onFormattingState: (MarkdownFormattingState) -> Void
+        var onChange: (String) -> Void
+        var onDiagramFocus: (Int) -> Void
+        var onDiagramRenderFailure: (Int, String, Int?) -> Void
+        var onError: (String) -> Void
+        private var editorReady = false
+        private var desiredMarkdown: String?
+        private var lastEditorMarkdown: String?
+        private var lastCommandSequence = 0
+        private var lastFocusedDiagramUpdate: FocusedDiagramUpdate?
+        var onReady: () -> Void
+
+        init(onFormattingState: @escaping (MarkdownFormattingState) -> Void,
+             onChange: @escaping (String) -> Void,
+             onDiagramFocus: @escaping (Int) -> Void,
+             onDiagramRenderFailure: @escaping (Int, String, Int?) -> Void,
+             onError: @escaping (String) -> Void,
+             onReady: @escaping () -> Void) {
+            self.onFormattingState = onFormattingState
+            self.onChange = onChange
+            self.onDiagramFocus = onDiagramFocus
+            self.onDiagramRenderFailure = onDiagramRenderFailure
+            self.onError = onError
+            self.onReady = onReady
+        }
+
+        func update(markdown: String, command: String, payload: String, sequence: Int, applyMarkdown: Bool, focusedDiagramUpdate: FocusedDiagramUpdate?) {
+            desiredMarkdown = markdown
+            guard editorReady else { return }
+            if applyMarkdown && markdown != lastEditorMarkdown { setMarkdown(markdown) }
+            if let focusedDiagramUpdate, focusedDiagramUpdate != lastFocusedDiagramUpdate {
+                lastFocusedDiagramUpdate = focusedDiagramUpdate
+                setFocusedDiagramSource(focusedDiagramUpdate)
+            }
+            if focusedDiagramUpdate == nil { lastFocusedDiagramUpdate = nil }
+            if sequence != lastCommandSequence {
+                lastCommandSequence = sequence
+                runCommand(command, payload: payload)
+            }
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            switch message.name {
+            case "milkdownReady":
+                editorReady = true
+                if let desiredMarkdown { setMarkdown(desiredMarkdown) }
+                onReady()
+            case "milkdownFailed":
+                onError(String(describing: message.body))
+            case "milkdownState":
+                if let state = message.body as? [String: Any],
+                   let sourceCharacters = state["sourceCharacters"] as? Int,
+                   let renderedBlocks = state["renderedBlocks"] as? Int,
+                   sourceCharacters > 0, renderedBlocks == 0 {
+                    onError("Milkdown received \(sourceCharacters) characters but rendered no document blocks.")
+                }
+            case "formattingState":
+                if let values = message.body as? [String: Any] {
+                    onFormattingState(MarkdownFormattingState(values))
+                }
+            case "markdownChanged":
+                guard let value = message.body as? String else { return }
+                lastEditorMarkdown = value
+                if value != desiredMarkdown {
+                    desiredMarkdown = value
+                    onChange(value)
+                }
+            case "diagramFocus":
+                if let number = message.body as? NSNumber { onDiagramFocus(number.intValue) }
+            case "diagramRenderFailed":
+                guard let failure = message.body as? [String: Any],
+                      let index = failure["index"] as? Int,
+                      let message = failure["message"] as? String else { return }
+                onDiagramRenderFailure(index, message, failure["line"] as? Int)
+            default:
+                break
+            }
+        }
+
+        private func setMarkdown(_ value: String) {
+            lastEditorMarkdown = value
+            guard let argument = Self.jsonString(value) else { return }
+            webView?.evaluateJavaScript("window.diagramStudio?.setMarkdown(\(argument))")
+        }
+
+        private func runCommand(_ command: String, payload: String) {
+            guard let command = Self.jsonString(command), let payload = Self.jsonString(payload) else { return }
+            webView?.evaluateJavaScript("window.diagramStudio?.command(\(command), \(payload))")
+        }
+
+        private func setFocusedDiagramSource(_ update: FocusedDiagramUpdate) {
+            guard let source = Self.jsonString(update.source) else { return }
+            webView?.evaluateJavaScript("window.diagramStudio?.setDiagramSource(\(update.index), \(source))")
+        }
+
+        private static func jsonString(_ value: String) -> String? {
+            guard let data = try? JSONEncoder().encode(value) else { return nil }
+            return String(data: data, encoding: .utf8)
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url,
+               url.scheme == "http" || url.scheme == "https" {
+                NSWorkspace.shared.open(url)
+                decisionHandler(.cancel)
+            } else {
+                decisionHandler(.allow)
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            onError("Could not load the Milkdown editor: \(error.localizedDescription)")
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            onError("Could not load the Milkdown editor: \(error.localizedDescription)")
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let self, !self.editorReady else { return }
+                self.onError("Milkdown's local editor script did not initialize.")
+            }
+        }
+    }
+}
+
+struct FocusedDiagramUpdate: Equatable {
+    let index: Int
+    let source: String
+}
+
+struct MarkdownFormattingState: Equatable {
+    var blockStyle = "paragraph"
+    var bold = false
+    var italic = false
+    var strikethrough = false
+    var inlineCode = false
+    var link = false
+    var bulletList = false
+    var orderedList = false
+    var taskList = false
+    var blockquote = false
+    var inTable = false
+
+    init() {}
+
+    init(_ values: [String: Any]) {
+        blockStyle = values["blockStyle"] as? String ?? "paragraph"
+        bold = values["bold"] as? Bool ?? false
+        italic = values["italic"] as? Bool ?? false
+        strikethrough = values["strikethrough"] as? Bool ?? false
+        inlineCode = values["inlineCode"] as? Bool ?? false
+        link = values["link"] as? Bool ?? false
+        bulletList = values["bulletList"] as? Bool ?? false
+        orderedList = values["orderedList"] as? Bool ?? false
+        taskList = values["taskList"] as? Bool ?? false
+        blockquote = values["blockquote"] as? Bool ?? false
+        inTable = values["inTable"] as? Bool ?? false
+    }
+}
+
+@MainActor
+private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
+    private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        let key = ObjectIdentifier(urlSchemeTask as AnyObject)
+        let task = Task { [weak self] in
+            guard let self else { return }
+            let image: Data
+            do {
+                guard let source = Self.source(from: urlSchemeTask.request.url) else {
+                    throw RendererError.renderFailed("The diagram image URL could not be decoded.")
+                }
+                let components = urlSchemeTask.request.url?.pathComponents ?? []
+                guard urlSchemeTask.request.url?.host == "render",
+                      components.count >= 3,
+                      let renderer = RendererRegistry().renderer(for: components[1]) else {
+                    throw RendererError.renderFailed("The requested diagram renderer is not available.")
+                }
+                image = Data(try await renderer.render(source).utf8)
+            } catch {
+                image = Data(Self.errorSVG(error.localizedDescription).utf8)
+            }
+            guard !Task.isCancelled else { return }
+            let url = urlSchemeTask.request.url ?? URL(string: "diagramstudio://render/plantuml/error")!
+            let response = URLResponse(url: url, mimeType: "image/svg+xml", expectedContentLength: image.count, textEncodingName: "utf-8")
+            urlSchemeTask.didReceive(response)
+            urlSchemeTask.didReceive(image)
+            if let svg = String(data: image, encoding: .utf8), svg.contains("data-diagramstudio-error=\"") {
+                let message = Self.errorMessage(from: svg)
+                var payload: [String: Any] = ["message": message, "url": urlSchemeTask.request.url?.absoluteString ?? ""]
+                if let line = Self.errorLine(from: svg) ?? PlantUMLDiagnostics.lineNumber(in: message) { payload["line"] = line }
+                if let json = Self.jsonString(payload) {
+                    _ = try? await webView.evaluateJavaScript("window.diagramStudio?.reportDiagramError(\(json))")
+                }
+            } else if let encodedURL = try? JSONEncoder().encode(url.absoluteString),
+                      let jsonURL = String(data: encodedURL, encoding: .utf8) {
+                // A valid render can finish after the source editor already cleared
+                // the previous error. Resolve the current card by its image URL so
+                // this success only clears the matching (current) diagram.
+                let script = "(() => { const clear = () => { const card = [...document.querySelectorAll('.plantuml-card')].find(card => card.querySelector('img')?.src === \(jsonURL)); if (!card) return; card.classList.remove('has-error', 'source-edited'); delete card.dataset.diagramError; delete card.dataset.diagramErrorLine; const indicator = card.querySelector('.plantuml-error-indicator'); if (indicator) indicator.hidden = true; }; requestAnimationFrame(clear); setTimeout(clear, 120); })()"
+                _ = try? await webView.evaluateJavaScript(script)
+            }
+            urlSchemeTask.didFinish()
+            tasks[key] = nil
+        }
+        tasks[key] = task
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
+        let key = ObjectIdentifier(urlSchemeTask as AnyObject)
+        tasks[key]?.cancel()
+        tasks[key] = nil
+    }
+
+    private static func source(from url: URL?) -> String? {
+        guard let url else { return nil }
+        guard url.host == "render", url.pathComponents.count >= 3 else { return nil }
+        var token = url.pathComponents[2]
+        guard !token.isEmpty else { return nil }
+        token = token.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        token += String(repeating: "=", count: (4 - token.count % 4) % 4)
+        guard let data = Data(base64Encoded: token) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func errorSVG(_ message: String) -> String {
+        let escaped = message.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+        let width = 620
+        let text = String(escaped.prefix(140))
+        let token = Data(message.utf8).base64EncodedString()
+        let lineAttribute = PlantUMLDiagnostics.lineNumber(in: message).map { " data-error-line=\"\($0)\"" } ?? ""
+        return "<svg xmlns=\"http://www.w3.org/2000/svg\" data-diagramstudio-error=\"\(token)\"\(lineAttribute) width=\"\(width)\" height=\"112\" viewBox=\"0 0 \(width) 112\"><rect x=\"1\" y=\"1\" width=\"618\" height=\"110\" rx=\"10\" fill=\"#ffffff\" stroke=\"#b9c2cc\"/><text x=\"18\" y=\"32\" font-family=\"-apple-system, sans-serif\" font-size=\"15\" font-weight=\"600\" fill=\"#a15c00\">Diagram could not be rendered</text><text x=\"18\" y=\"57\" font-family=\"-apple-system, sans-serif\" font-size=\"12\" fill=\"#202124\">\(text)</text><text x=\"18\" y=\"88\" font-family=\"-apple-system, sans-serif\" font-size=\"12\" font-weight=\"600\" fill=\"#315f9b\">Click diagram to open source and error details</text></svg>"
+    }
+
+    private static func errorMessage(from svg: String) -> String {
+        guard let range = svg.range(of: #"data-diagramstudio-error=\"([^\"]+)\""#, options: .regularExpression) else {
+            return "PlantUML could not render this diagram."
+        }
+        let token = String(svg[range]).dropFirst("data-diagramstudio-error=\"".count).dropLast()
+        guard let data = Data(base64Encoded: String(token)),
+              let message = String(data: data, encoding: .utf8) else {
+            return "PlantUML could not render this diagram."
+        }
+        return message
+    }
+
+    private static func errorLine(from svg: String) -> Int? {
+        guard let match = svg.range(of: #"data-error-line=\"(\d+)\""#, options: .regularExpression) else { return nil }
+        let number = String(svg[match]).dropFirst("data-error-line=\"".count).dropLast()
+        return Int(number)
+    }
+
+    private static func jsonString(_ value: [String: Any]) -> String? {
+        guard let data = try? JSONSerialization.data(withJSONObject: value) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}

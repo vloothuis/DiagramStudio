@@ -1,0 +1,45 @@
+:root {
+  color-scheme: light dark;
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body, #editor { min-height: 100%; margin: 0; }
+body { color: CanvasText; background: Canvas; }
+#editor { width: 100%; min-height: 100vh; padding: 28px clamp(22px, 6vw, 84px) 90px; }
+.milkdown { width: 100%; max-width: 980px; margin: 0 auto; }
+.milkdown { --crepe-color-background: Canvas; background: Canvas; color: CanvasText; }
+.milkdown .ProseMirror { padding: 60px 48px; }
+.milkdown .editor { min-height: calc(100vh - 118px); outline: none; }
+.milkdown h1, .milkdown h2, .milkdown h3, .milkdown h4 { line-height: 1.25; }
+.milkdown h1 { border-bottom: 1px solid color-mix(in srgb, CanvasText 16%, transparent); padding-bottom: .3em; }
+.milkdown blockquote { border-left: 3px solid color-mix(in srgb, CanvasText 32%, transparent); color: color-mix(in srgb, CanvasText 78%, transparent); }
+.milkdown pre, .milkdown .milkdown-code-block { padding: 14px 16px; overflow: auto; border-radius: 9px; background: color-mix(in srgb, CanvasText 7%, transparent); font: 13px/1.55 ui-monospace, SFMono-Regular, monospace; }
+.milkdown .milkdown-code-block { white-space: pre-wrap; }
+.milkdown code { font: .9em ui-monospace, SFMono-Regular, monospace; }
+.milkdown table { border-collapse: collapse; width: 100%; }
+.milkdown th, .milkdown td { border: 1px solid color-mix(in srgb, CanvasText 20%, transparent); padding: 7px 11px; }
+.milkdown img.image-unavailable { display: inline-block; min-width: 160px; min-height: 48px; padding: 12px; border: 1px dashed color-mix(in srgb, CanvasText 28%, transparent); border-radius: 8px; color: GrayText; }
+.plantuml-card { display: block; margin: 1.4em 0; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; text-align: center; }
+.milkdown .ProseMirror .plantuml-card { position: relative; left: 50%; width: min(200%, calc(100vw - 48px)); max-width: calc(100vw - 48px); transform: translateX(-50%); }
+.plantuml-card:hover, .plantuml-card.selected { border: 0; outline: none; background: transparent; }
+.plantuml-card:focus-visible { outline: 2px solid #657eff; outline-offset: 3px; }
+.plantuml-image { display: block; width: auto; height: auto; max-width: 100%; max-height: 72vh; margin: 0 auto; object-fit: contain; }
+.plantuml-error { margin: 8px auto 0; max-width: 760px; padding: 10px 12px; border: 1px solid color-mix(in srgb, #d33 48%, transparent); border-radius: 8px; background: color-mix(in srgb, #d33 8%, Canvas); color: color-mix(in srgb, #b22 88%, CanvasText); text-align: left; font: 12px/1.5 ui-monospace, SFMono-Regular, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.plantuml-error-indicator { display: block; margin: 8px auto 0; padding: 6px 10px; border: 1px solid color-mix(in srgb, #d33 48%, transparent); border-radius: 7px; background: color-mix(in srgb, #d33 8%, Canvas); color: color-mix(in srgb, #b22 88%, CanvasText); cursor: pointer; font: 12px/1.4 -apple-system, sans-serif; }
+.plantuml-error-indicator[hidden] { display: none; }
+.plantuml-error-indicator:hover { background: color-mix(in srgb, #d33 15%, Canvas); }
+.plantuml-card.has-error .plantuml-image { outline: 2px solid color-mix(in srgb, #d33 55%, transparent); outline-offset: 3px; }
+.cm-source-editor { height: 100vh; min-height: 300px; background: Canvas; color: CanvasText; }
+.cm-source-editor .cm-editor { height: 100%; background: Canvas; color: CanvasText; }
+.cm-source-editor .cm-gutters { background: color-mix(in srgb, CanvasText 5%, Canvas); border-right: 1px solid color-mix(in srgb, CanvasText 15%, transparent); color: GrayText; }
+.cm-source-editor .cm-content { padding: 12px 0; caret-color: CanvasText; }
+.cm-source-editor .cm-line { padding: 0 10px; }
+.cm-source-editor .cm-diagnostic-line { text-decoration-line: underline; text-decoration-style: wavy; text-decoration-color: #c62828; text-decoration-thickness: 1.5px; background: color-mix(in srgb, #c62828 10%, transparent); }
+.cm-source-editor .cm-keyword { color: #7b2cbf; font-weight: 600; }
+.cm-source-editor .cm-string { color: #187a35; }
+.cm-source-editor .cm-comment { color: #777; font-style: italic; }
+.cm-source-editor .cm-variableName { color: #1559a6; }
+.cm-source-editor .cm-operator { color: #b45309; font-weight: 600; }
+.cm-source-editor .cm-activeLine { background: color-mix(in srgb, #3478f6 7%, transparent); }
+.plantuml-hint { margin-top: 12px; color: GrayText; text-align: right; font: 11px -apple-system, sans-serif; }

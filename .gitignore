@@ -1,0 +1,5 @@
+.build/
+.swiftpm/
+WebEditor/node_modules/
+.DS_Store
+Diagram Studio.app/

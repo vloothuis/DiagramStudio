@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Diagram Studio Markdown</title>
+    <link rel="stylesheet" href="./milkdown.css" />
+  </head>
+  <body>
+    <main id="editor"></main>
+    <script>
+      document.addEventListener('error', (event) => {
+        if (event.target instanceof HTMLImageElement) {
+          event.target.classList.add('image-unavailable')
+          event.target.alt = event.target.alt || 'Image unavailable'
+        }
+      }, true)
+      window.addEventListener('unhandledrejection', (event) => {
+        window.webkit?.messageHandlers?.milkdownFailed?.postMessage(`Unhandled editor error: ${event.reason?.stack || event.reason || 'unknown'}`)
+      })
+    </script>
+    <script src="./milkdown.js"></script>
+  </body>
+</html>
