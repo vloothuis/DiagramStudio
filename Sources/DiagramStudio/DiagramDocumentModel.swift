@@ -15,6 +15,23 @@ final class DiagramDocumentModel: ObservableObject {
         static let standard = Delays(render: .milliseconds(350), markdownRender: .milliseconds(180), focusedDiagramRender: .milliseconds(250))
     }
 
+    /// Everything a render result depends on. A render runs only when this differs
+    /// from what the preview shows or is rendering.
+    struct RenderInput: Hashable {
+        let renderer: String
+        let source: String
+        let engine: String
+    }
+
+    /// A render that several requests wait for. It is cancelled when all of them
+    /// stop waiting.
+    private final class SharedRender {
+        let task: Task<String, any Error>
+        var waiters: Set<Int> = []
+
+        init(task: Task<String, any Error>) { self.task = task }
+    }
+
     @Published var document: DiagramDocument
     /// The saved file, or nil for an untitled document. The view reports it.
     @Published private(set) var fileURL: URL?
@@ -38,18 +55,34 @@ final class DiagramDocumentModel: ObservableObject {
     /// Finds the diagrams in Markdown. It is separate from `renderTask`, so it
     /// does not cancel the render of a focused diagram.
     private var markdownParseTask: Task<Void, Never>?
+    /// The text that `markdownDiagrams` was found in, and the text the pending search will use.
+    private var parsedSource: String?
+    private var pendingParseSource: String?
+    /// The input that `svg` and `error` show, with its result, and the input `renderTask` renders.
+    private var rendered: (input: RenderInput, result: Result<String, any Error>)?
+    private var pendingRender: RenderInput?
+    /// Renders in progress, so identical requests share one render.
+    private var sharedRenders: [RenderInput: SharedRender] = [:]
+    private var nextWaiter = 0
     private let registry: RendererRegistry
     /// Renders diagrams embedded in Markdown, which are always PlantUML.
     private let diagramRenderer: any DiagramRenderer
     private let delays: Delays
+    /// Describes the engine settings, so a settings change renders again.
+    private let engineSettings: @MainActor () -> String
     /// Called after each edit in an editor, so the view can mark the document as edited.
     var onEdit: @MainActor () -> Void = {}
 
-    init(document: DiagramDocument = DiagramDocument(), registry: RendererRegistry = RendererRegistry(), diagramRenderer: any DiagramRenderer = PlantUMLRenderer(), delays: Delays = .standard) {
+    init(document: DiagramDocument = DiagramDocument(), registry: RendererRegistry = RendererRegistry(), diagramRenderer: any DiagramRenderer = PlantUMLRenderer(), delays: Delays = .standard, engineSettings: @escaping @MainActor () -> String = DiagramDocumentModel.plantUMLEngineSettings) {
         self.document = document
         self.registry = registry
         self.diagramRenderer = diagramRenderer
         self.delays = delays
+        self.engineSettings = engineSettings
+    }
+
+    static func plantUMLEngineSettings() -> String {
+        [PlantUMLEngine.nativePathKey, PlantUMLEngine.jarPathKey].map { UserDefaults.standard.string(forKey: $0) ?? "" }.joined(separator: "\n")
     }
 
     var source: String { document.text }
@@ -107,35 +140,116 @@ final class DiagramDocumentModel: ObservableObject {
     }
 
     func scheduleRender(_ text: String) {
-        renderTask?.cancel()
+        guard let renderer = registry.renderer(for: selectedRenderer) else { return }
+        let input = RenderInput(renderer: renderer.id, source: text, engine: engineSettings())
+        guard startsRender(input) else { return }
         renderTask = Task { [delays] in
             try? await Task.sleep(for: delays.render)
-            guard !Task.isCancelled, let renderer = registry.renderer(for: selectedRenderer) else { return }
-            do {
-                let result = try await renderer.render(text)
-                guard !Task.isCancelled else { return }
-                svg = result; error = nil
-            } catch {
-                guard !Task.isCancelled else { return }
-                self.error = error.localizedDescription
-            }
+            guard !Task.isCancelled else { return }
+            let result = await sharedRender(input, with: renderer)
+            guard !Task.isCancelled else { return }
+            showRender(result, of: input)
         }
     }
 
-    /// Finds the diagrams in the document text after a short delay. The
-    /// Markdown editor renders them itself.
+    /// Cancels a pending render that the new input replaces. Returns false when
+    /// the preview already shows the input or is rendering it.
+    private func startsRender(_ input: RenderInput) -> Bool {
+        guard input != pendingRender else { return false }
+        renderTask?.cancel()
+        pendingRender = nil
+        guard input != rendered?.input else { return false }
+        pendingRender = input
+        return true
+    }
+
+    /// Shows a render result in the preview.
+    private func showRender(_ result: Result<String, any Error>, of input: RenderInput) {
+        if pendingRender == input { pendingRender = nil }
+        switch result {
+        case .success(let result): svg = result; error = nil
+        case .failure(let error): self.error = error.localizedDescription
+        }
+        remember(result, of: input)
+    }
+
+    /// Records what the preview shows. A failed engine is not recorded, so the
+    /// next request tries again.
+    private func remember(_ result: Result<String, any Error>, of input: RenderInput) {
+        if case .failure(let error) = result, !Self.isSourceError(error) {
+            rendered = nil
+        } else {
+            rendered = (input, result)
+        }
+    }
+
+    private static func isSourceError(_ error: any Error) -> Bool {
+        if case .renderFailed = error as? RendererError { return true }
+        return false
+    }
+
+    /// Renders an input, or waits for a render of the same input that is
+    /// already running. A result the preview shows is used again.
+    private func sharedRender(_ input: RenderInput, with renderer: any DiagramRenderer) async -> Result<String, any Error> {
+        if let rendered, rendered.input == input { return rendered.result }
+        let shared = sharedRenders[input] ?? SharedRender(task: Task { try await renderer.render(input.source) })
+        sharedRenders[input] = shared
+        let waiter = nextWaiter
+        nextWaiter += 1
+        shared.waiters.insert(waiter)
+        let result = await withTaskCancellationHandler {
+            await shared.task.result
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.stopWaiting(waiter, for: shared, input: input) }
+        }
+        shared.waiters.remove(waiter)
+        if sharedRenders[input] === shared { sharedRenders[input] = nil }
+        return result
+    }
+
+    /// Cancels a shared render when nobody waits for it any more.
+    private func stopWaiting(_ waiter: Int, for shared: SharedRender, input: RenderInput) {
+        guard shared.waiters.remove(waiter) != nil, shared.waiters.isEmpty else { return }
+        shared.task.cancel()
+        if sharedRenders[input] === shared { sharedRenders[input] = nil }
+    }
+
+    /// Finds the diagrams in the document text after a short delay, unless
+    /// they were already found in the same text. The Markdown editor renders them itself.
     func scheduleMarkdownRender() {
         guard isMarkdownDocument else { return }
+        let text = source
+        guard text != pendingParseSource else { return }
         markdownParseTask?.cancel()
+        pendingParseSource = nil
+        guard text != parsedSource else { return }
+        pendingParseSource = text
         markdownRenderGeneration += 1
         let generation = markdownRenderGeneration
         markdownParseTask = Task { [delays] in
             try? await Task.sleep(for: delays.markdownRender)
             guard !Task.isCancelled, generation == markdownRenderGeneration else { return }
-            setMarkdownDiagrams(MarkdownDiagramParser().parse(source))
+            pendingParseSource = nil
+            setMarkdownDiagrams(MarkdownDiagramParser().parse(source), in: source)
             markdownRendering = false
             error = nil
         }
+    }
+
+    /// Renders a diagram that the Markdown editor shows. Requests for the same
+    /// diagram share one render, and a render of the focused diagram updates
+    /// the inspector, so its own render does not run again.
+    func renderEmbeddedDiagram(_ source: String, renderer id: String) async throws -> String {
+        guard let renderer = id == diagramRenderer.id ? diagramRenderer : registry.renderer(for: id) else {
+            throw RendererError.renderFailed("The requested diagram renderer is not available.")
+        }
+        let input = RenderInput(renderer: renderer.id, source: source, engine: engineSettings())
+        let result = await sharedRender(input, with: renderer)
+        if !Task.isCancelled, let diagramID = focusedDiagramID, focusedDiagramCode == source, renderer.id == diagramRenderer.id {
+            if pendingRender == input { renderTask?.cancel() }
+            showFocusedRender(result, of: input, diagramID: diagramID)
+        }
+        return try result.get()
     }
 
     /// Waits until the pending render and diagram search have finished. Used by tests.
@@ -168,8 +282,9 @@ final class DiagramDocumentModel: ObservableObject {
 
     /// Keeps the focus while the focused block is unchanged in the text, and
     /// clears it when the block is gone or the text around it was replaced.
-    private func setMarkdownDiagrams(_ blocks: [MarkdownDiagramBlock]) {
+    private func setMarkdownDiagrams(_ blocks: [MarkdownDiagramBlock], in text: String) {
         markdownDiagrams = blocks
+        parsedSource = text
         guard let id = focusedDiagramID else { return }
         if !blocks.indices.contains(id) || blocks[id].code != focusedBlockCode { clearDiagramFocus() }
     }
@@ -188,8 +303,8 @@ final class DiagramDocumentModel: ObservableObject {
     func focusedDiagramCodeChanged(_ code: String) {
         guard let id = focusedDiagramID else { return }
         // The text may have changed since the last diagram search, so the block ranges are found again.
-        let blocks = MarkdownDiagramParser().parse(source)
-        guard blocks.indices.contains(id), blocks[id].code == focusedBlockCode else { return setMarkdownDiagrams(blocks) }
+        let blocks = parsedSource == source ? markdownDiagrams : MarkdownDiagramParser().parse(source)
+        guard blocks.indices.contains(id), blocks[id].code == focusedBlockCode else { return setMarkdownDiagrams(blocks, in: source) }
         guard code != blocks[id].code else { return }
         updateFocusedDiagram(code, block: blocks[id])
     }
@@ -204,39 +319,58 @@ final class DiagramDocumentModel: ObservableObject {
         markdownDiagramErrors[block.id] = nil
         markdownDiagramErrorLines[block.id] = nil
         error = nil
+        // The new text is searched now, so a pending search is not needed.
+        markdownParseTask?.cancel()
+        pendingParseSource = nil
         markdownDiagrams = MarkdownDiagramParser().parse(source)
+        parsedSource = source
         renderFocusedDiagram(code)
     }
 
     private func renderFocusedDiagram(_ code: String) {
         guard let diagramID = focusedDiagramID else { return }
-        renderTask?.cancel()
+        let input = RenderInput(renderer: diagramRenderer.id, source: code, engine: engineSettings())
+        guard startsRender(input) else {
+            // The edit cleared the errors, so show the result of this code again.
+            if pendingRender == nil, let rendered, rendered.input == input { showFocusedRender(rendered.result, of: input, diagramID: diagramID) }
+            return
+        }
         renderTask = Task { [delays, diagramRenderer] in
             try? await Task.sleep(for: delays.focusedDiagramRender)
-            guard !Task.isCancelled, focusedDiagramCode == code else { return }
-            do {
-                let result = try await diagramRenderer.render(code)
-                guard !Task.isCancelled else { return }
-                svg = result
-                error = nil
-                markdownDiagramErrors[diagramID] = nil
-                markdownDiagramErrorLines[diagramID] = nil
-                if focusedDiagramID == diagramID {
-                    markdownDiagramError = nil
-                    markdownDiagramErrorLine = nil
-                }
-            } catch {
-                guard !Task.isCancelled else { return }
-                let message = error.localizedDescription
-                let line = PlantUMLDiagnostics.lineNumber(in: message)
-                markdownDiagramErrors[diagramID] = message
-                markdownDiagramErrorLines[diagramID] = line
-                if focusedDiagramID == diagramID {
-                    markdownDiagramError = message
-                    markdownDiagramErrorLine = line
-                }
+            guard !Task.isCancelled else { return }
+            guard focusedDiagramCode == code else {
+                if pendingRender == input { pendingRender = nil }
+                return
+            }
+            let result = await sharedRender(input, with: diagramRenderer)
+            guard !Task.isCancelled else { return }
+            showFocusedRender(result, of: input, diagramID: diagramID)
+        }
+    }
+
+    private func showFocusedRender(_ result: Result<String, any Error>, of input: RenderInput, diagramID: Int) {
+        if pendingRender == input { pendingRender = nil }
+        switch result {
+        case .success(let result):
+            svg = result
+            error = nil
+            markdownDiagramErrors[diagramID] = nil
+            markdownDiagramErrorLines[diagramID] = nil
+            if focusedDiagramID == diagramID {
+                markdownDiagramError = nil
+                markdownDiagramErrorLine = nil
+            }
+        case .failure(let error):
+            let message = error.localizedDescription
+            let line = PlantUMLDiagnostics.lineNumber(in: message)
+            markdownDiagramErrors[diagramID] = message
+            markdownDiagramErrorLines[diagramID] = line
+            if focusedDiagramID == diagramID {
+                markdownDiagramError = message
+                markdownDiagramErrorLine = line
             }
         }
+        remember(result, of: input)
     }
 
     // MARK: Files
@@ -246,7 +380,11 @@ final class DiagramDocumentModel: ObservableObject {
     /// new contents render.
     func adoptViewState(from previous: DiagramDocumentModel) {
         selectedRenderer = previous.selectedRenderer
-        if !isMarkdownDocument, !previous.isMarkdownDocument { svg = previous.svg; error = previous.error }
+        if !isMarkdownDocument, !previous.isMarkdownDocument {
+            svg = previous.svg; error = previous.error
+            // Reloaded text that matches the preview does not render again.
+            rendered = previous.rendered
+        }
     }
 
     /// Follows the window's file after Save As, Rename or Move. Saving under a
@@ -258,8 +396,9 @@ final class DiagramDocumentModel: ObservableObject {
         guard kind != document.kind else { return }
         document.kind = kind
         clearDiagramFocus()
-        markdownDiagrams = []
-        error = nil; svg = ""
+        renderTask?.cancel(); markdownParseTask?.cancel()
+        markdownDiagrams = []; parsedSource = nil; pendingParseSource = nil
+        error = nil; svg = ""; rendered = nil; pendingRender = nil
         renderDocument()
     }
 }

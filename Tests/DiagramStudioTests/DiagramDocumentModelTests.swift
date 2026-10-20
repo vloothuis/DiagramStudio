@@ -3,17 +3,21 @@ import Testing
 import UniformTypeIdentifiers
 @testable import DiagramStudio
 
-/// Records the sources it renders and returns them wrapped in SVG, or fails
-/// when the source contains "fail".
+/// Records the sources it renders and returns them wrapped in SVG after an
+/// optional delay. It fails when the source contains "fail", and reports a
+/// missing engine when it contains "engine".
 private final class StubRenderer: DiagramRenderer {
     let id: String
     let displayName = "Stub"
+    var delay: Duration = .zero
     private(set) var rendered: [String] = []
 
     init(id: String = "plantuml") { self.id = id }
 
     func render(_ source: String) async throws -> String {
         rendered.append(source)
+        if delay > .zero { try await Task.sleep(for: delay) }
+        if source.contains("engine") { throw RendererError.engineNotFound("/missing") }
         if source.contains("fail") { throw RendererError.renderFailed("Syntax error on line 2") }
         return "<svg>\(source)</svg>"
     }
@@ -75,8 +79,8 @@ struct DiagramDocumentTests {
 struct DiagramDocumentModelTests {
     private static let noDelays = DiagramDocumentModel.Delays(render: .zero, markdownRender: .zero, focusedDiagramRender: .zero)
 
-    private func makeModel(_ document: DiagramDocument = DiagramDocument(), renderer: StubRenderer = StubRenderer()) -> DiagramDocumentModel {
-        DiagramDocumentModel(document: document, registry: RendererRegistry(renderers: [renderer]), diagramRenderer: renderer, delays: Self.noDelays)
+    private func makeModel(_ document: DiagramDocument = DiagramDocument(), renderer: StubRenderer = StubRenderer(), engineSettings: @escaping @MainActor () -> String = { "native" }) -> DiagramDocumentModel {
+        DiagramDocumentModel(document: document, registry: RendererRegistry(renderers: [renderer]), diagramRenderer: renderer, delays: Self.noDelays, engineSettings: engineSettings)
     }
 
     @Test func rendersOnlyTheLatestScheduledSource() async {
@@ -278,6 +282,150 @@ struct DiagramDocumentModelTests {
         let markdown = makeModel(DiagramDocument(text: "# T", kind: .markdown))
         markdown.adoptViewState(from: previous)
         #expect(markdown.svg.isEmpty)
+    }
+
+    @Test func rendersUnchangedSourceOnce() async {
+        let renderer = StubRenderer()
+        let model = makeModel(renderer: renderer)
+        model.renderDocument()
+        model.renderDocument()
+        await model.waitForRender()
+        // The view appears again, the renderer is chosen again, or the text is set to what it was.
+        model.renderDocument()
+        model.selectRenderer("plantuml")
+        model.scheduleRender(DiagramDocument.starter)
+        await model.waitForRender()
+        #expect(renderer.rendered == [DiagramDocument.starter])
+    }
+
+    @Test func returningToTheRenderedSourceCancelsThePendingRender() async {
+        let renderer = StubRenderer()
+        let model = makeModel(DiagramDocument(text: "A"), renderer: renderer)
+        model.renderDocument()
+        await model.waitForRender()
+        model.scheduleRender("B")
+        model.scheduleRender("A")
+        await model.waitForRender()
+        #expect(renderer.rendered == ["A"])
+        #expect(model.svg == "<svg>A</svg>")
+    }
+
+    @Test func rendersAgainAfterSourceErrorsOnlyWhenTheSourceChanges() async {
+        let renderer = StubRenderer()
+        let model = makeModel(DiagramDocument(text: "fail"), renderer: renderer)
+        model.renderDocument()
+        await model.waitForRender()
+        model.renderDocument()
+        await model.waitForRender()
+        #expect(renderer.rendered == ["fail"])
+        #expect(model.error == "Syntax error on line 2")
+    }
+
+    @Test func rendersAgainAfterEngineFailures() async {
+        let renderer = StubRenderer()
+        let model = makeModel(DiagramDocument(text: "engine"), renderer: renderer)
+        model.renderDocument()
+        await model.waitForRender()
+        model.renderDocument()
+        await model.waitForRender()
+        #expect(renderer.rendered == ["engine", "engine"])
+    }
+
+    @Test func rendersAgainWhenEngineSettingsChange() async {
+        let renderer = StubRenderer()
+        var settings = "native"
+        let model = makeModel(renderer: renderer, engineSettings: { settings })
+        model.renderDocument()
+        await model.waitForRender()
+        settings = "jar"
+        model.renderDocument()
+        await model.waitForRender()
+        #expect(renderer.rendered.count == 2)
+    }
+
+    @Test func reloadWithTheSameTextDoesNotRender() async {
+        let renderer = StubRenderer()
+        let previous = makeModel(renderer: renderer)
+        previous.renderDocument()
+        await previous.waitForRender()
+        let reloaded = makeModel(renderer: renderer)
+        reloaded.adoptViewState(from: previous)
+        reloaded.renderDocument()
+        await reloaded.waitForRender()
+        #expect(renderer.rendered == [DiagramDocument.starter])
+
+        let changed = makeModel(DiagramDocument(text: "A -> C"), renderer: renderer)
+        changed.adoptViewState(from: previous)
+        changed.renderDocument()
+        await changed.waitForRender()
+        #expect(renderer.rendered == [DiagramDocument.starter, "A -> C"])
+    }
+
+    @Test func savingUnderTheSameKindDoesNotRender() async {
+        let renderer = StubRenderer()
+        let model = makeModel(DiagramDocument(text: "```plantuml\nA\n```", kind: .markdown), renderer: renderer)
+        model.fileURLChanged(URL(fileURLWithPath: "/tmp/a.md"))
+        await model.waitForRender()
+        #expect(renderer.rendered.isEmpty)
+
+        model.fileURLChanged(URL(fileURLWithPath: "/tmp/a.puml"))
+        model.fileURLChanged(URL(fileURLWithPath: "/tmp/b.puml"))
+        model.renderDocument()
+        await model.waitForRender()
+        #expect(renderer.rendered == ["```plantuml\nA\n```"])
+    }
+
+    @Test func sharesRendersOfTheSameDiagram() async throws {
+        let renderer = StubRenderer()
+        renderer.delay = .milliseconds(50)
+        let model = makeModel(renderer: renderer)
+        async let first = model.renderEmbeddedDiagram("A", renderer: "plantuml")
+        async let second = model.renderEmbeddedDiagram("A", renderer: "plantuml")
+        let results = try await [first, second]
+        #expect(results == ["<svg>A</svg>", "<svg>A</svg>"])
+        #expect(renderer.rendered == ["A"])
+        await #expect(throws: RendererError.self) { try await model.renderEmbeddedDiagram("A", renderer: "mermaid") }
+    }
+
+    @Test func focusedDiagramUsesTheEditorsRender() async throws {
+        let renderer = StubRenderer()
+        let model = makeModel(DiagramDocument(text: "```plantuml\nA\n```", kind: .markdown), renderer: renderer)
+        model.renderDocument()
+        await model.waitForRender()
+        try #require(model.focusDiagram(0))
+
+        // The editor requests the new image before the inspector's own render runs.
+        model.focusedDiagramCode = "B"
+        model.focusedDiagramCodeChanged("B")
+        #expect(try await model.renderEmbeddedDiagram("B", renderer: "plantuml") == "<svg>B</svg>")
+        await model.waitForRender()
+        #expect(renderer.rendered == ["B"])
+        #expect(model.svg == "<svg>B</svg>")
+
+        // The inspector renders first; the editor's request then uses that result.
+        model.focusedDiagramCode = "C"
+        model.focusedDiagramCodeChanged("C")
+        await model.waitForRender()
+        #expect(try await model.renderEmbeddedDiagram("C", renderer: "plantuml") == "<svg>C</svg>")
+        #expect(renderer.rendered == ["B", "C"])
+    }
+
+    @Test func focusedDiagramShowsTheErrorAgainWhenTheCodeReturns() async throws {
+        let renderer = StubRenderer()
+        let model = makeModel(DiagramDocument(text: "```plantuml\nfail\n```", kind: .markdown), renderer: renderer)
+        model.renderDocument()
+        await model.waitForRender()
+        try #require(model.focusDiagram(0))
+        model.focusedDiagramCode = "fail 2"
+        model.focusedDiagramCodeChanged("fail 2")
+        await model.waitForRender()
+        model.focusedDiagramCode = "fail 3"
+        model.focusedDiagramCodeChanged("fail 3")
+        model.focusedDiagramCode = "fail 2"
+        model.focusedDiagramCodeChanged("fail 2")
+        await model.waitForRender()
+        #expect(renderer.rendered == ["fail 2"])
+        #expect(model.markdownDiagramError == "Syntax error on line 2")
     }
 
     @Test func fileSnapshotsTheEditedText() throws {

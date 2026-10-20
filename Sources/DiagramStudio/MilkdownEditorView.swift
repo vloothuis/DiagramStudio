@@ -16,6 +16,8 @@ struct MilkdownEditorView: NSViewRepresentable {
     let onDiagramRenderFailure: (Int, String, Int?) -> Void
     let onError: (String) -> Void
     let onReady: () -> Void
+    /// Renders the diagram images that the editor requests.
+    let renderDiagram: @MainActor (_ source: String, _ renderer: String) async throws -> String
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onFormattingState: onFormattingState, onChange: onChange, onDiagramFocus: onDiagramFocus, onDiagramBlur: onDiagramBlur, onDiagramRenderFailure: onDiagramRenderFailure, onError: onError, onReady: onReady)
@@ -23,7 +25,9 @@ struct MilkdownEditorView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
-        configuration.setURLSchemeHandler(PlantUMLImageSchemeHandler(), forURLScheme: "diagramstudio")
+        let imageHandler = PlantUMLImageSchemeHandler(render: renderDiagram)
+        context.coordinator.imageHandler = imageHandler
+        configuration.setURLSchemeHandler(imageHandler, forURLScheme: "diagramstudio")
         let controller = configuration.userContentController
         for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed"] {
             controller.add(context.coordinator, name: name)
@@ -49,6 +53,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.onDiagramRenderFailure = onDiagramRenderFailure
         context.coordinator.onError = onError
         context.coordinator.onReady = onReady
+        context.coordinator.imageHandler?.render = renderDiagram
         context.coordinator.update(markdown: markdown, command: command, payload: commandPayload, sequence: commandSequence, applyMarkdown: !deferDocumentUpdate, focusedDiagramUpdate: focusedDiagramUpdate)
     }
 
@@ -65,6 +70,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         private var lastEditorMarkdown: String?
         private var lastCommandSequence = 0
         private var lastFocusedDiagramUpdate: FocusedDiagramUpdate?
+        fileprivate var imageHandler: PlantUMLImageSchemeHandler?
         var onReady: () -> Void
 
         init(onFormattingState: @escaping (MarkdownFormattingState) -> Void,
@@ -224,6 +230,11 @@ struct MarkdownFormattingState: Equatable {
 @MainActor
 private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
     private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+    var render: @MainActor (_ source: String, _ renderer: String) async throws -> String
+
+    init(render: @escaping @MainActor (_ source: String, _ renderer: String) async throws -> String) {
+        self.render = render
+    }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
         let key = ObjectIdentifier(urlSchemeTask as AnyObject)
@@ -235,12 +246,10 @@ private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
                     throw RendererError.renderFailed("The diagram image URL could not be decoded.")
                 }
                 let components = urlSchemeTask.request.url?.pathComponents ?? []
-                guard urlSchemeTask.request.url?.host == "render",
-                      components.count >= 3,
-                      let renderer = RendererRegistry().renderer(for: components[1]) else {
+                guard urlSchemeTask.request.url?.host == "render", components.count >= 3 else {
                     throw RendererError.renderFailed("The requested diagram renderer is not available.")
                 }
-                image = Data(try await renderer.render(source).utf8)
+                image = Data(try await render(source, components[1]).utf8)
             } catch {
                 image = Data(Self.errorSVG(error.localizedDescription).utf8)
             }
