@@ -216,12 +216,51 @@ final class PlantUMLServerProcesses: @unchecked Sendable {
     }
 }
 
+/// Asks the OS for a loopback TCP port. Binding to port 0 makes the kernel
+/// choose a port that is free at that moment. The socket is closed right away
+/// so that PlantUML can bind the same port.
+enum LoopbackPort {
+    static func available() throws -> Int {
+        let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+        guard descriptor >= 0 else { throw RendererError.renderFailed("Could not find a free local port for PlantUML.") }
+        defer { close(descriptor) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafeMutablePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { socketAddress in
+                bind(descriptor, socketAddress, length) == 0 && getsockname(descriptor, socketAddress, &length) == 0
+            }
+        }
+        let port = Int(UInt16(bigEndian: address.sin_port))
+        guard bound, port > 0 else { throw RendererError.renderFailed("Could not find a free local port for PlantUML.") }
+        return port
+    }
+}
+
 actor PlantUMLServer {
     static let shared = PlantUMLServer()
+    private let freePort: @Sendable () throws -> Int
+    private let attempts: Int
+    private let readinessTimeout: Duration
+    private let processes: PlantUMLServerProcesses?
     private var process: Process?
     private var baseURL: URL?
     private var requestInProgress = false
     private var requestWaiters: [CheckedContinuation<Void, Never>] = []
+
+    /// Tests pass their own port source and no process record.
+    init(freePort: @escaping @Sendable () throws -> Int = { try LoopbackPort.available() }, attempts: Int = 3,
+         readinessTimeout: Duration = .seconds(5), processes: PlantUMLServerProcesses? = .shared) {
+        self.freePort = freePort
+        self.attempts = attempts
+        self.readinessTimeout = readinessTimeout
+        self.processes = processes
+    }
+
+    var isRunning: Bool { process?.isRunning == true }
 
     func renderData(_ source: String, format: String, executable: String, arguments: (Int) -> [String]) async throws -> Data {
         await acquireRequestSlot()
@@ -237,8 +276,7 @@ actor PlantUMLServer {
 
     private func renderDataUnlocked(_ source: String, format: String, executable: String, arguments: (Int) -> [String]) async throws -> Data {
         if process?.isRunning != true || baseURL == nil {
-            try start(executable: executable, arguments: arguments)
-            try await waitUntilReady()
+            try await start(executable: executable, arguments: arguments)
         }
         guard let baseURL else { throw RendererError.renderFailed("The local PlantUML server did not start.") }
         let encoded = try PlantUMLServer.encode(source)
@@ -275,43 +313,66 @@ actor PlantUMLServer {
         process?.terminate()
         process = nil
         self.baseURL = nil
-        PlantUMLServerProcesses.shared.track(nil)
+        processes?.track(nil)
     }
 
-    private func start(executable: String, arguments: (Int) -> [String]) throws {
-        let port = Int.random(in: 43000...59000)
-        let server = Process()
-        server.executableURL = URL(fileURLWithPath: executable)
-        server.arguments = arguments(port)
-        server.standardOutput = FileHandle.nullDevice
-        server.standardError = FileHandle.nullDevice
-        try server.run()
-        process = server
-        PlantUMLServerProcesses.shared.track(server)
-        baseURL = URL(string: "http://127.0.0.1:\(port)/")!
+    /// Starts PlantUML on a port that the OS reports as free. Another program
+    /// can take that port before PlantUML binds it. PlantUML then exits at
+    /// once, and the next attempt uses a new port.
+    func start(executable: String, arguments: (Int) -> [String]) async throws {
+        var exitStatus: Int32 = 0
+        for _ in 0..<attempts {
+            let port = try freePort()
+            let server = Process()
+            server.executableURL = URL(fileURLWithPath: executable)
+            server.arguments = arguments(port)
+            server.standardOutput = FileHandle.nullDevice
+            server.standardError = FileHandle.nullDevice
+            try server.run()
+            let url = URL(string: "http://127.0.0.1:\(port)/")!
+            process = server
+            processes?.track(server)
+            if try await waitUntilReady(server, at: url) {
+                baseURL = url
+                return
+            }
+            exitStatus = server.terminationStatus
+            stop()
+        }
+        throw RendererError.serverStopped(exitStatus)
     }
 
-    private func waitUntilReady() async throws {
-        guard let baseURL else { throw RendererError.renderFailed("No local PlantUML server address.") }
-        for _ in 0..<50 {
-            if process?.isRunning != true { break }
+    /// Returns true once PlantUML answers, or false when the process exits
+    /// first. Only a response that comes from PlantUML while our process still
+    /// runs counts, so another program on the same port is never used.
+    private func waitUntilReady(_ server: Process, at baseURL: URL) async throws -> Bool {
+        guard let url = URL(string: "plantuml/txt/\(try PlantUMLServer.encode("@startuml\nA -> B\n@enduml"))", relativeTo: baseURL)?.absoluteURL else {
+            throw RendererError.renderFailed("Could not prepare the local PlantUML request.")
+        }
+        let deadline = ContinuousClock.now + readinessTimeout
+        while ContinuousClock.now < deadline {
+            if !server.isRunning { return false }
             do {
-                var request = URLRequest(url: baseURL)
+                var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
                 request.timeoutInterval = 0.5
                 let (_, response) = try await URLSession.shared.data(for: request)
-                if (response as? HTTPURLResponse)?.statusCode == 200 { return }
+                if let response = response as? HTTPURLResponse, Self.isPlantUML(response), server.isRunning { return true }
             } catch {
                 // The server refuses connections until it has started.
             }
-            try? await Task.sleep(for: .milliseconds(100))
+            try? await Task.sleep(for: .milliseconds(50))
         }
-        let exitStatus = process?.isRunning == false ? process?.terminationStatus : nil
-        process?.terminate()
-        process = nil
-        self.baseURL = nil
-        PlantUMLServerProcesses.shared.track(nil)
-        if let exitStatus { throw RendererError.serverStopped(exitStatus) }
+        if !server.isRunning { return false }
+        stop()
         throw RendererError.renderFailed("PlantUML's local server did not start in time. Try again, or check the renderer in Settings.")
+    }
+
+    /// PlantUML's built-in web server names itself and describes the diagram
+    /// in its response headers.
+    static func isPlantUML(_ response: HTTPURLResponse) -> Bool {
+        guard response.statusCode == 200 else { return false }
+        let server = response.value(forHTTPHeaderField: "Server") ?? ""
+        return server.hasPrefix("PlantUML") || response.value(forHTTPHeaderField: "X-PlantUML-Diagram-Description") != nil
     }
 
     static func encode(_ source: String) throws -> String {
