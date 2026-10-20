@@ -25,7 +25,8 @@ Implement `DiagramRenderer` in `Sources/DiagramStudio/DiagramRenderer.swift` and
 - Split source editor and debounced live SVG preview
 - Fit-to-pane default, actual-size and incremental zoom controls, trackpad panning and ⌘-scroll zoom
 - Export diagrams as SVG, PNG or PDF, and source as `.puml`
-- One source editor for PlantUML files and focused diagram code, with PlantUML highlighting, line numbers, the error line marked, find (⌘F), and the system monospaced font in light and dark appearance
+- One source editor for PlantUML files and focused diagram code, with PlantUML highlighting, line numbers, find (⌘F), and the system monospaced font in light and dark appearance
+- Render errors at the code: the editor underlines the failing line and marks it in the gutter, and the PlantUML message shows on hover. The mark moves with your edits and clears when the diagram renders again. The preview, the inspector and the diagram card in a Markdown document show the full message, and the status bar shows the line
 - Native Markdown formatting controls for paragraph styles, all heading levels, bold, italic, strikethrough, inline code, links, bullet/numbered/task lists, quotes, tables, and horizontal rules; active controls follow the current selection
 - Open, save and autosave PlantUML and Markdown documents with the standard macOS document commands
 - Edit and render Markdown documents with Milkdown, embedded PlantUML diagrams, and focus/edit for each diagram

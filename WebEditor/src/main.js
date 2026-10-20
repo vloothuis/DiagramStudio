@@ -38,6 +38,7 @@ import { Compartment, EditorSelection, EditorState, StateEffect, StateField } fr
 import { EditorView, Decoration, keymap, lineNumbers, highlightActiveLine, highlightSpecialChars } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, redo, redoDepth, undo, undoDepth } from '@codemirror/commands'
 import { syntaxHighlighting, HighlightStyle, StreamLanguage } from '@codemirror/language'
+import { lintGutter, setDiagnostics } from '@codemirror/lint'
 import { findNext, findPrevious, openSearchPanel, search, searchKeymap } from '@codemirror/search'
 import { tags } from '@lezer/highlight'
 
@@ -45,21 +46,32 @@ let crepe
 let markdown = ''
 let sourceEditor
 let sourceEditorIndex = 0
+// The lint extension underlines the failing line, marks it in the gutter and
+// shows the message on hover. This field tints the whole line. Both move with
+// the edits made after the render failed.
 const setDiagnosticLine = StateEffect.define()
 const diagnosticLineField = StateField.define({
   create: () => Decoration.none,
   update(decorations, transaction) {
     decorations = decorations.map(transaction.changes)
     for (const effect of transaction.effects) if (effect.is(setDiagnosticLine)) {
-      const line = effect.value
-      decorations = line && line > 0 && line <= transaction.state.doc.lines
-        ? Decoration.set([Decoration.line({ class: 'cm-diagnostic-line' }).range(transaction.state.doc.line(line).from)])
-        : Decoration.none
+      decorations = effect.value === null
+        ? Decoration.none
+        : Decoration.set([Decoration.line({ class: 'cm-diagnostic-line' }).range(effect.value)])
     }
     return decorations
   },
   provide: field => EditorView.decorations.from(field),
 })
+
+// Marks a render error at a line, or clears the mark when there is none.
+function showRenderDiagnostic(view, diagnostic) {
+  const { doc } = view.state
+  const line = diagnostic && diagnostic.line > 0 && diagnostic.line <= doc.lines ? doc.line(diagnostic.line) : null
+  const diagnostics = line ? [{ from: line.from, to: line.to, severity: 'error', source: 'PlantUML', message: diagnostic.message }] : []
+  const spec = setDiagnostics(view.state, diagnostics)
+  view.dispatch({ effects: [spec.effects, setDiagnosticLine.of(line ? line.from : null)].flat() })
+}
 
 // Token colours come from style.css, so they follow the light or dark appearance.
 const plantUMLHighlightStyle = HighlightStyle.define([
@@ -103,7 +115,7 @@ function sourceEditorState(source, selection) {
       // Files with Windows line endings keep them.
       source.includes('\r\n') ? EditorState.lineSeparator.of('\r\n') : [],
       lineNumbers(), history(), search({ top: true }), keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
-      highlightSpecialChars(), plantUMLHighlighting(), highlightActiveLine(), diagnosticLineField,
+      highlightSpecialChars(), plantUMLHighlighting(), highlightActiveLine(), diagnosticLineField, lintGutter(),
       EditorView.lineWrapping,
       appearance.of(EditorView.darkTheme.of(darkAppearance.matches)),
       EditorView.updateListener.of(update => {
@@ -126,7 +138,8 @@ function initializeSourceEditor() {
     ready: true,
     // Text from the app, such as a file that was opened, reverted or changed
     // by another app, replaces the editor state without reporting a change,
-    // and starts a new undo history. Without a source, only the line changes.
+    // and starts a new undo history. A diagnostic, or null to clear it, marks
+    // the line of a render error in the current text.
     setSourceEditor(payload) {
       const switched = payload.index !== sourceEditorIndex
       sourceEditorIndex = payload.index
@@ -143,7 +156,7 @@ function initializeSourceEditor() {
         if (switched) sourceEditor.focus()
         else sourceEditor.scrollDOM.scrollTop = scrollTop
       }
-      sourceEditor.dispatch({ effects: setDiagnosticLine.of(payload.line || null) })
+      if ('diagnostic' in payload) showRenderDiagnostic(sourceEditor, payload.diagnostic)
     },
     undo() { if (sourceEditor) undo(sourceEditor) },
     redo() { if (sourceEditor) redo(sourceEditor) },

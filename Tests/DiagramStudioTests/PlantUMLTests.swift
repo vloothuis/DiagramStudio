@@ -41,9 +41,26 @@ struct PlantUMLDiagnosticsTests {
     }
 
     @Test func doesNotDoubleTrailingPeriod() {
-        withKnownIssue("The match keeps the period, and summary appends another one.") {
-            #expect(summary("Syntax error.") == "Syntax error. Check the highlighted diagram source.")
-        }
+        #expect(summary("Syntax error.") == "Syntax error. Check the highlighted diagram source.")
+    }
+
+    /// The error image that PlantUML's server returns: the welcome text, the
+    /// failing line in "[From string (line N)]" and the error text in red.
+    @Test func extractsErrorTextFromErrorImage() {
+        let svg = """
+            <svg><g><text fill="#000">Welcome to PlantUML!</text><text fill="#000">[From string (line 3) ]</text>\
+            <text fill="#33FF02">@startuml</text><text fill="#33FF02">Bob -&gt; Alice: line 9</text>\
+            <text fill="#33FF02" text-decoration="wavy underline">!if %f()</text>\
+            <text x="9.6" fill="#F00" font-size="14">Unknown built-in function &quot;f&quot;</text></g></svg>
+            """
+        #expect(summary(svg) == "Line 3: Unknown built-in function \"f\". Check the highlighted diagram source.")
+        #expect(summary(svg.replacingOccurrences(of: "Unknown built-in function &quot;f&quot;", with: "cannot include missing.puml"))
+            == "Line 3: Could not include ‘missing.puml’. Check that the file exists and is accessible.")
+    }
+
+    @Test func editorMessageLeavesOutLineAndAdvice() {
+        #expect(PlantUMLDiagnostics.editorMessage(for: "Line 3: Syntax error. Check the highlighted diagram source.") == "Syntax error.")
+        #expect(PlantUMLDiagnostics.editorMessage(for: "Syntax error on line 2") == "Syntax error on line 2")
     }
 
     @Test func extractsIncludeError() {

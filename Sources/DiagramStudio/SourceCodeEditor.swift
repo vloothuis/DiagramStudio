@@ -2,6 +2,21 @@ import AppKit
 import SwiftUI
 import WebKit
 
+/// A render error, with the source that failed to render. The source editor
+/// marks the line it names. A new failure in edited source marks its line
+/// again, even when the line number and message did not change.
+struct SourceDiagnostic: Equatable {
+    var message: String
+    var line: Int?
+    var source: String
+
+    init(message: String, line: Int? = nil, source: String) {
+        self.message = message
+        self.line = line ?? PlantUMLDiagnostics.lineNumber(in: message)
+        self.source = source
+    }
+}
+
 /// The PlantUML source editor: CodeMirror 6 from the bundled editor assets.
 /// Standalone diagrams and the Markdown diagram inspector both use it.
 struct SourceCodeEditor: NSViewRepresentable {
@@ -9,7 +24,7 @@ struct SourceCodeEditor: NSViewRepresentable {
     /// Identifies the text that the editor shows, such as a diagram in a
     /// Markdown document. A new ID starts a new undo history and focuses the editor.
     var textID = 0
-    let highlightedLine: Int?
+    let diagnostic: SourceDiagnostic?
     /// Called with the edited text, and whether the edit was an undo or redo.
     let onChange: (_ text: String, _ isUndoOrRedo: Bool) -> Void
 
@@ -32,37 +47,43 @@ struct SourceCodeEditor: NSViewRepresentable {
 
     func updateNSView(_ webView: SourceEditorWebView, context: Context) {
         context.coordinator.onChange = onChange
-        context.coordinator.update(text: text, id: textID, line: highlightedLine)
+        context.coordinator.update(text: text, id: textID, diagnostic: diagnostic)
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler {
         weak var webView: SourceEditorWebView?
         var onChange: (String, Bool) -> Void = { _, _ in }
         private var ready = false
-        private var desired: (text: String, id: Int, line: Int?) = ("", 0, nil)
+        private var desired: (text: String, id: Int, diagnostic: SourceDiagnostic?) = ("", 0, nil)
         /// What the editor shows, so the text it reported is not sent back to it.
-        private var shown: (text: String, id: Int, line: Int?)?
+        private var shown: (text: String, id: Int, diagnostic: SourceDiagnostic?)?
 
-        func update(text: String, id: Int, line: Int?) {
-            desired = (text, id, line)
+        /// Sends the text when it changed, and the diagnostic when it changed or
+        /// the text was replaced. CodeMirror moves a diagnostic with the edits
+        /// made after it was sent, so an unchanged diagnostic is not sent again.
+        func update(text: String, id: Int, diagnostic: SourceDiagnostic?) {
+            desired = (text, id, diagnostic)
             guard ready else { return }
             let replacesText = shown.map { $0.text != text || $0.id != id } ?? true
-            guard replacesText || shown?.line != line else { return }
+            guard replacesText || shown?.diagnostic != diagnostic else { return }
             shown = desired
-            var payload = "index: \(id), line: \(line.map(String.init) ?? "null")"
+            var payload: [String: Any] = ["index": id, "diagnostic": NSNull()]
+            if let diagnostic, let line = diagnostic.line {
+                payload["diagnostic"] = ["line": line, "message": PlantUMLDiagnostics.editorMessage(for: diagnostic.message)]
+            }
             if replacesText {
-                guard let data = try? JSONEncoder().encode(text), let source = String(data: data, encoding: .utf8) else { return }
-                payload += ", source: \(source)"
+                payload["source"] = text
                 webView?.canUndo = false
                 webView?.canRedo = false
             }
-            webView?.evaluateJavaScript("window.diagramStudio?.setSourceEditor({\(payload)})")
+            guard let data = try? JSONSerialization.data(withJSONObject: payload), let json = String(data: data, encoding: .utf8) else { return }
+            webView?.evaluateJavaScript("window.diagramStudio?.setSourceEditor(\(json))")
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             if message.name == "milkdownReady" {
                 ready = true
-                update(text: desired.text, id: desired.id, line: desired.line)
+                update(text: desired.text, id: desired.id, diagnostic: desired.diagnostic)
                 return
             }
             guard message.name == "diagramSourceChanged", let value = message.body as? [String: Any],

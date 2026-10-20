@@ -35,7 +35,7 @@ body { color: CanvasText; background: Canvas; }
 .cm-source-editor .cm-gutters { background: color-mix(in srgb, CanvasText 5%, Canvas); border-right: 1px solid color-mix(in srgb, CanvasText 15%, transparent); color: GrayText; }
 .cm-source-editor .cm-content { padding: 12px 0; caret-color: CanvasText; }
 .cm-source-editor .cm-line { padding: 0 10px; }
-.cm-source-editor .cm-diagnostic-line { text-decoration-line: underline; text-decoration-style: wavy; text-decoration-color: #c62828; text-decoration-thickness: 1.5px; background: color-mix(in srgb, #c62828 10%, transparent); }
+.cm-source-editor .cm-diagnostic-line { background: color-mix(in srgb, #c62828 10%, transparent); }
 .cm-source-editor .cm-keyword { color: #7b2cbf; font-weight: 600; }
 .cm-source-editor .cm-string { color: #187a35; }
 .cm-source-editor .cm-comment { color: #777; font-style: italic; }
@@ -51,6 +51,6 @@ body { color: CanvasText; background: Canvas; }
   .cm-source-editor .cm-variableName { color: #8cc4ff; }
   .cm-source-editor .cm-operator { color: #f5b45c; }
   .cm-source-editor .cm-activeLine { background: color-mix(in srgb, #3478f6 16%, transparent); }
-  .cm-source-editor .cm-diagnostic-line { text-decoration-color: #ff6b6b; background: color-mix(in srgb, #ff6b6b 16%, transparent); }
+  .cm-source-editor .cm-diagnostic-line { background: color-mix(in srgb, #ff6b6b 16%, transparent); }
 }
 .plantuml-hint { margin-top: 12px; color: GrayText; text-align: right; font: 11px -apple-system, sans-serif; }

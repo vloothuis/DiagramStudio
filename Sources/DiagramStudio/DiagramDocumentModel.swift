@@ -42,16 +42,16 @@ final class DiagramDocumentModel: ObservableObject {
     @Published private(set) var markdownRendering = false
     @Published private(set) var focusedDiagramID: Int?
     @Published var focusedDiagramCode = ""
-    @Published private(set) var markdownDiagramError: String?
-    @Published private(set) var markdownDiagramErrorLine: Int?
+    /// The render error of the focused diagram. It stays while the code is
+    /// edited, until the next render of the code succeeds or fails.
+    @Published private(set) var focusedDiagramDiagnostic: SourceDiagnostic?
     /// Changes when the engine changes, so the Markdown editor loads its diagrams again.
     @Published private(set) var engineRevision = 0
     /// The code of the focused block as the document last had it. Unlike
     /// `focusedDiagramCode`, it does not run ahead of the document while the
     /// inspector reports an edit.
     private var focusedBlockCode = ""
-    private var markdownDiagramErrors: [Int: String] = [:]
-    private var markdownDiagramErrorLines: [Int: Int] = [:]
+    private var markdownDiagramErrors: [Int: SourceDiagnostic] = [:]
     private var markdownRenderGeneration = 0
     private var renderTask: Task<Void, Never>?
     /// Finds the diagrams in Markdown. It is separate from `renderTask`, so it
@@ -105,6 +105,15 @@ final class DiagramDocumentModel: ObservableObject {
 
     /// The source line that the preview's render error names, if any.
     var errorLine: Int? { error.flatMap(PlantUMLDiagnostics.lineNumber(in:)) }
+
+    /// The preview's render error, for the source that failed to render.
+    var sourceDiagnostic: SourceDiagnostic? {
+        guard let error, let rendered, case .failure = rendered.result else { return nil }
+        return SourceDiagnostic(message: error, source: rendered.input.source)
+    }
+
+    var markdownDiagramError: String? { focusedDiagramDiagnostic?.message }
+    var markdownDiagramErrorLine: Int? { focusedDiagramDiagnostic?.line }
 
     var focusedDiagram: MarkdownDiagramBlock? {
         guard isMarkdownDocument, let focusedDiagramID else { return nil }
@@ -303,8 +312,7 @@ final class DiagramDocumentModel: ObservableObject {
     func focusDiagram(_ id: Int) -> Bool {
         guard let block = markdownDiagrams.first(where: { $0.id == id }) else { return false }
         focusedDiagramID = id; focusedDiagramCode = block.code; focusedBlockCode = block.code; error = nil
-        markdownDiagramError = markdownDiagramErrors[id]
-        markdownDiagramErrorLine = markdownDiagramErrorLines[id]
+        focusedDiagramDiagnostic = markdownDiagramErrors[id]
         return true
     }
 
@@ -314,8 +322,7 @@ final class DiagramDocumentModel: ObservableObject {
         guard focusedDiagramID != nil else { return }
         focusedDiagramID = nil
         focusedDiagramCode = ""; focusedBlockCode = ""
-        markdownDiagramError = nil
-        markdownDiagramErrorLine = nil
+        focusedDiagramDiagnostic = nil
     }
 
     /// Keeps the focus while the focused block is unchanged in the text, and
@@ -329,13 +336,10 @@ final class DiagramDocumentModel: ObservableObject {
 
     /// Records a render failure that the Markdown editor reported for a diagram.
     func diagramRenderFailed(_ id: Int, message: String, line: Int?) {
-        guard markdownDiagrams.contains(where: { $0.id == id }) else { return }
-        markdownDiagramErrors[id] = message
-        markdownDiagramErrorLines[id] = line
-        if focusedDiagramID == id {
-            markdownDiagramError = message
-            markdownDiagramErrorLine = line
-        }
+        guard let block = markdownDiagrams.first(where: { $0.id == id }) else { return }
+        let diagnostic = SourceDiagnostic(message: message, line: line, source: block.code)
+        markdownDiagramErrors[id] = diagnostic
+        if focusedDiagramID == id { focusedDiagramDiagnostic = diagnostic }
     }
 
     func focusedDiagramCodeChanged(_ code: String, isUndoOrRedo: Bool = false) {
@@ -352,10 +356,6 @@ final class DiagramDocumentModel: ObservableObject {
         document.text = text
         focusedBlockCode = code
         reportEdit(isUndoOrRedo: isUndoOrRedo)
-        markdownDiagramError = nil
-        markdownDiagramErrorLine = nil
-        markdownDiagramErrors[block.id] = nil
-        markdownDiagramErrorLines[block.id] = nil
         error = nil
         // The new text is searched now, so a pending search is not needed.
         markdownParseTask?.cancel()
@@ -369,7 +369,7 @@ final class DiagramDocumentModel: ObservableObject {
         guard let diagramID = focusedDiagramID else { return }
         let input = RenderInput(renderer: diagramRenderer.id, source: code, engine: engineSettings())
         guard startsRender(input) else {
-            // The edit cleared the errors, so show the result of this code again.
+            // The code is back to what was rendered last, so show that result again.
             if pendingRender == nil, let rendered, rendered.input == input { showFocusedRender(rendered.result, of: input, diagramID: diagramID) }
             return
         }
@@ -393,20 +393,11 @@ final class DiagramDocumentModel: ObservableObject {
             svg = result
             error = nil
             markdownDiagramErrors[diagramID] = nil
-            markdownDiagramErrorLines[diagramID] = nil
-            if focusedDiagramID == diagramID {
-                markdownDiagramError = nil
-                markdownDiagramErrorLine = nil
-            }
+            if focusedDiagramID == diagramID { focusedDiagramDiagnostic = nil }
         case .failure(let error):
-            let message = error.localizedDescription
-            let line = PlantUMLDiagnostics.lineNumber(in: message)
-            markdownDiagramErrors[diagramID] = message
-            markdownDiagramErrorLines[diagramID] = line
-            if focusedDiagramID == diagramID {
-                markdownDiagramError = message
-                markdownDiagramErrorLine = line
-            }
+            let diagnostic = SourceDiagnostic(message: error.localizedDescription, source: input.source)
+            markdownDiagramErrors[diagramID] = diagnostic
+            if focusedDiagramID == diagramID { focusedDiagramDiagnostic = diagnostic }
         }
         remember(result, of: input)
     }

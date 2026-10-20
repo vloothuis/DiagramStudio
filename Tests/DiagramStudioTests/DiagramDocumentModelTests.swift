@@ -154,12 +154,34 @@ struct DiagramDocumentModelTests {
         #expect(model.markdownDiagramError == "Broken")
         #expect(model.markdownDiagramErrorLine == 3)
 
+        // The error stays while the code is edited, so the editor can keep it
+        // at the line it moved to, until the new code has rendered.
         model.focusedDiagramCode = "fail"
         model.focusedDiagramCodeChanged("fail")
-        #expect(model.markdownDiagramError == nil)
+        #expect(model.markdownDiagramError == "Broken")
         await model.waitForRender()
-        #expect(model.markdownDiagramError == "Syntax error on line 2")
+        #expect(model.focusedDiagramDiagnostic == SourceDiagnostic(message: "Syntax error on line 2", line: 2, source: "fail"))
         #expect(model.markdownDiagramErrorLine == 2)
+
+        model.focusedDiagramCode = "A"
+        model.focusedDiagramCodeChanged("A")
+        await model.waitForRender()
+        #expect(model.focusedDiagramDiagnostic == nil)
+    }
+
+    @Test func diagnosticNamesTheSourceThatFailed() async {
+        let model = makeModel()
+        model.scheduleRender("fail 1")
+        await model.waitForRender()
+        #expect(model.sourceDiagnostic == SourceDiagnostic(message: "Syntax error on line 2", source: "fail 1"))
+        #expect(model.sourceDiagnostic?.line == 2)
+        // The same error in other source is a new diagnostic, so the editor marks its line again.
+        model.scheduleRender("fail 2")
+        await model.waitForRender()
+        #expect(model.sourceDiagnostic?.source == "fail 2")
+        model.scheduleRender("ok")
+        await model.waitForRender()
+        #expect(model.sourceDiagnostic == nil)
     }
 
     @Test func clearsFocusWhenAskedAndKeepsTrackingDiagrams() async throws {

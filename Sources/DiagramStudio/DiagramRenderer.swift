@@ -37,12 +37,51 @@ enum RendererError: LocalizedError {
 }
 
 enum PlantUMLDiagnostics {
-    static func summary(from data: Data) -> String {
-        guard let decoded = String(data: data, encoding: .utf8) else {
-            return "The diagram source could not be rendered. Check the highlighted source."
-        }
+    private static let fallback = "The diagram source could not be rendered. Check the highlighted source."
+    private static let advice = " Check the highlighted diagram source."
 
-        var text = decoded
+    static func summary(from data: Data) -> String {
+        guard let decoded = String(data: data, encoding: .utf8) else { return fallback }
+
+        // PlantUML's error image repeats the source and writes the error in red
+        // below the failing line. That red text is the most precise message.
+        let errorText = decoded.matches(of: #/(?is)<text\b[^>]*\bfill="#(?:f00|ff0000)"[^>]*>(.*?)</text>/#)
+            .map { plainText(String($0.output.1)) }.filter { !$0.isEmpty }.joined(separator: " ")
+        let text = plainText(decoded)
+        guard !text.isEmpty else { return fallback }
+        let line = (text.firstMatch(of: #/\(line (\d+)\)/#).flatMap { Int($0.output.1) } ?? lineNumber(in: text)).map { "Line \($0): " } ?? ""
+
+        // PlantUML prepends marketing and welcome text to its error responses.
+        // Prefer the actionable diagnostic and keep service metadata out of the UI.
+        let detail = errorText.isEmpty ? text : errorText
+        if let range = detail.range(of: #"(?i)cannot include\s+(.+)$"#, options: .regularExpression) {
+            let file = String(detail[range]).replacingOccurrences(of: #"(?i)^cannot include\s+"#, with: "", options: .regularExpression)
+            return "\(line)Could not include ‘\(file)’. Check that the file exists and is accessible."
+        }
+        if !errorText.isEmpty { return "\(line)\(sentence(errorText))\(advice)" }
+        if let match = text.range(of: #"(?i)(syntax error[^.]*)(?:\.|$)"#, options: .regularExpression) {
+            return "\(line)\(sentence(String(text[match])))\(advice)"
+        }
+        return fallback
+    }
+
+    /// The part of a summary that the source editor shows at the failing line,
+    /// without the line number and the advice to check the highlighted line.
+    static func editorMessage(for summary: String) -> String {
+        var message = summary.replacingOccurrences(of: #"^Line \d+: "#, with: "", options: .regularExpression)
+        if message.hasSuffix(advice) { message.removeLast(advice.count) }
+        return message
+    }
+
+    static func lineNumber(in message: String) -> Int? {
+        guard let match = message.range(of: #"(?i)\bline\s+(\d+)"#, options: .regularExpression),
+              let number = Int(message[match].split(whereSeparator: { !$0.isNumber }).last ?? "") else { return nil }
+        return number
+    }
+
+    /// Text without tags, scripts and styles, with entities decoded and whitespace collapsed.
+    private static func plainText(_ markup: String) -> String {
+        var text = markup
         for pattern in [#"(?is)<(script|style)\b[^>]*>.*?</\1>"#, #"(?s)<[^>]+>"#] {
             if let regex = try? NSRegularExpression(pattern: pattern) {
                 text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: " ")
@@ -50,27 +89,12 @@ enum PlantUMLDiagnostics {
         }
         let entities = ["&nbsp;": " ", "&quot;": "\"", "&#39;": "'", "&apos;": "'", "&lt;": "<", "&gt;": ">", "&amp;": "&"]
         for (entity, replacement) in entities { text = text.replacingOccurrences(of: entity, with: replacement) }
-        text = text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
-        guard !text.isEmpty else { return "The diagram source could not be rendered. Check the highlighted source." }
-
-        // PlantUML prepends marketing and welcome text to its error responses.
-        // Prefer the actionable diagnostic and keep service metadata out of the UI.
-        if let range = text.range(of: #"(?i)cannot include\s+(.+)$"#, options: .regularExpression) {
-            let detail = String(text[range]).replacingOccurrences(of: #"(?i)^cannot include\s+"#, with: "", options: .regularExpression)
-            let line = lineNumber(in: text).map { "Line \($0): " } ?? ""
-            return "\(line)Could not include ‘\(detail)’. Check that the file exists and is accessible."
-        }
-        if let match = text.range(of: #"(?i)(syntax error[^.]*)(?:\.|$)"#, options: .regularExpression) {
-            let line = lineNumber(in: text).map { "Line \($0): " } ?? ""
-            return "\(line)\(text[match]). Check the highlighted diagram source."
-        }
-        return "The diagram source could not be rendered. Check the highlighted source."
+        return text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    static func lineNumber(in message: String) -> Int? {
-        guard let match = message.range(of: #"(?i)\bline\s+(\d+)"#, options: .regularExpression),
-              let number = Int(message[match].split(whereSeparator: { !$0.isNumber }).last ?? "") else { return nil }
-        return number
+    /// Ends the text with a period unless it already ends a sentence.
+    private static func sentence(_ text: String) -> String {
+        text.last.map { ".!?".contains($0) } == true ? text : text + "."
     }
 }
 

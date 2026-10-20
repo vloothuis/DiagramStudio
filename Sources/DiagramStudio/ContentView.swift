@@ -39,7 +39,7 @@ struct ContentView: View {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     paneHeader("SOURCE", detail: model.fileURL?.lastPathComponent ?? "Untitled.puml")
-                    SourceCodeEditor(text: model.source, highlightedLine: model.errorLine) { text, isUndoOrRedo in
+                    SourceCodeEditor(text: model.source, diagnostic: model.sourceDiagnostic) { text, isUndoOrRedo in
                         model.editSource(text, isUndoOrRedo: isUndoOrRedo)
                     }
                     .onChange(of: model.source) { _, value in model.scheduleRender(value) }
@@ -90,9 +90,11 @@ struct ContentView: View {
 
     private var statusBar: some View {
         let error = model.error, svg = model.svg, isMarkdownDocument = model.isMarkdownDocument, markdownRendering = model.markdownRendering
+        // The preview and the source editor show the full message of a render error.
+        let errorStatus = model.errorLine.map { "Render error on line \($0)" } ?? error
         return HStack {
             Circle().fill(error == nil && (!svg.isEmpty || isMarkdownDocument && !markdownRendering) ? Color.green : Color.orange).frame(width: 7, height: 7)
-            Text(error ?? (isMarkdownDocument ? (markdownRendering ? "Rendering diagrams…" : "Markdown document ready") : (!svg.isEmpty ? "Rendered locally" : "Rendering…")))
+            Text(errorStatus ?? (isMarkdownDocument ? (markdownRendering ? "Rendering diagrams…" : "Markdown document ready") : (!svg.isEmpty ? "Rendered locally" : "Rendering…")))
                 .lineLimit(1).truncationMode(.middle)
             Spacer()
             Text("\(model.source.split(separator: "\n", omittingEmptySubsequences: false).count) lines")
@@ -139,7 +141,7 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.red.opacity(0.08))
                     }
-                    SourceCodeEditor(text: model.focusedDiagramCode, textID: block.id, highlightedLine: model.markdownDiagramErrorLine) { code, isUndoOrRedo in
+                    SourceCodeEditor(text: model.focusedDiagramCode, textID: block.id, diagnostic: model.focusedDiagramDiagnostic) { code, isUndoOrRedo in
                         model.focusedDiagramCode = code
                         model.focusedDiagramCodeChanged(code, isUndoOrRedo: isUndoOrRedo)
                     }
