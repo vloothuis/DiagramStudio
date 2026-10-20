@@ -8,6 +8,12 @@ protocol DiagramRenderer {
     var id: String { get }
     var displayName: String { get }
     func render(_ source: String) async throws -> String
+    /// A stored result for the source, so a preview can show it without waiting.
+    func cachedRender(_ source: String) -> String?
+}
+
+extension DiagramRenderer {
+    func cachedRender(_ source: String) -> String? { nil }
 }
 
 enum RendererError: LocalizedError {
@@ -91,32 +97,77 @@ enum PlantUMLEngine: Equatable {
         if let nativePath { throw RendererError.engineNotFound(nativePath) }
         throw RendererError.jarMissing
     }
+
+    /// Identifies the engine build by its file path, modification date and
+    /// size. Installing or choosing another engine changes it, so renders
+    /// cached for the previous engine are not used.
+    var identity: String {
+        let (kind, path) = switch self {
+        case .native(let path): ("native", path)
+        case .jar(let java, let jar): ("jar:\(java)", jar)
+        }
+        let attributes = try? FileManager.default.attributesOfItem(atPath: path)
+        let date = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let size = (attributes?[.size] as? NSNumber)?.intValue ?? 0
+        return "\(kind):\(path):\(date):\(size)"
+    }
 }
 
 struct PlantUMLRenderer: DiagramRenderer {
     let id = "plantuml"
     let displayName = "PlantUML"
+    var cache = RenderCache.shared
 
     func render(_ source: String) async throws -> String {
-        let data = try await request(source, format: "svg")
-        guard let svg = String(data: data, encoding: .utf8), svg.contains("<svg") else {
-            throw RendererError.renderFailed(PlantUMLDiagnostics.summary(from: data))
+        let data = try await cached(source, format: "svg") { engine in
+            let data = try await request(source, format: "svg", engine: engine)
+            guard let svg = String(data: data, encoding: .utf8), svg.contains("<svg") else {
+                throw RendererError.renderFailed(PlantUMLDiagnostics.summary(from: data))
+            }
+            if let svgStart = svg.range(of: "<svg"),
+               svg[..<svgStart.lowerBound].localizedCaseInsensitiveContains("ERROR") {
+                throw RendererError.renderFailed(PlantUMLDiagnostics.summary(from: data))
+            }
+            return data
         }
-        if let svgStart = svg.range(of: "<svg"),
-           svg[..<svgStart.lowerBound].localizedCaseInsensitiveContains("ERROR") {
-            throw RendererError.renderFailed(PlantUMLDiagnostics.summary(from: data))
-        }
-        return svg
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    func cachedRender(_ source: String) -> String? {
+        guard Self.isCacheable(source), let engine = try? PlantUMLEngine.current() else { return nil }
+        let key = RenderCache.Key(renderer: id, format: "svg", engine: engine.identity, source: source)
+        return cache.data(for: key).map { String(decoding: $0, as: UTF8.self) }
     }
 
     func renderPNG(_ source: String) async throws -> Data {
-        try await request(source, format: "png")
+        try await cached(source, format: "png") { engine in try await request(source, format: "png", engine: engine) }
     }
 
     func renderPDF(_ source: String) async throws -> Data {
+        try await cached(source, format: "pdf") { engine in try await renderPDF(source, engine: engine) }
+    }
+
+    /// Sources that read files or URLs, the clock, chance or the environment
+    /// can render differently from the same text, so their results are not
+    /// cached. Syntax errors are not cached either: they are quick to find
+    /// again, and a fix in an included file must show.
+    static func isCacheable(_ source: String) -> Bool {
+        source.range(of: #"(?i)!include|!import|!theme\s+\S+\s+from\b|<img[:\s]|%(date|now|random|load_json|getenv|file_exists|dirpath|filename)\b"#, options: .regularExpression) == nil
+    }
+
+    /// Uses a stored result for the source and current engine, or renders and
+    /// stores it. Engine failures throw before anything is stored.
+    private func cached(_ source: String, format: String, render: (PlantUMLEngine) async throws -> Data) async throws -> Data {
+        let engine = try PlantUMLEngine.current()
+        guard Self.isCacheable(source) else { return try await render(engine) }
+        let key = RenderCache.Key(renderer: id, format: format, engine: engine.identity, source: source)
+        return try await cache.data(for: key) { try await render(engine) }
+    }
+
+    private func renderPDF(_ source: String, engine: PlantUMLEngine) async throws -> Data {
         let executable: String
         let arguments: [String]
-        switch try PlantUMLEngine.current() {
+        switch engine {
         case .native(let path):
             executable = path
             arguments = ["-pipe", "-tpdf"]
@@ -143,8 +194,8 @@ struct PlantUMLRenderer: DiagramRenderer {
         }.value
     }
 
-    private func request(_ source: String, format: String) async throws -> Data {
-        switch try PlantUMLEngine.current() {
+    private func request(_ source: String, format: String, engine: PlantUMLEngine) async throws -> Data {
+        switch engine {
         case .native(let path):
             return try await PlantUMLServer.shared.renderData(source, format: format, executable: path, arguments: { port in
                 ["--http-server:\(port):127.0.0.1"]

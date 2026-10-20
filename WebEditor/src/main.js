@@ -129,12 +129,17 @@ function notify(name, value) {
   window.webkit?.messageHandlers?.[name]?.postMessage(value)
 }
 
+// Changes when the app asks to reload the diagrams, so their image URLs change
+// and WebKit requests them again instead of using its image cache.
+let diagramRevision = 0
+
 function diagramImageURL(source, renderer = 'plantuml') {
   const bytes = new TextEncoder().encode(source)
   let binary = ''
   for (const byte of bytes) binary += String.fromCharCode(byte)
   const token = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-  return `diagramstudio://render/${renderer}/${token}`
+  const url = `diagramstudio://render/${renderer}/${token}`
+  return diagramRevision ? `${url}?revision=${diagramRevision}` : url
 }
 
 const browserPlaceholder = 'data:image/svg+xml,' + encodeURIComponent(
@@ -318,6 +323,12 @@ async function initialize() {
   document.addEventListener('focusin', blurDiagram)
   window.diagramStudio = {
     ready: true,
+    reloadDiagrams() {
+      diagramRevision += 1
+      for (const image of document.querySelectorAll('.plantuml-card img')) {
+        if (image.src.startsWith('diagramstudio:')) image.src = `${image.src.replace(/\?.*$/, '')}?revision=${diagramRevision}`
+      }
+    },
     reportDiagramError(payload) {
       const applyError = (attempt = 0) => {
         const cards = [...document.querySelectorAll('.plantuml-card')]

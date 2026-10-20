@@ -44,6 +44,8 @@ final class DiagramDocumentModel: ObservableObject {
     @Published var focusedDiagramCode = ""
     @Published private(set) var markdownDiagramError: String?
     @Published private(set) var markdownDiagramErrorLine: Int?
+    /// Changes when the engine changes, so the Markdown editor loads its diagrams again.
+    @Published private(set) var engineRevision = 0
     /// The code of the focused block as the document last had it. Unlike
     /// `focusedDiagramCode`, it does not run ahead of the document while the
     /// inspector reports an edit.
@@ -70,6 +72,9 @@ final class DiagramDocumentModel: ObservableObject {
     private let delays: Delays
     /// Describes the engine settings, so a settings change renders again.
     private let engineSettings: @MainActor () -> String
+    /// The engine settings when the document last checked them.
+    private var lastEngineSettings: String
+    private var settingsObserver: AnyCancellable?
     /// Called after each edit in an editor, so the view can mark the document as edited.
     var onEdit: @MainActor () -> Void = {}
 
@@ -79,10 +84,18 @@ final class DiagramDocumentModel: ObservableObject {
         self.diagramRenderer = diagramRenderer
         self.delays = delays
         self.engineSettings = engineSettings
+        lastEngineSettings = engineSettings()
+        // Settings and the installer change the standard defaults, sometimes off
+        // the main thread. The JAR path field changes them with each keystroke.
+        settingsObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: UserDefaults.standard)
+            .debounce(for: .milliseconds(400), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.engineSettingsChanged() } }
     }
 
+    /// The identity of the engine in use, or the settings when no engine can run.
     static func plantUMLEngineSettings() -> String {
-        [PlantUMLEngine.nativePathKey, PlantUMLEngine.jarPathKey].map { UserDefaults.standard.string(forKey: $0) ?? "" }.joined(separator: "\n")
+        if let engine = try? PlantUMLEngine.current() { return engine.identity }
+        return [PlantUMLEngine.nativePathKey, PlantUMLEngine.jarPathKey].map { UserDefaults.standard.string(forKey: $0) ?? "" }.joined(separator: "\n")
     }
 
     var source: String { document.text }
@@ -139,10 +152,23 @@ final class DiagramDocumentModel: ObservableObject {
         if isMarkdownDocument { scheduleMarkdownRender() } else { scheduleRender(source) }
     }
 
+    /// Renders the document again when another engine was chosen or installed.
+    /// The Markdown editor reloads its diagrams when `engineRevision` changes,
+    /// and that also renders the focused diagram.
+    func engineSettingsChanged() {
+        let settings = engineSettings()
+        guard settings != lastEngineSettings else { return }
+        lastEngineSettings = settings
+        engineRevision += 1
+        if !isMarkdownDocument { scheduleRender(source) }
+    }
+
     func scheduleRender(_ text: String) {
         guard let renderer = registry.renderer(for: selectedRenderer) else { return }
         let input = RenderInput(renderer: renderer.id, source: text, engine: engineSettings())
         guard startsRender(input) else { return }
+        // A cached result shows at once, without the delay for typing.
+        if let svg = renderer.cachedRender(text) { return showRender(.success(svg), of: input) }
         renderTask = Task { [delays] in
             try? await Task.sleep(for: delays.render)
             guard !Task.isCancelled else { return }

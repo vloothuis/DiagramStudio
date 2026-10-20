@@ -5,14 +5,18 @@ import UniformTypeIdentifiers
 
 /// Records the sources it renders and returns them wrapped in SVG after an
 /// optional delay. It fails when the source contains "fail", and reports a
-/// missing engine when it contains "engine".
+/// missing engine when it contains "engine". Results in `cached` are returned
+/// without rendering.
 private final class StubRenderer: DiagramRenderer {
     let id: String
     let displayName = "Stub"
     var delay: Duration = .zero
+    var cached: [String: String] = [:]
     private(set) var rendered: [String] = []
 
     init(id: String = "plantuml") { self.id = id }
+
+    func cachedRender(_ source: String) -> String? { cached[source] }
 
     func render(_ source: String) async throws -> String {
         rendered.append(source)
@@ -341,6 +345,33 @@ struct DiagramDocumentModelTests {
         model.renderDocument()
         await model.waitForRender()
         #expect(renderer.rendered.count == 2)
+    }
+
+    @Test func rendersAgainWhenTheEngineChangesInSettings() async {
+        let renderer = StubRenderer()
+        var settings = "native"
+        let model = makeModel(renderer: renderer, engineSettings: { settings })
+        model.renderDocument()
+        await model.waitForRender()
+        model.engineSettingsChanged()
+        await model.waitForRender()
+        #expect(renderer.rendered.count == 1)
+        #expect(model.engineRevision == 0)
+
+        settings = "jar"
+        model.engineSettingsChanged()
+        await model.waitForRender()
+        #expect(renderer.rendered.count == 2)
+        #expect(model.engineRevision == 1)
+    }
+
+    @Test func showsACachedResultWithoutRendering() {
+        let renderer = StubRenderer()
+        renderer.cached["A"] = "<svg>cached</svg>"
+        let model = makeModel(DiagramDocument(text: "A"), renderer: renderer)
+        model.renderDocument()
+        #expect(model.svg == "<svg>cached</svg>")
+        #expect(renderer.rendered.isEmpty)
     }
 
     @Test func reloadWithTheSameTextDoesNotRender() async {

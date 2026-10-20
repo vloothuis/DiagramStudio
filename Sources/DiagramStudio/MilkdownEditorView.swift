@@ -9,6 +9,8 @@ struct MilkdownEditorView: NSViewRepresentable {
     let commandSequence: Int
     let deferDocumentUpdate: Bool
     let focusedDiagramUpdate: FocusedDiagramUpdate?
+    /// Reloads every diagram when it changes, for example after an engine change.
+    let diagramRevision: Int
     let onFormattingState: (MarkdownFormattingState) -> Void
     let onChange: (String) -> Void
     let onDiagramFocus: (Int) -> Void
@@ -54,7 +56,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.onError = onError
         context.coordinator.onReady = onReady
         context.coordinator.imageHandler?.render = renderDiagram
-        context.coordinator.update(markdown: markdown, command: command, payload: commandPayload, sequence: commandSequence, applyMarkdown: !deferDocumentUpdate, focusedDiagramUpdate: focusedDiagramUpdate)
+        context.coordinator.update(markdown: markdown, command: command, payload: commandPayload, sequence: commandSequence, applyMarkdown: !deferDocumentUpdate, focusedDiagramUpdate: focusedDiagramUpdate, diagramRevision: diagramRevision)
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
@@ -70,6 +72,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         private var lastEditorMarkdown: String?
         private var lastCommandSequence = 0
         private var lastFocusedDiagramUpdate: FocusedDiagramUpdate?
+        private var lastDiagramRevision: Int?
         fileprivate var imageHandler: PlantUMLImageSchemeHandler?
         var onReady: () -> Void
 
@@ -89,10 +92,14 @@ struct MilkdownEditorView: NSViewRepresentable {
             self.onReady = onReady
         }
 
-        func update(markdown: String, command: String, payload: String, sequence: Int, applyMarkdown: Bool, focusedDiagramUpdate: FocusedDiagramUpdate?) {
+        func update(markdown: String, command: String, payload: String, sequence: Int, applyMarkdown: Bool, focusedDiagramUpdate: FocusedDiagramUpdate?, diagramRevision: Int) {
             desiredMarkdown = markdown
+            // An editor that is not ready yet loads its diagrams when it is.
+            let reloadDiagrams = lastDiagramRevision.map { $0 != diagramRevision } ?? false
+            lastDiagramRevision = diagramRevision
             guard editorReady else { return }
             if applyMarkdown && markdown != lastEditorMarkdown { setMarkdown(markdown) }
+            if reloadDiagrams { webView?.evaluateJavaScript("window.diagramStudio?.reloadDiagrams()") }
             if let focusedDiagramUpdate, focusedDiagramUpdate != lastFocusedDiagramUpdate {
                 lastFocusedDiagramUpdate = focusedDiagramUpdate
                 setFocusedDiagramSource(focusedDiagramUpdate)

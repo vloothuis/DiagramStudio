@@ -31,7 +31,7 @@ struct ContentView: View {
                 if let markdownEditorError {
                     ContentUnavailableView("Markdown editor couldn't start", systemImage: "exclamationmark.triangle", description: Text(markdownEditorError))
                 } else {
-                    MilkdownEditorView(markdown: model.source, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, onFormattingState: { markdownFormatState = $0 }, onChange: { value in
+                    MilkdownEditorView(markdown: model.source, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, diagramRevision: model.engineRevision, onFormattingState: { markdownFormatState = $0 }, onChange: { value in
                         model.markdownChanged(value)
                     }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
                 }
@@ -395,6 +395,7 @@ struct SettingsView: View {
     @AppStorage(PlantUMLEngine.nativePathKey) private var nativePath = ""
     @State private var installing = false
     @State private var status = ""
+    @State private var cacheSize = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Renderer setup").font(.title2.bold())
@@ -434,7 +435,17 @@ struct SettingsView: View {
                 Text("There is no file at this path. Choose the PlantUML JAR again.").font(.caption).foregroundStyle(.red)
             }
             Link("PlantUML releases and checksum details", destination: URL(string: "https://github.com/plantuml/plantuml/releases")!)
+            Divider()
+            HStack {
+                Text("Rendered diagrams are cached on disk: \(ByteCountFormatter.string(fromByteCount: Int64(cacheSize), countStyle: .file))")
+                    .foregroundStyle(.secondary)
+                Button("Clear Cache") {
+                    RenderCache.shared.clear()
+                    cacheSize = RenderCache.shared.diskSize()
+                }.disabled(cacheSize == 0)
+            }
             Spacer()
         }.padding(22)
+        .onAppear { cacheSize = RenderCache.shared.diskSize() }
     }
 }
