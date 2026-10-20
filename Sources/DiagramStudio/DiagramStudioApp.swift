@@ -82,7 +82,7 @@ struct DiagramStudioApp: App {
             }
         }
         Settings {
-            SettingsView().frame(width: 520, height: 360)
+            SettingsView().frame(width: 520, height: 420)
         }
     }
 }

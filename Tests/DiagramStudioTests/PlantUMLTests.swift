@@ -146,3 +146,68 @@ struct PlantUMLEngineTests {
         do { _ = try body(); return nil } catch { return error.localizedDescription }
     }
 }
+
+struct PlantUMLStyledSourceTests {
+    private let dark = PlantUMLStyledSource.darkLines.joined(separator: "\n")
+
+    @Test func leavesLightSourcesUnchanged() {
+        let styled = PlantUMLStyledSource("@startuml\nA -> B\n@enduml", appearance: .light)
+        #expect(styled.source == "@startuml\nA -> B\n@enduml")
+        #expect(styled.insertedAfter == nil)
+        #expect(styled.mappingLines(in: "Line 4: Syntax error.") == "Line 4: Syntax error.")
+    }
+
+    @Test func addsDarkLinesAfterTheStartLine() {
+        let styled = PlantUMLStyledSource("' title\n@startuml name\nA -> B\n@enduml", appearance: .dark)
+        #expect(styled.source == "' title\n@startuml name\n\(dark)\nA -> B\n@enduml")
+        #expect(styled.insertedAfter == 2)
+        let mindmap = PlantUMLStyledSource("@startmindmap\n* a\n@endmindmap", appearance: .dark)
+        #expect(mindmap.source == "@startmindmap\n\(dark)\n* a\n@endmindmap")
+    }
+
+    @Test func keepsWindowsLineEndings() {
+        let styled = PlantUMLStyledSource("@startuml\r\nA -> B\r\n@enduml", appearance: .dark)
+        #expect(styled.source == "@startuml\r\n\(dark)\nA -> B\r\n@enduml")
+        #expect(styled.insertedAfter == 1)
+    }
+
+    @Test func addsDarkLinesFirstWithoutAStartLine() {
+        // PlantUML wraps the source in @startuml, which counts as line 1.
+        let styled = PlantUMLStyledSource("A -> B", appearance: .dark)
+        #expect(styled.source == "\(dark)\nA -> B")
+        #expect(styled.insertedAfter == 1)
+    }
+
+    @Test(arguments: [
+        "@startuml\n!theme cyborg\nA -> B\n@enduml",
+        "@startuml\n<style>\nroot { FontColor red }\n</style>\nA -> B\n@enduml",
+        "@startuml\nskinparam backgroundColor #EEE\nA -> B\n@enduml",
+        "@startuml\nSkinParam ArrowColour red\n@enduml",
+        "@startuml\nskinparam monochrome true\n@enduml",
+        "@startuml\nskinparam class {\n  BackgroundColor pink\n}\n@enduml",
+        "@startditaa\n+--+\n@endditaa",
+        "@startjson\n{}\n@endjson",
+    ])
+    func keepsSourcesWithTheirOwnLook(source: String) {
+        let styled = PlantUMLStyledSource(source, appearance: .dark)
+        #expect(styled.source == source)
+        #expect(styled.insertedAfter == nil)
+    }
+
+    @Test func stylesSourcesWithOtherSkinparams() {
+        #expect(!PlantUMLStyledSource.hasOwnStyle("@startuml\nskinparam handwritten true\nskinparam class {\n  FontSize 14\n}\n@enduml"))
+        #expect(PlantUMLStyledSource("@startuml\nskinparam handwritten true\n@enduml", appearance: .dark).insertedAfter == 1)
+    }
+
+    @Test func mapsReportedLinesBackToTheSource() {
+        let styled = PlantUMLStyledSource("' note\n@startuml\nA -> B\nbad\n@enduml", appearance: .dark)
+        #expect(styled.insertedAfter == 2)
+        #expect(styled.originalLine(1) == 1)
+        #expect(styled.originalLine(2) == 2)
+        #expect(styled.originalLine(3) == 2)
+        #expect(styled.originalLine(4) == 2)
+        #expect(styled.originalLine(6) == 4)
+        #expect(styled.mappingLines(in: "Line 6: Syntax error (line 6). Check the highlighted diagram source.") == "Line 4: Syntax error (line 4). Check the highlighted diagram source.")
+        #expect(PlantUMLDiagnostics.lineNumber(in: styled.mappingLines(in: "Line 7: Syntax error.")) == 5)
+    }
+}

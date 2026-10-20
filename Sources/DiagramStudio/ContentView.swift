@@ -20,6 +20,8 @@ struct ContentView: View {
     @State private var fileMonitor = ExternalFileMonitor()
     /// The model this window showed before Revert or a reload replaced it.
     @State private var preparedModel: DiagramDocumentModel?
+    /// The window's appearance. Diagrams render dark in a dark window.
+    @Environment(\.colorScheme) private var colorScheme
 
     private var exporter: DiagramExporter {
         DiagramExporter(model: model) { alertMessage = $0 }
@@ -31,7 +33,7 @@ struct ContentView: View {
                 if let markdownEditorError {
                     ContentUnavailableView("Markdown editor couldn't start", systemImage: "exclamationmark.triangle", description: Text(markdownEditorError))
                 } else {
-                    MilkdownEditorView(markdown: model.source, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, diagramRevision: model.engineRevision, onFormattingState: { markdownFormatState = $0 }, onChange: { value in
+                    MilkdownEditorView(markdown: model.source, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, diagramRevision: model.diagramRevision, onFormattingState: { markdownFormatState = $0 }, onChange: { value in
                         model.markdownChanged(value)
                     }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
                 }
@@ -71,6 +73,7 @@ struct ContentView: View {
         .toolbarRole(.editor)
         // Revert To replaces the document object, so prepare each one it shows.
         .task(id: ObjectIdentifier(model)) { await prepareDocument() }
+        .onChange(of: colorScheme) { _, scheme in model.setSystemAppearance(DiagramAppearance(scheme)) }
         .onChange(of: fileURL) { _, url in
             model.fileURLChanged(url)
             watchFile()
@@ -159,6 +162,7 @@ struct ContentView: View {
         if let preparedModel, preparedModel !== model { model.adoptViewState(from: preparedModel) }
         preparedModel = model
         model.fileURLChanged(fileURL)
+        model.setSystemAppearance(DiagramAppearance(colorScheme))
         let hostWindow = hostWindow
         // Web editors keep their own undo history, so edits mark the document
         // as edited directly instead of through the window's undo manager.
@@ -396,9 +400,16 @@ struct SVGPreview: NSViewRepresentable {
     }
 }
 
+extension DiagramAppearance {
+    init(_ colorScheme: ColorScheme) {
+        self = colorScheme == .dark ? .dark : .light
+    }
+}
+
 struct SettingsView: View {
     @AppStorage(PlantUMLEngine.jarPathKey) private var jarPath = ""
     @AppStorage(PlantUMLEngine.nativePathKey) private var nativePath = ""
+    @AppStorage(DiagramAppearanceSetting.key) private var appearance = DiagramAppearanceSetting.system
     @State private var installing = false
     @State private var status = ""
     @State private var cacheSize = 0
@@ -441,6 +452,13 @@ struct SettingsView: View {
                 Text("There is no file at this path. Choose the PlantUML JAR again.").font(.caption).foregroundStyle(.red)
             }
             Link("PlantUML releases and checksum details", destination: URL(string: "https://github.com/plantuml/plantuml/releases")!)
+            Divider()
+            Picker("Diagram appearance:", selection: $appearance) {
+                ForEach(DiagramAppearanceSetting.allCases) { Text($0.displayName).tag($0) }
+            }
+            .fixedSize()
+            Text("Applies to the preview and to diagrams in Markdown documents. Exports are always light.")
+                .font(.caption).foregroundStyle(.secondary)
             Divider()
             HStack {
                 Text("Rendered diagrams are cached on disk: \(ByteCountFormatter.string(fromByteCount: Int64(cacheSize), countStyle: .file))")

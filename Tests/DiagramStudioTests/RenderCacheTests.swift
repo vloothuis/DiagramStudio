@@ -17,16 +17,16 @@ struct RenderCacheTests {
         }
     }
 
-    private func key(_ source: String, renderer: String = "plantuml", format: String = "svg", engine: String = "native:/a") -> RenderCache.Key {
-        RenderCache.Key(renderer: renderer, format: format, engine: engine, source: source)
+    private func key(_ source: String, renderer: String = "plantuml", format: String = "svg", engine: String = "native:/a", appearance: DiagramAppearance = .light) -> RenderCache.Key {
+        RenderCache.Key(renderer: renderer, format: format, engine: engine, appearance: appearance, source: source)
     }
 
-    @Test func keyCoversRendererFormatEngineAndSource() {
+    @Test func keyCoversRendererFormatEngineAppearanceAndSource() {
         let base = key("A -> B")
         #expect(base == key("A -> B"))
         #expect(base.sourceHash.count == 64)
         #expect(base.fileName.hasSuffix(".svg"))
-        let variants = [key("A -> C"), key("A -> B", renderer: "mermaid"), key("A -> B", format: "png"), key("A -> B", engine: "native:/b")]
+        let variants = [key("A -> C"), key("A -> B", renderer: "mermaid"), key("A -> B", format: "png"), key("A -> B", engine: "native:/b"), key("A -> B", appearance: .dark)]
         for variant in variants {
             #expect(variant != base)
             #expect(variant.fileName != base.fileName)

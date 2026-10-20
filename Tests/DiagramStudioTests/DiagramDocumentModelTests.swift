@@ -6,24 +6,26 @@ import UniformTypeIdentifiers
 /// Records the sources it renders and returns them wrapped in SVG after an
 /// optional delay. It fails when the source contains "fail", and reports a
 /// missing engine when it contains "engine". Results in `cached` are returned
-/// without rendering.
+/// without rendering. A dark render is marked in the SVG.
 private final class StubRenderer: DiagramRenderer {
     let id: String
     let displayName = "Stub"
     var delay: Duration = .zero
     var cached: [String: String] = [:]
     private(set) var rendered: [String] = []
+    private(set) var appearances: [DiagramAppearance] = []
 
     init(id: String = "plantuml") { self.id = id }
 
-    func cachedRender(_ source: String) -> String? { cached[source] }
+    func cachedRender(_ source: String, appearance: DiagramAppearance) -> String? { appearance == .light ? cached[source] : nil }
 
-    func render(_ source: String) async throws -> String {
+    func render(_ source: String, appearance: DiagramAppearance) async throws -> String {
         rendered.append(source)
+        appearances.append(appearance)
         if delay > .zero { try await Task.sleep(for: delay) }
         if source.contains("engine") { throw RendererError.engineNotFound("/missing") }
         if source.contains("fail") { throw RendererError.renderFailed("Syntax error on line 2") }
-        return "<svg>\(source)</svg>"
+        return appearance == .dark ? "<svg dark>\(source)</svg>" : "<svg>\(source)</svg>"
     }
 }
 
@@ -83,8 +85,8 @@ struct DiagramDocumentTests {
 struct DiagramDocumentModelTests {
     private static let noDelays = DiagramDocumentModel.Delays(render: .zero, markdownRender: .zero, focusedDiagramRender: .zero)
 
-    private func makeModel(_ document: DiagramDocument = DiagramDocument(), renderer: StubRenderer = StubRenderer(), engineSettings: @escaping @MainActor () -> String = { "native" }) -> DiagramDocumentModel {
-        DiagramDocumentModel(document: document, registry: RendererRegistry(renderers: [renderer]), diagramRenderer: renderer, delays: Self.noDelays, engineSettings: engineSettings)
+    private func makeModel(_ document: DiagramDocument = DiagramDocument(), renderer: StubRenderer = StubRenderer(), engineSettings: @escaping @MainActor () -> String = { "native" }, appearanceSetting: @escaping @MainActor () -> DiagramAppearanceSetting = { .system }) -> DiagramDocumentModel {
+        DiagramDocumentModel(document: document, registry: RendererRegistry(renderers: [renderer]), diagramRenderer: renderer, delays: Self.noDelays, engineSettings: engineSettings, appearanceSetting: appearanceSetting)
     }
 
     @Test func rendersOnlyTheLatestScheduledSource() async {
@@ -396,13 +398,57 @@ struct DiagramDocumentModelTests {
         model.engineSettingsChanged()
         await model.waitForRender()
         #expect(renderer.rendered.count == 1)
-        #expect(model.engineRevision == 0)
+        #expect(model.diagramRevision == 0)
 
         settings = "jar"
         model.engineSettingsChanged()
         await model.waitForRender()
         #expect(renderer.rendered.count == 2)
-        #expect(model.engineRevision == 1)
+        #expect(model.diagramRevision == 1)
+    }
+
+    @Test func rendersAgainWhenTheAppearanceChanges() async throws {
+        let renderer = StubRenderer()
+        var setting = DiagramAppearanceSetting.system
+        let model = makeModel(DiagramDocument(text: "A"), renderer: renderer, appearanceSetting: { setting })
+        // Before the first render, the appearance only sets how it will render.
+        model.setSystemAppearance(.dark)
+        #expect(renderer.rendered.isEmpty)
+        model.renderDocument()
+        await model.waitForRender()
+        #expect(model.svg == "<svg dark>A</svg>")
+        #expect(model.diagramRevision == 1)
+
+        model.setSystemAppearance(.light)
+        await model.waitForRender()
+        #expect(model.svg == "<svg>A</svg>")
+        #expect(model.diagramRevision == 2)
+
+        // A fixed setting ignores the window.
+        setting = .light
+        model.setSystemAppearance(.dark)
+        await model.waitForRender()
+        #expect(renderer.appearances == [.dark, .light])
+        #expect(model.diagramRevision == 2)
+        setting = .dark
+        model.appearanceChanged()
+        await model.waitForRender()
+        #expect(renderer.appearances == [.dark, .light, .dark])
+        #expect(model.diagramRevision == 3)
+    }
+
+    @Test func rendersEmbeddedDiagramsInTheAppearance() async throws {
+        let model = makeModel(DiagramDocument(text: "", kind: .markdown), appearanceSetting: { .dark })
+        #expect(try await model.renderEmbeddedDiagram("A", renderer: "plantuml") == "<svg dark>A</svg>")
+    }
+
+    @Test func exportsADarkPreviewLight() async throws {
+        let renderer = StubRenderer()
+        let model = makeModel(DiagramDocument(text: "A"), renderer: renderer, appearanceSetting: { .dark })
+        model.renderDocument()
+        await model.waitForRender()
+        #expect(model.svg == "<svg dark>A</svg>")
+        #expect(try await model.lightSVG() == "<svg>A</svg>")
     }
 
     @Test func showsACachedResultWithoutRendering() {

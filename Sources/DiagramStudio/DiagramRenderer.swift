@@ -7,13 +7,115 @@ import zlib
 protocol DiagramRenderer {
     var id: String { get }
     var displayName: String { get }
-    func render(_ source: String) async throws -> String
+    func render(_ source: String, appearance: DiagramAppearance) async throws -> String
     /// A stored result for the source, so a preview can show it without waiting.
-    func cachedRender(_ source: String) -> String?
+    func cachedRender(_ source: String, appearance: DiagramAppearance) -> String?
 }
 
 extension DiagramRenderer {
-    func cachedRender(_ source: String) -> String? { nil }
+    func cachedRender(_ source: String, appearance: DiagramAppearance) -> String? { nil }
+}
+
+/// The look of a rendered diagram. Exports are always light, because
+/// documents usually go on white paper.
+enum DiagramAppearance: String, Sendable {
+    case light, dark
+}
+
+/// The Diagram appearance choice in Settings. It applies to the preview and
+/// to the diagrams in Markdown documents.
+enum DiagramAppearanceSetting: String, CaseIterable, Identifiable {
+    case system, light, dark
+
+    static let key = "diagramAppearance"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .system: return "Match System"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+
+    static func current(defaults: UserDefaults = .standard) -> DiagramAppearanceSetting {
+        defaults.string(forKey: key).flatMap(DiagramAppearanceSetting.init(rawValue:)) ?? .system
+    }
+
+    /// The appearance to render in, given the window's appearance.
+    func resolved(system: DiagramAppearance) -> DiagramAppearance {
+        switch self {
+        case .system: return system
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+/// The PlantUML source to render in an appearance. PlantUML's `-darkmode`
+/// option works only on the command line; its local server ignores it. A dark
+/// render therefore adds two skinparams after the @start line:
+/// `reversecolor dark` inverts the lightness of all colours, and a transparent
+/// background shows the window behind the diagram. A source that sets its own
+/// look with `!theme`, a `<style>` block or a colour skinparam keeps it, and so
+/// do diagram kinds that do not use skinparams, such as ditaa or JSON.
+struct PlantUMLStyledSource: Equatable {
+    static let darkLines = ["skinparam reversecolor dark", "skinparam backgroundColor transparent"]
+    /// The @start kinds that use skinparams. PlantUML wraps a source without
+    /// a @start line in @startuml.
+    static let styledKinds: Set<String> = ["uml", "mindmap", "wbs", "gantt", "salt", "ebnf", "regex", "chen", "board", "nwdiag", "wire", "chronology"]
+
+    /// The source that PlantUML renders.
+    private(set) var source: String
+    /// The line after which the dark lines were added, counted from 1 as
+    /// PlantUML counts, or nil when the source is unchanged.
+    private(set) var insertedAfter: Int?
+
+    init(_ source: String, appearance: DiagramAppearance) {
+        self.source = source
+        insertedAfter = nil
+        guard appearance == .dark, !Self.hasOwnStyle(source) else { return }
+        let lines = Self.darkLines.joined(separator: "\n")
+        guard let start = source.firstMatch(of: #/(?m)^[ \t]*@start(\w*)/#) else {
+            // PlantUML adds @startuml as line 1, so the added lines follow it.
+            self.source = lines + "\n" + source
+            insertedAfter = 1
+            return
+        }
+        guard Self.styledKinds.contains(start.output.1.lowercased()) else { return }
+        var styled = source
+        if let newline = source[start.range.upperBound...].firstIndex(where: \.isNewline) {
+            styled.insert(contentsOf: lines + "\n", at: source.index(after: newline))
+        } else {
+            styled += "\n" + lines
+        }
+        self.source = styled
+        insertedAfter = source[..<start.range.lowerBound].filter(\.isNewline).count + 1
+    }
+
+    /// True when the source chooses its own theme, style or colours.
+    static func hasOwnStyle(_ source: String) -> Bool {
+        source.range(of: #"(?im)!theme\b|<style\b|^\s*skinparam\b[^\n{]*(colou?r|monochrome)|^\s*skinparam\s+\w+\s*\{[^}]*colou?r"#, options: .regularExpression) != nil
+    }
+
+    /// The line in the original source for a line that PlantUML reported.
+    /// A line that PlantUML reports in the added lines maps to the @start line.
+    func originalLine(_ line: Int) -> Int {
+        guard let insertedAfter else { return line }
+        return line > insertedAfter + Self.darkLines.count ? line - Self.darkLines.count : min(line, insertedAfter)
+    }
+
+    /// The message with each line number changed to the line in the original source.
+    func mappingLines(in message: String) -> String {
+        guard insertedAfter != nil else { return message }
+        var result = message
+        for match in message.matches(of: #/(?i)\bline\s+(\d+)/#).reversed() {
+            guard let number = Int(match.output.1) else { continue }
+            result.replaceSubrange(match.output.1.startIndex..<match.output.1.endIndex, with: String(originalLine(number)))
+        }
+        return result
+    }
 }
 
 enum RendererError: LocalizedError {
@@ -142,24 +244,30 @@ struct PlantUMLRenderer: DiagramRenderer {
     let displayName = "PlantUML"
     var cache = RenderCache.shared
 
-    func render(_ source: String) async throws -> String {
-        let data = try await cached(source, format: "svg") { engine in
-            let data = try await request(source, format: "svg", engine: engine)
-            guard let svg = String(data: data, encoding: .utf8), svg.contains("<svg") else {
-                throw RendererError.renderFailed(PlantUMLDiagnostics.summary(from: data))
+    func render(_ source: String, appearance: DiagramAppearance) async throws -> String {
+        let styled = PlantUMLStyledSource(source, appearance: appearance)
+        let data = try await cached(source, format: "svg", appearance: appearance) { engine in
+            do {
+                let data = try await request(styled.source, format: "svg", engine: engine)
+                guard let svg = String(data: data, encoding: .utf8), svg.contains("<svg") else {
+                    throw RendererError.renderFailed(PlantUMLDiagnostics.summary(from: data))
+                }
+                if let svgStart = svg.range(of: "<svg"),
+                   svg[..<svgStart.lowerBound].localizedCaseInsensitiveContains("ERROR") {
+                    throw RendererError.renderFailed(PlantUMLDiagnostics.summary(from: data))
+                }
+                return data
+            } catch RendererError.renderFailed(let message) {
+                // Errors name the lines of the source the user wrote.
+                throw RendererError.renderFailed(styled.mappingLines(in: message))
             }
-            if let svgStart = svg.range(of: "<svg"),
-               svg[..<svgStart.lowerBound].localizedCaseInsensitiveContains("ERROR") {
-                throw RendererError.renderFailed(PlantUMLDiagnostics.summary(from: data))
-            }
-            return data
         }
         return String(decoding: data, as: UTF8.self)
     }
 
-    func cachedRender(_ source: String) -> String? {
+    func cachedRender(_ source: String, appearance: DiagramAppearance) -> String? {
         guard Self.isCacheable(source), let engine = try? PlantUMLEngine.current() else { return nil }
-        let key = RenderCache.Key(renderer: id, format: "svg", engine: engine.identity, source: source)
+        let key = RenderCache.Key(renderer: id, format: "svg", engine: engine.identity, appearance: appearance, source: source)
         return cache.data(for: key).map { String(decoding: $0, as: UTF8.self) }
     }
 
@@ -179,12 +287,12 @@ struct PlantUMLRenderer: DiagramRenderer {
         source.range(of: #"(?i)!include|!import|!theme\s+\S+\s+from\b|<img[:\s]|%(date|now|random|load_json|getenv|file_exists|dirpath|filename)\b"#, options: .regularExpression) == nil
     }
 
-    /// Uses a stored result for the source and current engine, or renders and
-    /// stores it. Engine failures throw before anything is stored.
-    private func cached(_ source: String, format: String, render: (PlantUMLEngine) async throws -> Data) async throws -> Data {
+    /// Uses a stored result for the source, appearance and current engine, or
+    /// renders and stores it. Engine failures throw before anything is stored.
+    private func cached(_ source: String, format: String, appearance: DiagramAppearance = .light, render: (PlantUMLEngine) async throws -> Data) async throws -> Data {
         let engine = try PlantUMLEngine.current()
         guard Self.isCacheable(source) else { return try await render(engine) }
-        let key = RenderCache.Key(renderer: id, format: format, engine: engine.identity, source: source)
+        let key = RenderCache.Key(renderer: id, format: format, engine: engine.identity, appearance: appearance, source: source)
         return try await cache.data(for: key) { try await render(engine) }
     }
 

@@ -21,6 +21,7 @@ final class DiagramDocumentModel: ObservableObject {
         let renderer: String
         let source: String
         let engine: String
+        let appearance: DiagramAppearance
     }
 
     /// A render that several requests wait for. It is cancelled when all of them
@@ -45,8 +46,11 @@ final class DiagramDocumentModel: ObservableObject {
     /// The render error of the focused diagram. It stays while the code is
     /// edited, until the next render of the code succeeds or fails.
     @Published private(set) var focusedDiagramDiagnostic: SourceDiagnostic?
-    /// Changes when the engine changes, so the Markdown editor loads its diagrams again.
-    @Published private(set) var engineRevision = 0
+    /// Changes when the engine or the diagram appearance changes, so the
+    /// Markdown editor loads its diagrams again.
+    @Published private(set) var diagramRevision = 0
+    /// The render that `svg` shows, so an export can render it light.
+    private(set) var svgInput: RenderInput?
     /// The code of the focused block as the document last had it. Unlike
     /// `focusedDiagramCode`, it does not run ahead of the document while the
     /// inspector reports an edit.
@@ -74,25 +78,41 @@ final class DiagramDocumentModel: ObservableObject {
     private let engineSettings: @MainActor () -> String
     /// The engine settings when the document last checked them.
     private var lastEngineSettings: String
+    /// The Diagram appearance choice in Settings.
+    private let appearanceSetting: @MainActor () -> DiagramAppearanceSetting
+    /// The window's appearance, which the view reports.
+    private var systemAppearance = DiagramAppearance.light
+    /// The diagram appearance when the document last checked it.
+    private var lastAppearance: DiagramAppearance
     private var settingsObserver: AnyCancellable?
     /// Called after each edit in an editor, so the view can mark the document
     /// as edited. `restoresSavedFile` is true when an undo or redo made the
     /// text the same as the saved file again, so the document is not edited.
     var onEdit: @MainActor (_ restoresSavedFile: Bool) -> Void = { _ in }
 
-    init(document: DiagramDocument = DiagramDocument(), registry: RendererRegistry = RendererRegistry(), diagramRenderer: any DiagramRenderer = PlantUMLRenderer(), delays: Delays = .standard, engineSettings: @escaping @MainActor () -> String = DiagramDocumentModel.plantUMLEngineSettings) {
+    init(document: DiagramDocument = DiagramDocument(), registry: RendererRegistry = RendererRegistry(), diagramRenderer: any DiagramRenderer = PlantUMLRenderer(), delays: Delays = .standard, engineSettings: @escaping @MainActor () -> String = DiagramDocumentModel.plantUMLEngineSettings, appearanceSetting: @escaping @MainActor () -> DiagramAppearanceSetting = { DiagramAppearanceSetting.current() }) {
         self.document = document
         self.registry = registry
         self.diagramRenderer = diagramRenderer
         self.delays = delays
         self.engineSettings = engineSettings
+        self.appearanceSetting = appearanceSetting
         lastEngineSettings = engineSettings()
+        lastAppearance = appearanceSetting().resolved(system: .light)
         // Settings and the installer change the standard defaults, sometimes off
         // the main thread. The JAR path field changes them with each keystroke.
         settingsObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: UserDefaults.standard)
             .debounce(for: .milliseconds(400), scheduler: DispatchQueue.main)
-            .sink { [weak self] _ in MainActor.assumeIsolated { self?.engineSettingsChanged() } }
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.engineSettingsChanged()
+                    self?.appearanceChanged()
+                }
+            }
     }
+
+    /// The appearance that the preview and the Markdown diagrams render in.
+    var diagramAppearance: DiagramAppearance { appearanceSetting().resolved(system: systemAppearance) }
 
     /// The identity of the engine in use, or the settings when no engine can run.
     static func plantUMLEngineSettings() -> String {
@@ -174,22 +194,47 @@ final class DiagramDocumentModel: ObservableObject {
     }
 
     /// Renders the document again when another engine was chosen or installed.
-    /// The Markdown editor reloads its diagrams when `engineRevision` changes,
+    /// The Markdown editor reloads its diagrams when `diagramRevision` changes,
     /// and that also renders the focused diagram.
     func engineSettingsChanged() {
         let settings = engineSettings()
         guard settings != lastEngineSettings else { return }
         lastEngineSettings = settings
-        engineRevision += 1
+        diagramRevision += 1
         if !isMarkdownDocument { scheduleRender(source) }
+    }
+
+    /// Records the window's appearance. With Match System in Settings, the
+    /// diagrams follow it.
+    func setSystemAppearance(_ appearance: DiagramAppearance) {
+        systemAppearance = appearance
+        appearanceChanged()
+    }
+
+    /// Renders the diagrams again when their appearance changed, like
+    /// `engineSettingsChanged()`. A preview that has not rendered yet waits
+    /// for `prepareRenderer()`.
+    func appearanceChanged() {
+        let appearance = diagramAppearance
+        guard appearance != lastAppearance else { return }
+        lastAppearance = appearance
+        diagramRevision += 1
+        if !isMarkdownDocument, rendered != nil || pendingRender != nil || !svg.isEmpty { scheduleRender(source) }
+    }
+
+    /// The preview's diagram in the light appearance, for export.
+    func lightSVG() async throws -> String {
+        guard let input = svgInput, input.appearance != .light,
+              let renderer = input.renderer == diagramRenderer.id ? diagramRenderer : registry.renderer(for: input.renderer) else { return svg }
+        return try await renderer.render(input.source, appearance: .light)
     }
 
     func scheduleRender(_ text: String) {
         guard let renderer = registry.renderer(for: selectedRenderer) else { return }
-        let input = RenderInput(renderer: renderer.id, source: text, engine: engineSettings())
+        let input = RenderInput(renderer: renderer.id, source: text, engine: engineSettings(), appearance: diagramAppearance)
         guard startsRender(input) else { return }
         // A cached result shows at once, without the delay for typing.
-        if let svg = renderer.cachedRender(text) { return showRender(.success(svg), of: input) }
+        if let svg = renderer.cachedRender(text, appearance: input.appearance) { return showRender(.success(svg), of: input) }
         renderTask = Task { [delays] in
             try? await Task.sleep(for: delays.render)
             guard !Task.isCancelled else { return }
@@ -214,7 +259,7 @@ final class DiagramDocumentModel: ObservableObject {
     private func showRender(_ result: Result<String, any Error>, of input: RenderInput) {
         if pendingRender == input { pendingRender = nil }
         switch result {
-        case .success(let result): svg = result; error = nil
+        case .success(let result): svg = result; svgInput = input; error = nil
         case .failure(let error): self.error = error.localizedDescription
         }
         remember(result, of: input)
@@ -239,7 +284,7 @@ final class DiagramDocumentModel: ObservableObject {
     /// already running. A result the preview shows is used again.
     private func sharedRender(_ input: RenderInput, with renderer: any DiagramRenderer) async -> Result<String, any Error> {
         if let rendered, rendered.input == input { return rendered.result }
-        let shared = sharedRenders[input] ?? SharedRender(task: Task { try await renderer.render(input.source) })
+        let shared = sharedRenders[input] ?? SharedRender(task: Task { try await renderer.render(input.source, appearance: input.appearance) })
         sharedRenders[input] = shared
         let waiter = nextWaiter
         nextWaiter += 1
@@ -290,7 +335,7 @@ final class DiagramDocumentModel: ObservableObject {
         guard let renderer = id == diagramRenderer.id ? diagramRenderer : registry.renderer(for: id) else {
             throw RendererError.renderFailed("The requested diagram renderer is not available.")
         }
-        let input = RenderInput(renderer: renderer.id, source: source, engine: engineSettings())
+        let input = RenderInput(renderer: renderer.id, source: source, engine: engineSettings(), appearance: diagramAppearance)
         let result = await sharedRender(input, with: renderer)
         if !Task.isCancelled, let diagramID = focusedDiagramID, focusedDiagramCode == source, renderer.id == diagramRenderer.id {
             if pendingRender == input { renderTask?.cancel() }
@@ -367,7 +412,7 @@ final class DiagramDocumentModel: ObservableObject {
 
     private func renderFocusedDiagram(_ code: String) {
         guard let diagramID = focusedDiagramID else { return }
-        let input = RenderInput(renderer: diagramRenderer.id, source: code, engine: engineSettings())
+        let input = RenderInput(renderer: diagramRenderer.id, source: code, engine: engineSettings(), appearance: diagramAppearance)
         guard startsRender(input) else {
             // The code is back to what was rendered last, so show that result again.
             if pendingRender == nil, let rendered, rendered.input == input { showFocusedRender(rendered.result, of: input, diagramID: diagramID) }
@@ -391,6 +436,7 @@ final class DiagramDocumentModel: ObservableObject {
         switch result {
         case .success(let result):
             svg = result
+            svgInput = input
             error = nil
             markdownDiagramErrors[diagramID] = nil
             if focusedDiagramID == diagramID { focusedDiagramDiagnostic = nil }
@@ -409,8 +455,10 @@ final class DiagramDocumentModel: ObservableObject {
     /// new contents render.
     func adoptViewState(from previous: DiagramDocumentModel) {
         selectedRenderer = previous.selectedRenderer
+        systemAppearance = previous.systemAppearance
+        lastAppearance = diagramAppearance
         if !isMarkdownDocument, !previous.isMarkdownDocument {
-            svg = previous.svg; error = previous.error
+            svg = previous.svg; svgInput = previous.svgInput; error = previous.error
             // Reloaded text that matches the preview does not render again.
             rendered = previous.rendered
         }
@@ -427,7 +475,7 @@ final class DiagramDocumentModel: ObservableObject {
         clearDiagramFocus()
         renderTask?.cancel(); markdownParseTask?.cancel()
         markdownDiagrams = []; parsedSource = nil; pendingParseSource = nil
-        error = nil; svg = ""; rendered = nil; pendingRender = nil
+        error = nil; svg = ""; svgInput = nil; rendered = nil; pendingRender = nil
         renderDocument()
     }
 }

@@ -4,27 +4,30 @@ import CryptoKit
 /// Keeps successful renders, so a diagram that was rendered before shows again
 /// without running the engine. Recent results stay in memory, shared by all
 /// windows. Every result is also written to disk, so it survives a restart.
-/// The key holds everything a result depends on, so a different engine or
-/// source text simply finds nothing.
+/// The key holds everything a result depends on, so a different engine,
+/// appearance or source text simply finds nothing.
 final class RenderCache: @unchecked Sendable {
     struct Key: Hashable {
         let renderer: String
         let format: String
         /// Identifies the engine build, for example `PlantUMLEngine.identity`.
         let engine: String
+        /// A dark result differs from a light one of the same source.
+        let appearance: DiagramAppearance
         /// The SHA-256 digest of the source text.
         let sourceHash: String
 
-        init(renderer: String, format: String, engine: String, source: String) {
+        init(renderer: String, format: String, engine: String, appearance: DiagramAppearance = .light, source: String) {
             self.renderer = renderer
             self.format = format
             self.engine = engine
+            self.appearance = appearance
             sourceHash = Self.sha256(source)
         }
 
         /// A digest of all fields, with the format as the extension.
         var fileName: String {
-            "\(Self.sha256([renderer, format, engine, sourceHash].joined(separator: "\n"))).\(format)"
+            "\(Self.sha256([renderer, format, engine, appearance.rawValue, sourceHash].joined(separator: "\n"))).\(format)"
         }
 
         private static func sha256(_ text: String) -> String {

@@ -9,14 +9,18 @@ struct DiagramExporter {
     let model: DiagramDocumentModel
     let onError: @MainActor (String) -> Void
 
+    /// Exports the preview's diagram. A dark preview is rendered light first.
     func exportSVG() {
-        let svg = model.svg
-        guard !svg.isEmpty else {
+        guard !model.svg.isEmpty else {
             return onError("There is no rendered diagram to export yet. Wait until the preview shows the diagram, then try again.")
         }
         guard let url = exportURL(extension: "svg", type: UTType(filenameExtension: "svg") ?? .image) else { return }
-        do { try Data(svg.utf8).write(to: url, options: .atomic) }
-        catch { onError("Could not export SVG: \(error.localizedDescription)") }
+        Task {
+            do {
+                let svg = try await model.lightSVG()
+                try Data(svg.utf8).write(to: url, options: .atomic)
+            } catch { onError("Could not export SVG: \(error.localizedDescription)") }
+        }
     }
 
     func exportPNG() {
