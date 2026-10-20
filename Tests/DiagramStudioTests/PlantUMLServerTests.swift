@@ -10,7 +10,9 @@ private final class TestListener: @unchecked Sendable {
     private let lock = NSLock()
     private var stopped = false
 
-    init(headers: [String] = []) throws {
+    /// `slowDiagrams` delays answers to diagram requests by a second, so a
+    /// test can keep a request in progress.
+    init(headers: [String] = [], slowDiagrams: Bool = false) throws {
         let descriptor = socket(AF_INET, SOCK_STREAM, 0)
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -32,8 +34,12 @@ private final class TestListener: @unchecked Sendable {
                 guard poll(&poller, 1, 50) > 0 else { continue }
                 let client = accept(descriptor, nil, nil)
                 guard client >= 0 else { continue }
+                // A cancelled request closes its connection; writing to it must not raise SIGPIPE.
+                var on: Int32 = 1
+                setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
                 var buffer = [UInt8](repeating: 0, count: 4096)
-                _ = read(client, &buffer, buffer.count)
+                let count = read(client, &buffer, buffer.count)
+                if slowDiagrams, String(decoding: buffer.prefix(max(0, count)), as: UTF8.self).contains("/svg/") { sleep(1) }
                 _ = response.withCString { write(client, $0, strlen($0)) }
                 close(client)
             }
@@ -105,12 +111,28 @@ struct PlantUMLServerStartTests {
         let plantUML = try TestListener(headers: ["Server: PlantUML PicoWebServer"])
         defer { plantUML.stop() }
         let ports = PortSequence([1, plantUML.port])
-        let server = PlantUMLServer(freePort: { try ports.next() }, processes: nil)
+        // The test process owns the listener, so the ownership check is replaced.
+        let server = PlantUMLServer(freePort: { try ports.next() }, processes: nil, ownsPort: { _, _ in true })
         // The first attempt exits at once, as when another program took the port.
         try await server.start(executable: "/bin/sleep", arguments: { port in [port == 1 ? "0" : "30"] })
         #expect(ports.requests == 2)
         #expect(await server.isRunning)
         await server.stop()
+    }
+
+    @Test func rejectsAForeignListenerThatAnswersAsPlantUML() async throws {
+        let foreign = try TestListener(headers: ["Server: PlantUML PicoWebServer"])
+        defer { foreign.stop() }
+        let ports = PortSequence([foreign.port])
+        let server = PlantUMLServer(freePort: { try ports.next() }, processes: nil)
+        await #expect {
+            try await server.start(executable: "/bin/sleep", arguments: { _ in ["30"] })
+        } throws: { error in
+            if case RendererError.renderFailed(let message) = error { return message.contains("Another program") }
+            return false
+        }
+        #expect(ports.requests == 3)
+        #expect(await !server.isRunning)
     }
 
     @Test func ignoresAForeignListener() async throws {
@@ -132,5 +154,66 @@ struct PlantUMLServerStartTests {
         #expect(PlantUMLServer.isPlantUML(response(200, ["X-PlantUML-Diagram-Description": "(2 participants)"])))
         #expect(!PlantUMLServer.isPlantUML(response(200, ["Server": "nginx"])))
         #expect(!PlantUMLServer.isPlantUML(response(500, ["Server": "PlantUML PicoWebServer"])))
+    }
+}
+
+struct ListeningSocketTests {
+    @Test func findsTheProcessThatListensOnAPort() throws {
+        let listener = try TestListener()
+        defer { listener.stop() }
+        let other = try LoopbackPort.available()
+        #expect(ListeningSocket.isOwned(by: getpid(), port: listener.port))
+        #expect(!ListeningSocket.isOwned(by: getpid(), port: other))
+
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["30"]
+        try child.run()
+        defer { child.terminate() }
+        #expect(!ListeningSocket.isOwned(by: child.processIdentifier, port: listener.port))
+    }
+}
+
+struct PlantUMLServerConcurrencyTests {
+    /// Starts a server whose requests go to a test listener that answers
+    /// diagram requests after a second.
+    private func slowServer(limit: Int) async throws -> (PlantUMLServer, TestListener) {
+        let listener = try TestListener(headers: ["Server: PlantUML PicoWebServer"], slowDiagrams: true)
+        let server = PlantUMLServer(freePort: { listener.port }, processes: nil, ownsPort: { _, _ in true }, maxConcurrentRequests: limit)
+        try await server.start(executable: "/bin/sleep", arguments: { _ in ["30"] })
+        return (server, listener)
+    }
+
+    private func render(_ server: PlantUMLServer) async throws -> Data {
+        try await server.renderData("@startuml\nA -> B\n@enduml", format: "svg", executable: "/bin/sleep", arguments: { _ in ["30"] })
+    }
+
+    @Test func aCancelledWaitingRequestLeavesTheQueueAtOnce() async throws {
+        let (server, listener) = try await slowServer(limit: 1)
+        defer { listener.stop() }
+        let first = Task { try await render(server) }
+        try await Task.sleep(for: .milliseconds(200))
+        let waiting = Task { try await render(server) }
+        try await Task.sleep(for: .milliseconds(100))
+        let cancelled = ContinuousClock.now
+        waiting.cancel()
+        await #expect(throws: CancellationError.self) { try await waiting.value }
+        #expect(ContinuousClock.now - cancelled < .milliseconds(500))
+
+        // The slot is still usable after the first request ends.
+        #expect(try await first.value == Data("ok".utf8))
+        #expect(try await render(server) == Data("ok".utf8))
+        await server.stop()
+    }
+
+    @Test func aCancelledRunningRequestReleasesItsSlot() async throws {
+        let (server, listener) = try await slowServer(limit: 1)
+        defer { listener.stop() }
+        let running = Task { try await render(server) }
+        try await Task.sleep(for: .milliseconds(200))
+        running.cancel()
+        await #expect(throws: (any Error).self) { try await running.value }
+        #expect(try await render(server) == Data("ok".utf8))
+        await server.stop()
     }
 }

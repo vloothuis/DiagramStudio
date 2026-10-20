@@ -197,11 +197,11 @@ struct PlantUMLRenderer: DiagramRenderer {
     private func request(_ source: String, format: String, engine: PlantUMLEngine) async throws -> Data {
         switch engine {
         case .native(let path):
-            return try await PlantUMLServer.shared.renderData(source, format: format, executable: path, arguments: { port in
+            return try await PlantUMLServer.shared.renderData(source, format: format, executable: path, arguments: { @Sendable port in
                 ["--http-server:\(port):127.0.0.1"]
             })
         case .jar(let java, let jar):
-            return try await PlantUMLServer.shared.renderData(source, format: format, executable: java, arguments: { port in
+            return try await PlantUMLServer.shared.renderData(source, format: format, executable: java, arguments: { @Sendable port in
                 ["-jar", jar, "-picoweb:\(port):127.0.0.1"]
             })
         }
@@ -291,45 +291,68 @@ enum LoopbackPort {
     }
 }
 
+/// Finds the TCP sockets that a process listens on, so the app only talks to
+/// the PlantUML server it started and not to another program on the port.
+enum ListeningSocket {
+    static func isOwned(by pid: pid_t, port: Int) -> Bool {
+        let size = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        guard size > 0 else { return false }
+        let stride = MemoryLayout<proc_fdinfo>.stride
+        // Leave room for descriptors opened between the two calls.
+        var descriptors = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(size) / stride + 16)
+        let filled = descriptors.withUnsafeMutableBytes { buffer in
+            proc_pidinfo(pid, PROC_PIDLISTFDS, 0, buffer.baseAddress, Int32(buffer.count))
+        }
+        guard filled > 0 else { return false }
+        for descriptor in descriptors.prefix(Int(filled) / stride) where descriptor.proc_fdtype == PROX_FDTYPE_SOCKET {
+            var info = socket_fdinfo()
+            let length = proc_pidfdinfo(pid, descriptor.proc_fd, PROC_PIDFDSOCKETINFO, &info, Int32(MemoryLayout<socket_fdinfo>.size))
+            guard length == MemoryLayout<socket_fdinfo>.size, info.psi.soi_kind == SOCKINFO_TCP else { continue }
+            let tcp = info.psi.soi_proto.pri_tcp
+            let localPort = Int(UInt16(bigEndian: UInt16(truncatingIfNeeded: tcp.tcpsi_ini.insi_lport)))
+            if tcp.tcpsi_state == TSI_S_LISTEN, localPort == port { return true }
+        }
+        return false
+    }
+}
+
 actor PlantUMLServer {
     static let shared = PlantUMLServer()
+    /// PlantUML renders each request on its own thread. A few at a time keep a
+    /// document with many diagrams fast without taking over the Mac.
+    static let defaultConcurrency = min(4, max(1, ProcessInfo.processInfo.activeProcessorCount / 2))
     private let freePort: @Sendable () throws -> Int
     private let attempts: Int
     private let readinessTimeout: Duration
     private let processes: PlantUMLServerProcesses?
+    private let ownsPort: @Sendable (pid_t, Int) -> Bool
+    private let maxConcurrentRequests: Int
     private var process: Process?
     private var baseURL: URL?
-    private var requestInProgress = false
-    private var requestWaiters: [CheckedContinuation<Void, Never>] = []
+    private var starting: Task<URL, Error>?
+    private var activeRequests = 0
+    private var requestWaiters: [(id: UUID, continuation: CheckedContinuation<Void, Error>)] = []
 
-    /// Tests pass their own port source and no process record.
+    /// Tests pass their own port source, ownership check and no process record.
     init(freePort: @escaping @Sendable () throws -> Int = { try LoopbackPort.available() }, attempts: Int = 3,
-         readinessTimeout: Duration = .seconds(5), processes: PlantUMLServerProcesses? = .shared) {
+         readinessTimeout: Duration = .seconds(5), processes: PlantUMLServerProcesses? = .shared,
+         ownsPort: @escaping @Sendable (pid_t, Int) -> Bool = { ListeningSocket.isOwned(by: $0, port: $1) },
+         maxConcurrentRequests: Int = PlantUMLServer.defaultConcurrency) {
         self.freePort = freePort
         self.attempts = attempts
         self.readinessTimeout = readinessTimeout
         self.processes = processes
+        self.ownsPort = ownsPort
+        self.maxConcurrentRequests = max(1, maxConcurrentRequests)
     }
 
     var isRunning: Bool { process?.isRunning == true }
 
-    func renderData(_ source: String, format: String, executable: String, arguments: (Int) -> [String]) async throws -> Data {
-        await acquireRequestSlot()
-        do {
-            let data = try await renderDataUnlocked(source, format: format, executable: executable, arguments: arguments)
-            releaseRequestSlot()
-            return data
-        } catch {
-            releaseRequestSlot()
-            throw error
-        }
-    }
-
-    private func renderDataUnlocked(_ source: String, format: String, executable: String, arguments: (Int) -> [String]) async throws -> Data {
-        if process?.isRunning != true || baseURL == nil {
-            try await start(executable: executable, arguments: arguments)
-        }
-        guard let baseURL else { throw RendererError.renderFailed("The local PlantUML server did not start.") }
+    func renderData(_ source: String, format: String, executable: String,
+                    arguments: @escaping @Sendable (Int) -> [String]) async throws -> Data {
+        try await acquireRequestSlot()
+        defer { releaseRequestSlot() }
+        let baseURL = try await running(executable: executable, arguments: arguments)
         let encoded = try PlantUMLServer.encode(source)
         guard let url = URL(string: "plantuml/\(format)/\(encoded)", relativeTo: baseURL)?.absoluteURL else {
             throw RendererError.renderFailed("Could not prepare the local PlantUML request.")
@@ -342,21 +365,54 @@ actor PlantUMLServer {
         return data
     }
 
-    private func acquireRequestSlot() async {
-        if !requestInProgress {
-            requestInProgress = true
+    /// Returns the server's address and starts it first if needed. Concurrent
+    /// requests share one start, and a cancelled request does not cancel it.
+    private func running(executable: String, arguments: @escaping @Sendable (Int) -> [String]) async throws -> URL {
+        if process?.isRunning == true, let baseURL { return baseURL }
+        if let starting { return try await starting.value }
+        let task = Task {
+            try await start(executable: executable, arguments: arguments)
+            guard let baseURL else { throw RendererError.renderFailed("The local PlantUML server did not start.") }
+            return baseURL
+        }
+        starting = task
+        defer { starting = nil }
+        return try await task.value
+    }
+
+    /// Waits until fewer than `maxConcurrentRequests` requests run. A request
+    /// that is cancelled while it waits leaves the queue at once.
+    private func acquireRequestSlot() async throws {
+        try Task.checkCancellation()
+        if activeRequests < maxConcurrentRequests {
+            activeRequests += 1
             return
         }
-        await withCheckedContinuation { continuation in
-            requestWaiters.append(continuation)
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                } else {
+                    requestWaiters.append((id, continuation))
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelWaiter(id) }
         }
     }
 
+    private func cancelWaiter(_ id: UUID) {
+        guard let index = requestWaiters.firstIndex(where: { $0.id == id }) else { return }
+        requestWaiters.remove(at: index).continuation.resume(throwing: CancellationError())
+    }
+
+    /// Hands the slot to the next waiting request, or frees it.
     private func releaseRequestSlot() {
         if requestWaiters.isEmpty {
-            requestInProgress = false
+            activeRequests -= 1
         } else {
-            requestWaiters.removeFirst().resume()
+            requestWaiters.removeFirst().continuation.resume()
         }
     }
 
@@ -368,10 +424,11 @@ actor PlantUMLServer {
     }
 
     /// Starts PlantUML on a port that the OS reports as free. Another program
-    /// can take that port before PlantUML binds it. PlantUML then exits at
-    /// once, and the next attempt uses a new port.
+    /// can take that port before PlantUML binds it. PlantUML then exits, or
+    /// our process does not own the listener, and the next attempt uses a new
+    /// port.
     func start(executable: String, arguments: (Int) -> [String]) async throws {
-        var exitStatus: Int32 = 0
+        var failure = RendererError.serverStopped(0)
         for _ in 0..<attempts {
             let port = try freePort()
             let server = Process()
@@ -383,37 +440,45 @@ actor PlantUMLServer {
             let url = URL(string: "http://127.0.0.1:\(port)/")!
             process = server
             processes?.track(server)
-            if try await waitUntilReady(server, at: url) {
+            switch try await waitUntilReady(server, port: port, at: url) {
+            case .ready:
                 baseURL = url
                 return
+            case .exited:
+                failure = .serverStopped(server.terminationStatus)
+            case .foreignListener:
+                failure = .renderFailed("Another program answered on PlantUML's local port. Try again, or check the renderer in Settings.")
             }
-            exitStatus = server.terminationStatus
             stop()
         }
-        throw RendererError.serverStopped(exitStatus)
+        throw failure
     }
 
-    /// Returns true once PlantUML answers, or false when the process exits
-    /// first. Only a response that comes from PlantUML while our process still
-    /// runs counts, so another program on the same port is never used.
-    private func waitUntilReady(_ server: Process, at baseURL: URL) async throws -> Bool {
+    private enum Readiness { case ready, exited, foreignListener }
+
+    /// Waits until PlantUML answers or the process exits. A response counts
+    /// only while our process runs and owns the listening socket, so another
+    /// program on the same port is never used. The ownership check runs once.
+    private func waitUntilReady(_ server: Process, port: Int, at baseURL: URL) async throws -> Readiness {
         guard let url = URL(string: "plantuml/txt/\(try PlantUMLServer.encode("@startuml\nA -> B\n@enduml"))", relativeTo: baseURL)?.absoluteURL else {
             throw RendererError.renderFailed("Could not prepare the local PlantUML request.")
         }
         let deadline = ContinuousClock.now + readinessTimeout
         while ContinuousClock.now < deadline {
-            if !server.isRunning { return false }
+            if !server.isRunning { return .exited }
             do {
                 var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
                 request.timeoutInterval = 0.5
                 let (_, response) = try await URLSession.shared.data(for: request)
-                if let response = response as? HTTPURLResponse, Self.isPlantUML(response), server.isRunning { return true }
+                if let response = response as? HTTPURLResponse, Self.isPlantUML(response), server.isRunning {
+                    return ownsPort(server.processIdentifier, port) ? .ready : .foreignListener
+                }
             } catch {
                 // The server refuses connections until it has started.
             }
             try? await Task.sleep(for: .milliseconds(50))
         }
-        if !server.isRunning { return false }
+        if !server.isRunning { return .exited }
         stop()
         throw RendererError.renderFailed("PlantUML's local server did not start in time. Try again, or check the renderer in Settings.")
     }
