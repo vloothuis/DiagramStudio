@@ -5,9 +5,9 @@ import WebKit
 import UniformTypeIdentifiers
 
 struct ContentView: View {
-    @ObservedObject var recentDocuments: RecentDocuments
-    var openingURL: URL? = nil
-    @StateObject private var model: DiagramDocumentModel
+    @ObservedObject var model: DiagramDocumentModel
+    /// The document's file, or nil while it is untitled.
+    let fileURL: URL?
     @State private var hostWindow = WeakWindow()
     @State private var previewZoom: CGFloat = 0 // zero means fit-to-pane
     @State private var alertMessage = ""
@@ -17,13 +17,6 @@ struct ContentView: View {
     @State private var markdownCommandSequence = 0
     @State private var markdownFormatState = MarkdownFormattingState()
     @State private var isSelectionInspectorPresented = false
-
-    init(recentDocuments: RecentDocuments, openingURL: URL? = nil) {
-        self.recentDocuments = recentDocuments
-        self.openingURL = openingURL
-        let launchURL = openingURL ?? CommandLine.arguments.dropFirst().first.map { URL(fileURLWithPath: $0) }
-        _model = StateObject(wrappedValue: DiagramDocumentModel(document: DiagramDocument(launchURL: launchURL)))
-    }
 
     private var exporter: DiagramExporter {
         DiagramExporter(model: model) { alertMessage = $0 }
@@ -42,7 +35,7 @@ struct ContentView: View {
             } else {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
-                    paneHeader("SOURCE", detail: model.currentFile?.lastPathComponent ?? "Untitled.puml")
+                    paneHeader("SOURCE", detail: model.fileURL?.lastPathComponent ?? "Untitled.puml")
                     TextEditor(text: Binding(get: { model.source }, set: { model.editSource($0) }))
                         .font(.system(size: 13, design: .monospaced))
                         .padding(8)
@@ -73,22 +66,9 @@ struct ContentView: View {
         }
         .toolbar { markdownToolbar }
         .toolbarRole(.editor)
-        .task { await prepareDocumentAndRenderer() }
-        // State restoration can deliver the window's URL after the view and its
-        // task have started, so load the document when the value arrives.
-        .onChange(of: openingURL) { _, url in
-            guard let url, url != model.currentFile, let text = try? String(contentsOf: url, encoding: .utf8) else { return }
-            loadFile(url, text: text)
-        }
-        .onReceive(menuCommand(.diagramNewRequested)) { _ in newDiagram() }
-        .onReceive(NotificationCenter.default.publisher(for: .diagramOpenRequested)) { _ in openFile() }
-        .onReceive(NotificationCenter.default.publisher(for: .diagramOpenURLRequested)) { notification in
-            guard let url = notification.object as? URL,
-                  let text = try? String(contentsOf: url, encoding: .utf8) else { return }
-            loadFile(url, text: text)
-        }
-        .onReceive(menuCommand(.diagramSaveRequested)) { _ in saveFile() }
-        .onReceive(menuCommand(.diagramSaveAsRequested)) { _ in saveAsFile() }
+        // Revert To replaces the document object, so prepare each one it shows.
+        .task(id: ObjectIdentifier(model)) { await prepareDocument() }
+        .onChange(of: fileURL) { _, url in model.fileURLChanged(url) }
         .background { exportCommandReceivers }
         .onReceive(menuCommand(.diagramReturnToDocumentRequested)) { _ in isSelectionInspectorPresented = false }
         .onReceive(menuCommand(.diagramSelectRendererRequested)) { notification in
@@ -122,7 +102,10 @@ struct ContentView: View {
 
     /// Kept apart from `body` so its modifier chain stays small enough to type-check.
     private var exportCommandReceivers: some View {
-        HostingWindowReader { hostWindow.window = $0 }
+        HostingWindowReader { window in
+            hostWindow.window = window
+            DispatchQueue.main.async { adoptUntitledFileType() }
+        }
             .onReceive(menuCommand(.diagramExportSVGRequested)) { _ in exporter.exportSVG() }
             .onReceive(menuCommand(.diagramExportPNGRequested)) { _ in exporter.exportPNG() }
             .onReceive(menuCommand(.diagramExportPDFRequested)) { _ in exporter.exportPDF() }
@@ -135,7 +118,7 @@ struct ContentView: View {
         Group {
             if let block = model.focusedDiagram {
                 VStack(alignment: .leading, spacing: 0) {
-                    paneHeader("DIAGRAM SOURCE", detail: "Diagram \(block.id + 1) · \(model.currentFile?.lastPathComponent ?? "Markdown")")
+                    paneHeader("DIAGRAM SOURCE", detail: "Diagram \(block.id + 1) · \(model.fileURL?.lastPathComponent ?? "Markdown")")
                     if let markdownDiagramError = model.markdownDiagramError {
                         Label(markdownDiagramError, systemImage: "exclamationmark.triangle.fill")
                             .font(.system(size: 12))
@@ -154,17 +137,24 @@ struct ContentView: View {
         .onChange(of: model.focusedDiagramCode) { _, code in model.focusedDiagramCodeChanged(code) }
     }
 
-    private func prepareDocumentAndRenderer() async {
-        if let openingURL, let text = try? String(contentsOf: openingURL, encoding: .utf8) {
-            loadFile(openingURL, text: text, renderImmediately: false)
-        } else if let argument = CommandLine.arguments.dropFirst().first {
-            let launchURL = URL(fileURLWithPath: argument)
-            if FileManager.default.fileExists(atPath: launchURL.path),
-               let text = try? String(contentsOf: launchURL, encoding: .utf8) {
-                loadFile(launchURL, text: text, renderImmediately: false)
-            }
-        }
+    private func prepareDocument() async {
+        previewZoom = 0; isSelectionInspectorPresented = false
+        markdownEditorError = nil
+        model.fileURLChanged(fileURL)
+        let hostWindow = hostWindow
+        // Web editors keep their own undo history, so edits mark the document
+        // as edited directly instead of through the window's undo manager.
+        model.onEdit = { hostWindow.document?.updateChangeCount(.changeDone) }
+        adoptUntitledFileType()
         await model.prepareRenderer()
+    }
+
+    /// An untitled document saves as its own kind, not as the app's first type.
+    /// The window may get its document after the view appears, so this runs
+    /// again when the window is known.
+    private func adoptUntitledFileType() {
+        guard fileURL == nil, let document = hostWindow.document else { return }
+        document.fileType = model.document.kind.contentType.identifier
     }
 
     @ToolbarContentBuilder
@@ -292,49 +282,13 @@ struct ContentView: View {
         isSelectionInspectorPresented = true
     }
 
-    private func openFile() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.plainText, UTType(filenameExtension: "md") ?? .plainText]
-        panel.allowsOtherFileTypes = true
-        panel.canChooseDirectories = false
-        guard panel.runModal() == .OK, let url = panel.url,
-              let text = try? String(contentsOf: url, encoding: .utf8) else { return }
-        loadFile(url, text: text)
-    }
-
-    private func loadFile(_ url: URL, text: String, renderImmediately: Bool = true) {
-        recentDocuments.add(url)
-        previewZoom = 0; isSelectionInspectorPresented = false
-        markdownEditorError = nil
-        model.load(url, text: text, renderImmediately: renderImmediately)
-    }
-
-    private func newDiagram() {
-        model.newDocument()
-        isSelectionInspectorPresented = false
-        previewZoom = 0
-    }
-
-    private func saveFile() {
-        guard let currentFile = model.currentFile else { saveAsFile(); return }
-        model.write(to: currentFile)
-    }
-
-    private func saveAsFile() {
-        let panel = NSSavePanel()
-        let markdownType = UTType(filenameExtension: "md") ?? .plainText
-        let plantUMLType = UTType(filenameExtension: "puml") ?? .plainText
-        panel.allowedContentTypes = model.isMarkdownDocument ? [markdownType, .plainText, plantUMLType] : [plantUMLType, .plainText, markdownType]
-        panel.nameFieldStringValue = model.currentFile?.lastPathComponent ?? model.document.kind.defaultFileName
-        if let currentFile = model.currentFile { panel.directoryURL = currentFile.deletingLastPathComponent() }
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        model.write(to: url)
-    }
 }
-
 
 final class WeakWindow {
     weak var window: NSWindow?
+
+    /// The system document that owns the window.
+    var document: NSDocument? { window.flatMap { NSDocumentController.shared.document(for: $0) } }
 }
 
 /// Reports the window that hosts a SwiftUI view.

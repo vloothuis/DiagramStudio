@@ -1,8 +1,9 @@
 import Foundation
 import Combine
 
-/// Holds an open document with its rendering and autosave state. Window and
-/// panel concerns stay in the view, so the model runs without UI.
+/// Holds an open document with its rendering state. `DiagramFile` reads and
+/// saves it. Window and panel concerns stay in the view, so the model runs
+/// without UI.
 @MainActor
 final class DiagramDocumentModel: ObservableObject {
     /// Debounce intervals; tests use shorter ones.
@@ -10,13 +11,13 @@ final class DiagramDocumentModel: ObservableObject {
         var render: Duration
         var markdownRender: Duration
         var focusedDiagramRender: Duration
-        var autosave: Duration
 
-        static let standard = Delays(render: .milliseconds(350), markdownRender: .milliseconds(180), focusedDiagramRender: .milliseconds(250), autosave: .milliseconds(700))
+        static let standard = Delays(render: .milliseconds(350), markdownRender: .milliseconds(180), focusedDiagramRender: .milliseconds(250))
     }
 
     @Published var document: DiagramDocument
-    @Published private(set) var currentFile: URL?
+    /// The saved file, or nil for an untitled document. The view reports it.
+    @Published private(set) var fileURL: URL?
     @Published private(set) var svg = ""
     @Published private(set) var error: String?
     @Published private(set) var selectedRenderer = "plantuml"
@@ -30,11 +31,12 @@ final class DiagramDocumentModel: ObservableObject {
     private var markdownDiagramErrorLines: [Int: Int] = [:]
     private var markdownRenderGeneration = 0
     private var renderTask: Task<Void, Never>?
-    private var autosaveTask: Task<Void, Never>?
     private let registry: RendererRegistry
     /// Renders diagrams embedded in Markdown, which are always PlantUML.
     private let diagramRenderer: any DiagramRenderer
     private let delays: Delays
+    /// Called after each edit in an editor, so the view can mark the document as edited.
+    var onEdit: @MainActor () -> Void = {}
 
     init(document: DiagramDocument = DiagramDocument(), registry: RendererRegistry = RendererRegistry(), diagramRenderer: any DiagramRenderer = PlantUMLRenderer(), delays: Delays = .standard) {
         self.document = document
@@ -56,7 +58,7 @@ final class DiagramDocumentModel: ObservableObject {
     /// Text typed in the PlantUML source editor. The view renders it when the source changes.
     func editSource(_ text: String) {
         document.text = text
-        scheduleAutosave()
+        onEdit()
     }
 
     /// Text reported by the Markdown editor.
@@ -64,7 +66,7 @@ final class DiagramDocumentModel: ObservableObject {
         guard text != source else { return }
         document.text = text
         scheduleMarkdownRender(text)
-        scheduleAutosave()
+        onEdit()
     }
 
     func selectRenderer(_ id: String) {
@@ -165,7 +167,7 @@ final class DiagramDocumentModel: ObservableObject {
     private func updateFocusedDiagram(_ code: String, block: MarkdownDiagramBlock) {
         guard focusedDiagramID == block.id, let text = document.replacingCode(of: block, with: code) else { return }
         document.text = text
-        scheduleAutosave()
+        onEdit()
         markdownDiagramError = nil
         markdownDiagramErrorLine = nil
         markdownDiagramErrors[block.id] = nil
@@ -208,49 +210,17 @@ final class DiagramDocumentModel: ObservableObject {
 
     // MARK: Files
 
-    func load(_ url: URL, text: String, renderImmediately: Bool = true) {
-        currentFile = url; document = DiagramDocument(text: text, kind: .init(url: url)); focusedDiagramID = nil
-        autosaveTask?.cancel()
-        error = nil; svg = ""
-        markdownDiagramError = nil
-        markdownDiagramErrorLine = nil
-        markdownDiagrams = []; markdownRendering = false
-        markdownDiagramErrors = [:]
-        markdownDiagramErrorLines = [:]
-        renderTask?.cancel()
-        if renderImmediately { renderDocument() }
-    }
-
-    func newDocument() {
-        autosaveTask?.cancel()
-        currentFile = nil
-        document = DiagramDocument()
+    /// Follows the window's file after Save As, Rename or Move. Saving under a
+    /// Markdown name turns a diagram into a Markdown document, and the reverse.
+    func fileURLChanged(_ url: URL?) {
+        fileURL = url
+        guard let url else { return }
+        let kind = DiagramDocument.Kind(url: url)
+        guard kind != document.kind else { return }
+        document.kind = kind
         focusedDiagramID = nil
-    }
-
-    func write(to url: URL) {
-        do {
-            try source.write(to: url, atomically: true, encoding: .utf8); currentFile = url
-            autosaveTask?.cancel()
-            let kind = DiagramDocument.Kind(url: url)
-            if kind != document.kind { document.kind = kind; focusedDiagramID = nil }
-            renderDocument()
-        }
-        catch { self.error = "Could not save file: \(error.localizedDescription)" }
-    }
-
-    private func scheduleAutosave() {
-        guard currentFile != nil else { return }
-        autosaveTask?.cancel()
-        autosaveTask = Task { [delays] in
-            try? await Task.sleep(for: delays.autosave)
-            guard !Task.isCancelled, let currentFile else { return }
-            write(to: currentFile)
-        }
-    }
-
-    /// Waits until the pending autosave has finished. Used by tests.
-    func waitForAutosave() async {
-        await autosaveTask?.value
+        markdownDiagrams = []
+        error = nil; svg = ""
+        renderDocument()
     }
 }

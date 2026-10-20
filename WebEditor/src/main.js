@@ -252,6 +252,8 @@ async function initialize() {
   crepe.editor.use(nodeView)
   crepe.on((listener) => {
     listener.markdownUpdated((_ctx, next) => {
+      // Loading a document re-serializes it; only report real edits.
+      if (next === markdown) return
       markdown = next
       notify('markdownChanged', next)
     })
@@ -368,8 +370,8 @@ async function initialize() {
     setMarkdown(value) {
       if (value === markdown) return
       try {
-        markdown = value
         crepe.editor.action(replaceAll(value))
+        markdown = crepe.getMarkdown()
         requestAnimationFrame(() => {
           const renderedBlocks = document.querySelector('#editor .ProseMirror')?.childElementCount ?? 0
           notify('milkdownState', { sourceCharacters: value.length, renderedBlocks })

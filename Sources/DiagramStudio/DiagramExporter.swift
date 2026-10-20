@@ -41,7 +41,7 @@ struct DiagramExporter {
     func exportDocument(_ format: DocumentExporter.Format) {
         let markdown = model.document.exportMarkdown
         guard let url = exportURL(extension: format.rawValue, type: UTType(filenameExtension: format.rawValue) ?? .data) else { return }
-        let baseDirectory = model.currentFile?.deletingLastPathComponent()
+        let baseDirectory = model.fileURL?.deletingLastPathComponent()
         Task {
             do { try await DocumentExporter().export(markdown: markdown, baseDirectory: baseDirectory, format: format, to: url) }
             catch { onError("Could not export \(format.displayName): \(error.localizedDescription)") }
@@ -58,7 +58,7 @@ struct DiagramExporter {
     private func exportURL(extension fileExtension: String, type: UTType) -> URL? {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [type]
-        let base = model.currentFile?.deletingPathExtension().lastPathComponent ?? "Diagram"
+        let base = model.fileURL?.deletingPathExtension().lastPathComponent ?? "Diagram"
         panel.nameFieldStringValue = "\(base).\(fileExtension)"
         return panel.runModal() == .OK ? panel.url : nil
     }

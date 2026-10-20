@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UniformTypeIdentifiers
 @testable import DiagramStudio
 
 /// Records the sources it renders and returns them wrapped in SVG, or fails
@@ -27,11 +28,23 @@ struct DiagramDocumentTests {
         #expect(DiagramDocument.Kind(url: URL(fileURLWithPath: "/a/md")) == .plantUML)
     }
 
-    @Test func launchURLThatCannotBeReadKeepsKind() {
-        let document = DiagramDocument(launchURL: URL(fileURLWithPath: "/nonexistent/notes.md"))
-        #expect(document.kind == .markdown)
-        #expect(document.text == DiagramDocument.starter)
-        #expect(DiagramDocument(launchURL: nil) == DiagramDocument())
+    @Test func detectsKindFromContentType() {
+        #expect(DiagramDocument.Kind(contentType: .markdownText) == .markdown)
+        #expect(DiagramDocument.Kind(contentType: .plantUMLSource) == .plantUML)
+        #expect(DiagramDocument.Kind(contentType: .plainText) == .plantUML)
+        #expect(DiagramDocument.Kind.markdown.contentType == .markdownText)
+        #expect(DiagramDocument.Kind.plantUML.contentType == .plantUMLSource)
+    }
+
+    @Test func readsAndWritesUTF8() throws {
+        let document = try DiagramDocument(data: Data("# Café\n".utf8), contentType: .markdownText)
+        #expect(document == DiagramDocument(text: "# Café\n", kind: .markdown))
+        #expect(document.data == Data("# Café\n".utf8))
+        #expect(try DiagramDocument(data: Data("A -> B".utf8), contentType: .plainText).kind == .plantUML)
+    }
+
+    @Test func rejectsTextThatIsNotUTF8() {
+        #expect(throws: CocoaError.self) { try DiagramDocument(data: Data([0xFF, 0xFE, 0xFD]), contentType: .plantUMLSource) }
     }
 
     @Test func wrapsSingleDiagramForExport() {
@@ -49,18 +62,10 @@ struct DiagramDocumentTests {
 
 @MainActor
 struct DiagramDocumentModelTests {
-    private static let noDelays = DiagramDocumentModel.Delays(render: .zero, markdownRender: .zero, focusedDiagramRender: .zero, autosave: .zero)
+    private static let noDelays = DiagramDocumentModel.Delays(render: .zero, markdownRender: .zero, focusedDiagramRender: .zero)
 
     private func makeModel(_ document: DiagramDocument = DiagramDocument(), renderer: StubRenderer = StubRenderer()) -> DiagramDocumentModel {
         DiagramDocumentModel(document: document, registry: RendererRegistry(renderers: [renderer]), diagramRenderer: renderer, delays: Self.noDelays)
-    }
-
-    private func temporaryFile(_ name: String, text: String) throws -> URL {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("DiagramStudioTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appendingPathComponent(name)
-        try text.write(to: url, atomically: true, encoding: .utf8)
-        return url
     }
 
     @Test func rendersOnlyTheLatestScheduledSource() async {
@@ -138,44 +143,94 @@ struct DiagramDocumentModelTests {
         #expect(model.markdownDiagramErrorLine == 2)
     }
 
-    @Test func loadDetectsKindAndResetsState() async throws {
-        let model = makeModel()
-        let url = try temporaryFile("notes.md", text: "```plantuml\nA\n```")
-        model.load(url, text: "```plantuml\nA\n```")
-        #expect(model.isMarkdownDocument)
-        #expect(model.currentFile == url)
-        #expect(model.svg.isEmpty)
+    @Test func reportsEditsButNotRenders() async throws {
+        let model = makeModel(DiagramDocument(text: "```plantuml\nA\n```", kind: .markdown))
+        var edits = 0
+        model.onEdit = { edits += 1 }
+        model.renderDocument()
         await model.waitForRender()
-        #expect(model.markdownDiagrams.count == 1)
+        #expect(edits == 0)
 
-        model.newDocument()
+        model.markdownChanged(model.source)
+        #expect(edits == 0)
+        model.markdownChanged("```plantuml\nB\n```")
+        #expect(edits == 1)
+        await model.waitForRender()
+
+        try #require(model.focusDiagram(0))
+        model.focusedDiagramCodeChanged("B")
+        #expect(edits == 1)
+        model.focusedDiagramCode = "C"
+        model.focusedDiagramCodeChanged("C")
+        #expect(edits == 2)
+
+        let diagram = makeModel()
+        diagram.onEdit = { edits += 1 }
+        diagram.editSource("A -> C")
+        #expect(edits == 3)
+    }
+
+    @Test func savingUnderMarkdownNameSwitchesKind() async {
+        let model = makeModel(DiagramDocument(text: "```plantuml\nA\n```"))
+        model.fileURLChanged(nil)
         #expect(!model.isMarkdownDocument)
-        #expect(model.currentFile == nil)
-        #expect(model.source == DiagramDocument.starter)
-    }
 
-    @Test func autosavesEditsToCurrentFile() async throws {
-        let model = makeModel()
-        let url = try temporaryFile("diagram.puml", text: "A -> B")
-        model.load(url, text: "A -> B", renderImmediately: false)
-        model.editSource("A -> C")
-        await model.waitForAutosave()
-        #expect(try String(contentsOf: url, encoding: .utf8) == "A -> C")
-    }
-
-    @Test func doesNotAutosaveUntitledDocument() async {
-        let model = makeModel()
-        model.editSource("A -> C")
-        await model.waitForAutosave()
-        #expect(model.currentFile == nil)
-    }
-
-    @Test func savingAsMarkdownSwitchesKind() async throws {
-        let model = makeModel()
-        let url = try temporaryFile("diagram.md", text: "")
-        model.write(to: url)
+        let url = URL(fileURLWithPath: "/tmp/notes.md")
+        model.fileURLChanged(url)
+        #expect(model.fileURL == url)
         #expect(model.isMarkdownDocument)
-        #expect(model.currentFile == url)
-        #expect(try String(contentsOf: url, encoding: .utf8) == DiagramDocument.starter)
+        await model.waitForRender()
+        #expect(model.markdownDiagrams.map(\.code) == ["A"])
+
+        model.fileURLChanged(URL(fileURLWithPath: "/tmp/notes.puml"))
+        #expect(!model.isMarkdownDocument)
+        #expect(model.markdownDiagrams.isEmpty)
+    }
+
+    @Test func fileSnapshotsTheEditedText() throws {
+        let file = DiagramFile(document: DiagramDocument(text: "# Notes", kind: .markdown))
+        #expect(file.model.isMarkdownDocument)
+        file.model.markdownChanged("# Notes\n\nMore")
+        #expect(try file.snapshot(contentType: .markdownText) == DiagramDocument(text: "# Notes\n\nMore", kind: .markdown))
+        #expect(DiagramFile().model.source == DiagramDocument.starter)
+    }
+}
+
+/// Checks that the document types in Info.plist match the types the app reads and writes.
+struct InfoPlistDocumentTypeTests {
+    private func infoPlist() throws -> [String: Any] {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/Info.plist")
+        let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
+        return try #require(plist as? [String: Any])
+    }
+
+    @Test func declaresEachDocumentType() throws {
+        let plist = try infoPlist()
+        let documentTypes = try #require(plist["CFBundleDocumentTypes"] as? [[String: Any]])
+        let handled = documentTypes.flatMap { $0["LSItemContentTypes"] as? [String] ?? [] }
+        #expect(handled == DiagramDocument.contentTypes.map(\.identifier))
+        #expect(documentTypes.allSatisfy { $0["CFBundleTypeRole"] as? String == "Editor" && $0["LSHandlerRank"] != nil })
+
+        let declarations = try #require(plist["UTImportedTypeDeclarations"] as? [[String: Any]])
+        let declared = declarations.compactMap { $0["UTTypeIdentifier"] as? String }
+        #expect(declared == [UTType.plantUMLSource.identifier, UTType.markdownText.identifier])
+    }
+
+    @Test func declaresFileExtensions() throws {
+        let declarations = try #require(try infoPlist()["UTImportedTypeDeclarations"] as? [[String: Any]])
+        func extensions(_ type: UTType) -> [String] {
+            let declaration = declarations.first { $0["UTTypeIdentifier"] as? String == type.identifier }
+            return (declaration?["UTTypeTagSpecification"] as? [String: Any])?["public.filename-extension"] as? [String] ?? []
+        }
+        #expect(extensions(.plantUMLSource) == ["puml", "plantuml", "pu", "iuml", "wsd"])
+        #expect(extensions(.markdownText) == ["md", "markdown"])
+        for pathExtension in extensions(.markdownText) {
+            #expect(DiagramDocument.Kind(url: URL(fileURLWithPath: "/a/b.\(pathExtension)")) == .markdown)
+        }
+        for pathExtension in extensions(.plantUMLSource) {
+            #expect(DiagramDocument.Kind(url: URL(fileURLWithPath: "/a/b.\(pathExtension)")) == .plantUML)
+        }
     }
 }
