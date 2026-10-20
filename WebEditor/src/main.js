@@ -1,7 +1,7 @@
 import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/classic.css'
-import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
+import { SchemaReady, commandsCtx, editorViewCtx, prosePluginsCtx } from '@milkdown/kit/core'
 import { Plugin } from '@milkdown/kit/prose/state'
 import { $view, replaceAll } from '@milkdown/kit/utils'
 import {
@@ -34,17 +34,17 @@ import {
 } from '@milkdown/kit/preset/gfm'
 import { wrapInHeadingCommand } from '@milkdown/kit/preset/commonmark'
 import './style.css'
-import { EditorState, StateEffect, StateField } from '@codemirror/state'
+import { Compartment, EditorSelection, EditorState, StateEffect, StateField } from '@codemirror/state'
 import { EditorView, Decoration, keymap, lineNumbers, highlightActiveLine, highlightSpecialChars } from '@codemirror/view'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { syntaxHighlighting, defaultHighlightStyle, StreamLanguage } from '@codemirror/language'
+import { defaultKeymap, history, historyKeymap, redo, redoDepth, undo, undoDepth } from '@codemirror/commands'
+import { syntaxHighlighting, HighlightStyle, StreamLanguage } from '@codemirror/language'
+import { findNext, findPrevious, openSearchPanel, search, searchKeymap } from '@codemirror/search'
+import { tags } from '@lezer/highlight'
 
 let crepe
 let markdown = ''
 let sourceEditor
-let sourceEditorChange
 let sourceEditorIndex = 0
-let sourceEditorSyncing = false
 const setDiagnosticLine = StateEffect.define()
 const diagnosticLineField = StateField.define({
   create: () => Decoration.none,
@@ -61,6 +61,16 @@ const diagnosticLineField = StateField.define({
   provide: field => EditorView.decorations.from(field),
 })
 
+// Token colours come from style.css, so they follow the light or dark appearance.
+const plantUMLHighlightStyle = HighlightStyle.define([
+  { tag: tags.keyword, class: 'cm-keyword' },
+  { tag: tags.string, class: 'cm-string' },
+  { tag: tags.comment, class: 'cm-comment' },
+  { tag: tags.number, class: 'cm-number' },
+  { tag: tags.operator, class: 'cm-operator' },
+  { tag: tags.variableName, class: 'cm-variableName' },
+])
+
 function plantUMLHighlighting() {
   const keywords = /^(?:@startuml|@enduml|title|caption|header|footer|hide|show|skinparam|left|right|up|down|top|bottom|of|as|note|end|participant|actor|boundary|control|entity|database|collections|queue|rectangle|package|folder|frame|node|cloud|component|interface|usecase|class|abstract|enum|annotation|object|state|artifact|card|circle|diamond|hexagon|storage|agent|file|person|together|namespace|autonumber|activate|deactivate|group|alt|else|opt|loop|par|break|critical|ref|box|newpage|legend|endlegend|start|stop|detach|kill|if|then|elseif|endif|repeat|while|switch|case|fork|forkagain|endfork|partition|split|splitagain|endsplit|as|is|or|and|not|is|contains|starts|ends|matches|true|false|null)(?=\b)/i
   const state = { startState: () => ({}), token(stream) {
@@ -74,51 +84,74 @@ function plantUMLHighlighting() {
     stream.next()
     return null
   } }
-  return [StreamLanguage.define(state), syntaxHighlighting(defaultHighlightStyle)]
+  return [StreamLanguage.define(state), syntaxHighlighting(plantUMLHighlightStyle)]
 }
 
-function createPlantUMLEditor(host, value, onChange) {
-  sourceEditorChange = onChange
-  sourceEditor = new EditorView({
-    parent: host,
-    state: EditorState.create({
-      doc: value,
-      extensions: [
-        lineNumbers(), history(), keymap.of([...defaultKeymap, ...historyKeymap]),
-        highlightSpecialChars(), plantUMLHighlighting(), highlightActiveLine(), diagnosticLineField,
-        EditorView.lineWrapping,
-        EditorView.updateListener.of(update => {
-          if (update.docChanged) {
-            if (!sourceEditorSyncing) sourceEditorChange?.(update.state.doc.toString())
-            const host = sourceEditor.dom.closest('.plantuml-source-editor')
-            const card = host?.closest('.plantuml-card')
-            if (card) card.classList.add('source-edited')
-          }
-        }),
-        EditorView.theme({ '&': { height: '100%', fontSize: '12px' }, '.cm-scroller': { overflow: 'auto', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' } }),
-      ],
-    }),
+const darkAppearance = window.matchMedia('(prefers-color-scheme: dark)')
+const appearance = new Compartment()
+darkAppearance.addEventListener('change', () => {
+  sourceEditor?.dispatch({ effects: appearance.reconfigure(EditorView.darkTheme.of(darkAppearance.matches)) })
+})
+
+// CodeMirror keeps the undo history. The app marks the document as edited
+// from the change reports and sends the Edit menu's Undo and Redo here.
+function sourceEditorState(source, selection) {
+  return EditorState.create({
+    doc: source,
+    selection,
+    extensions: [
+      // Files with Windows line endings keep them.
+      source.includes('\r\n') ? EditorState.lineSeparator.of('\r\n') : [],
+      lineNumbers(), history(), search({ top: true }), keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
+      highlightSpecialChars(), plantUMLHighlighting(), highlightActiveLine(), diagnosticLineField,
+      EditorView.lineWrapping,
+      appearance.of(EditorView.darkTheme.of(darkAppearance.matches)),
+      EditorView.updateListener.of(update => {
+        if (!update.docChanged) return
+        notify('diagramSourceChanged', {
+          index: sourceEditorIndex,
+          source: update.state.sliceDoc(),
+          isUndoOrRedo: update.transactions.some(transaction => transaction.isUserEvent('undo') || transaction.isUserEvent('redo')),
+          canUndo: undoDepth(update.state) > 0,
+          canRedo: redoDepth(update.state) > 0,
+        })
+      }),
+      EditorView.theme({ '&': { height: '100%', fontSize: '13px' }, '.cm-scroller': { overflow: 'auto', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' } }),
+    ],
   })
 }
 
 function initializeSourceEditor() {
   window.diagramStudio = {
     ready: true,
+    // Text from the app, such as a file that was opened, reverted or changed
+    // by another app, replaces the editor state without reporting a change,
+    // and starts a new undo history. Without a source, only the line changes.
     setSourceEditor(payload) {
+      const switched = payload.index !== sourceEditorIndex
       sourceEditorIndex = payload.index
       if (!sourceEditor) {
         const host = document.createElement('div')
-        host.className = 'plantuml-source-editor'
+        host.className = 'plantuml-source-editor cm-source-editor'
         document.body.replaceChildren(host)
-        createPlantUMLEditor(host, payload.source, value => notify('diagramSourceChanged', { index: sourceEditorIndex, source: value }))
-      } else if (sourceEditor.state.doc.toString() !== payload.source) {
-        sourceEditorSyncing = true
-        sourceEditor.dispatch({ changes: { from: 0, to: sourceEditor.state.doc.length, insert: payload.source } })
-        sourceEditorSyncing = false
+        sourceEditor = new EditorView({ parent: host, state: sourceEditorState(payload.source ?? '') })
+        sourceEditor.focus()
+      } else if (typeof payload.source === 'string') {
+        const scrollTop = sourceEditor.scrollDOM.scrollTop
+        const head = Math.min(sourceEditor.state.selection.main.head, payload.source.length)
+        sourceEditor.setState(sourceEditorState(payload.source, switched ? undefined : EditorSelection.cursor(head)))
+        if (switched) sourceEditor.focus()
+        else sourceEditor.scrollDOM.scrollTop = scrollTop
       }
       sourceEditor.dispatch({ effects: setDiagnosticLine.of(payload.line || null) })
-      sourceEditor.dom.classList.add('cm-source-editor')
-      sourceEditor.focus()
+    },
+    undo() { if (sourceEditor) undo(sourceEditor) },
+    redo() { if (sourceEditor) redo(sourceEditor) },
+    find(action) {
+      if (!sourceEditor) return
+      if (action === 'next') findNext(sourceEditor)
+      else if (action === 'previous') findPrevious(sourceEditor)
+      else openSearchPanel(sourceEditor)
     },
   }
   window.diagramStudioPageReady = true
@@ -255,6 +288,44 @@ async function initialize() {
     },
   })
   crepe.editor.use(nodeView)
+  const reportFormattingState = (ctx) => {
+    const { state } = ctx.get(editorViewCtx)
+    const { selection } = state
+    const $from = selection.$from
+    let blockStyle = 'paragraph'
+    if ($from.parent.type.name === 'heading') blockStyle = `heading-${$from.parent.attrs.level}`
+    else if ($from.parent.type.name === 'code_block') blockStyle = 'code-block'
+
+    const ancestors = []
+    for (let depth = 0; depth <= $from.depth; depth += 1) ancestors.push($from.node(depth))
+    const nodeActive = (name) => ancestors.some((node) => node.type.name === name)
+    const selectedMarks = (name) => {
+      const markType = state.schema.marks[name]
+      if (!markType) return false
+      if (selection.empty) return (state.storedMarks || $from.marks()).some((mark) => mark.type === markType)
+      let hasText = false
+      let allMarked = true
+      state.doc.nodesBetween(selection.from, selection.to, (node) => {
+        if (!node.isText) return
+        hasText = true
+        if (!node.marks.some((mark) => mark.type === markType)) allMarked = false
+      })
+      return hasText && allMarked
+    }
+    notify('formattingState', {
+      blockStyle,
+      bold: selectedMarks('strong'),
+      italic: selectedMarks('emphasis'),
+      strikethrough: selectedMarks('strike_through'),
+      inlineCode: selectedMarks('inlineCode'),
+      link: selectedMarks('link'),
+      bulletList: nodeActive('bullet_list'),
+      orderedList: nodeActive('ordered_list'),
+      taskList: nodeActive('list_item') && ancestors.some((node) => node.type.name === 'list_item' && node.attrs.checked != null),
+      blockquote: nodeActive('blockquote'),
+      inTable: nodeActive('table'),
+    })
+  }
   crepe.on((listener) => {
     listener.markdownUpdated((_ctx, next) => {
       // Loading a document re-serializes it; only report real edits.
@@ -262,57 +333,21 @@ async function initialize() {
       markdown = next
       notify('markdownChanged', next)
     })
-    const reportFormattingState = (ctx) => {
-      const { state } = ctx.get(editorViewCtx)
-      const { selection } = state
-      const $from = selection.$from
-      let blockStyle = 'paragraph'
-      if ($from.parent.type.name === 'heading') blockStyle = `heading-${$from.parent.attrs.level}`
-      else if ($from.parent.type.name === 'code_block') blockStyle = 'code-block'
-
-      const ancestors = []
-      for (let depth = 0; depth <= $from.depth; depth += 1) ancestors.push($from.node(depth))
-      const nodeActive = (name) => ancestors.some((node) => node.type.name === name)
-      const selectedMarks = (name) => {
-        const markType = state.schema.marks[name]
-        if (!markType) return false
-        if (selection.empty) return (state.storedMarks || $from.marks()).some((mark) => mark.type === markType)
-        let hasText = false
-        let allMarked = true
-        state.doc.nodesBetween(selection.from, selection.to, (node) => {
-          if (!node.isText) return
-          hasText = true
-          if (!node.marks.some((mark) => mark.type === markType)) allMarked = false
-        })
-        return hasText && allMarked
-      }
-      notify('formattingState', {
-        blockStyle,
-        bold: selectedMarks('strong'),
-        italic: selectedMarks('emphasis'),
-        strikethrough: selectedMarks('strike_through'),
-        inlineCode: selectedMarks('inlineCode'),
-        link: selectedMarks('link'),
-        bulletList: nodeActive('bullet_list'),
-        orderedList: nodeActive('ordered_list'),
-        taskList: nodeActive('list_item') && ancestors.some((node) => node.type.name === 'list_item' && node.attrs.checked != null),
-        blockquote: nodeActive('blockquote'),
-        inTable: nodeActive('table'),
-      })
-    }
     listener.mounted(reportFormattingState)
     listener.updated(reportFormattingState)
-    // Milkdown's selectionUpdated listener runs from ProseMirror's state
-    // apply phase, before the view and DOM selection have finished updating.
-    // A click can therefore report the previous block style. Report from a
-    // view plugin after the update has been applied instead.
-    crepe.editor.use(() => (ctx) => {
-      ctx.update(prosePluginsCtx, plugins => [...plugins, new Plugin({
-        view: () => ({
-          update: () => reportFormattingState(ctx),
-        }),
-      })])
-    })
+  })
+  // Milkdown's selectionUpdated listener runs from ProseMirror's state
+  // apply phase, before the view and DOM selection have finished updating.
+  // A click can therefore report the previous block style. Report from a
+  // view plugin after the update has been applied instead. The plugin is
+  // added before the editor is created, so it is part of the editor state.
+  crepe.editor.use((ctx) => async () => {
+    await ctx.wait(SchemaReady)
+    ctx.update(prosePluginsCtx, plugins => [...plugins, new Plugin({
+      view: () => ({
+        update: () => reportFormattingState(ctx),
+      }),
+    })])
   })
   await crepe.create()
   // A click or keyboard focus anywhere outside a diagram ends the focus on a diagram.
