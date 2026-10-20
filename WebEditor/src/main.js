@@ -35,12 +35,14 @@ import {
 import { wrapInHeadingCommand } from '@milkdown/kit/preset/commonmark'
 import './style.css'
 import { Compartment, EditorSelection, EditorState, StateEffect, StateField } from '@codemirror/state'
-import { EditorView, Decoration, keymap, lineNumbers, highlightActiveLine, highlightSpecialChars } from '@codemirror/view'
+import { EditorView, Decoration, keymap, lineNumbers, highlightActiveLine, highlightSpecialChars, placeholder, drawSelection } from '@codemirror/view'
+import { autocompletion } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, redo, redoDepth, undo, undoDepth } from '@codemirror/commands'
 import { syntaxHighlighting, HighlightStyle, StreamLanguage } from '@codemirror/language'
 import { lintGutter, setDiagnostics } from '@codemirror/lint'
 import { findNext, findPrevious, openSearchPanel, search, searchKeymap } from '@codemirror/search'
 import { tags } from '@lezer/highlight'
+import { plantUMLCompletions, snippetText, templates } from './plantuml-completions.js'
 
 let crepe
 let markdown = ''
@@ -116,6 +118,12 @@ function sourceEditorState(source, selection) {
       source.includes('\r\n') ? EditorState.lineSeparator.of('\r\n') : [],
       lineNumbers(), history(), search({ top: true }), keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
       highlightSpecialChars(), plantUMLHighlighting(), highlightActiveLine(), diagnosticLineField, lintGutter(),
+      // The standard completion keys: Ctrl-Space opens the list, Return
+      // accepts, Escape closes, and Tab moves between snippet fields. Snippet
+      // fields with the same name are edited together with multiple cursors.
+      EditorState.allowMultipleSelections.of(true), drawSelection(),
+      autocompletion({ override: [plantUMLCompletions], activateOnCompletion: completion => completion.reopen === true }),
+      placeholder('Press Ctrl-Space for diagram templates'),
       EditorView.lineWrapping,
       appearance.of(EditorView.darkTheme.of(darkAppearance.matches)),
       EditorView.updateListener.of(update => {
@@ -482,7 +490,7 @@ async function initialize() {
           case 'horizontalRule': commands.call(addBlockTypeCommand.key, { nodeType: node(hrSchema) }); break
           case 'insertTable': commands.call(insertTableCommand.key, { row: 3, col: 3 }); break
           case 'insertPlantUML': {
-            const source = '@startuml\nAlice -> Bob: Hello\n@enduml'
+            const source = snippetText(templates.find(item => item.label === 'sequence diagram').template)
             const codeBlock = node(codeBlockSchema).create({ language: 'plantuml' }, view.state.schema.text(source))
             commands.call(addBlockTypeCommand.key, { nodeType: codeBlock })
             commands.call(selectTextNearPosCommand.key, { pos: view.state.selection.from })

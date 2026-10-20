@@ -4,7 +4,8 @@
   "description": "",
   "private": true,
   "scripts": {
-    "build": "vite build --outDir ../Sources/DiagramStudio/Resources/Milkdown --emptyOutDir && cp index.html ../Sources/DiagramStudio/Resources/Milkdown/index.html"
+    "test": "node --test",
+    "build":"vite build --outDir ../Sources/DiagramStudio/Resources/Milkdown --emptyOutDir && cp index.html ../Sources/DiagramStudio/Resources/Milkdown/index.html"
   },
   "keywords": [],
   "author": "",
