@@ -75,8 +75,10 @@ final class DiagramDocumentModel: ObservableObject {
     /// The engine settings when the document last checked them.
     private var lastEngineSettings: String
     private var settingsObserver: AnyCancellable?
-    /// Called after each edit in an editor, so the view can mark the document as edited.
-    var onEdit: @MainActor () -> Void = {}
+    /// Called after each edit in an editor, so the view can mark the document
+    /// as edited. `restoresSavedFile` is true when an undo or redo made the
+    /// text the same as the saved file again, so the document is not edited.
+    var onEdit: @MainActor (_ restoresSavedFile: Bool) -> Void = { _ in }
 
     init(document: DiagramDocument = DiagramDocument(), registry: RendererRegistry = RendererRegistry(), diagramRenderer: any DiagramRenderer = PlantUMLRenderer(), delays: Delays = .standard, engineSettings: @escaping @MainActor () -> String = DiagramDocumentModel.plantUMLEngineSettings) {
         self.document = document
@@ -101,6 +103,9 @@ final class DiagramDocumentModel: ObservableObject {
     var source: String { document.text }
     var isMarkdownDocument: Bool { document.isMarkdown }
 
+    /// The source line that the preview's render error names, if any.
+    var errorLine: Int? { error.flatMap(PlantUMLDiagnostics.lineNumber(in:)) }
+
     var focusedDiagram: MarkdownDiagramBlock? {
         guard isMarkdownDocument, let focusedDiagramID else { return nil }
         return markdownDiagrams.first { $0.id == focusedDiagramID }
@@ -109,9 +114,9 @@ final class DiagramDocumentModel: ObservableObject {
     // MARK: Editing
 
     /// Text typed in the PlantUML source editor. The view renders it when the source changes.
-    func editSource(_ text: String) {
+    func editSource(_ text: String, isUndoOrRedo: Bool = false) {
         document.text = text
-        onEdit()
+        reportEdit(isUndoOrRedo: isUndoOrRedo)
     }
 
     /// Text reported by the Markdown editor.
@@ -119,7 +124,14 @@ final class DiagramDocumentModel: ObservableObject {
         guard text != source else { return }
         document.text = text
         scheduleMarkdownRender()
-        onEdit()
+        onEdit(false)
+    }
+
+    /// The source editors keep their own undo history. After an undo or redo,
+    /// the file is read to check whether the text is the saved text again.
+    private func reportEdit(isUndoOrRedo: Bool) {
+        let restoresSavedFile = isUndoOrRedo && fileURL.flatMap { try? Data(contentsOf: $0) } == document.data
+        onEdit(restoresSavedFile)
     }
 
     func selectRenderer(_ id: String) {
@@ -326,20 +338,20 @@ final class DiagramDocumentModel: ObservableObject {
         }
     }
 
-    func focusedDiagramCodeChanged(_ code: String) {
+    func focusedDiagramCodeChanged(_ code: String, isUndoOrRedo: Bool = false) {
         guard let id = focusedDiagramID else { return }
         // The text may have changed since the last diagram search, so the block ranges are found again.
         let blocks = parsedSource == source ? markdownDiagrams : MarkdownDiagramParser().parse(source)
         guard blocks.indices.contains(id), blocks[id].code == focusedBlockCode else { return setMarkdownDiagrams(blocks, in: source) }
         guard code != blocks[id].code else { return }
-        updateFocusedDiagram(code, block: blocks[id])
+        updateFocusedDiagram(code, block: blocks[id], isUndoOrRedo: isUndoOrRedo)
     }
 
-    private func updateFocusedDiagram(_ code: String, block: MarkdownDiagramBlock) {
+    private func updateFocusedDiagram(_ code: String, block: MarkdownDiagramBlock, isUndoOrRedo: Bool) {
         guard focusedDiagramID == block.id, let text = document.replacingCode(of: block, with: code) else { return }
         document.text = text
         focusedBlockCode = code
-        onEdit()
+        reportEdit(isUndoOrRedo: isUndoOrRedo)
         markdownDiagramError = nil
         markdownDiagramErrorLine = nil
         markdownDiagramErrors[block.id] = nil

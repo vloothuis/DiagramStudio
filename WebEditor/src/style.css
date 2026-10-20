@@ -39,7 +39,18 @@ body { color: CanvasText; background: Canvas; }
 .cm-source-editor .cm-keyword { color: #7b2cbf; font-weight: 600; }
 .cm-source-editor .cm-string { color: #187a35; }
 .cm-source-editor .cm-comment { color: #777; font-style: italic; }
+.cm-source-editor .cm-number { color: #a3367f; }
 .cm-source-editor .cm-variableName { color: #1559a6; }
 .cm-source-editor .cm-operator { color: #b45309; font-weight: 600; }
 .cm-source-editor .cm-activeLine { background: color-mix(in srgb, #3478f6 7%, transparent); }
+@media (prefers-color-scheme: dark) {
+  .cm-source-editor .cm-keyword { color: #d0a8ff; }
+  .cm-source-editor .cm-string { color: #7fd88f; }
+  .cm-source-editor .cm-comment { color: #9a9a9a; }
+  .cm-source-editor .cm-number { color: #f29ad2; }
+  .cm-source-editor .cm-variableName { color: #8cc4ff; }
+  .cm-source-editor .cm-operator { color: #f5b45c; }
+  .cm-source-editor .cm-activeLine { background: color-mix(in srgb, #3478f6 16%, transparent); }
+  .cm-source-editor .cm-diagnostic-line { text-decoration-color: #ff6b6b; background: color-mix(in srgb, #ff6b6b 16%, transparent); }
+}
 .plantuml-hint { margin-top: 12px; color: GrayText; text-align: right; font: 11px -apple-system, sans-serif; }

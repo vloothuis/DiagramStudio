@@ -39,10 +39,10 @@ struct ContentView: View {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     paneHeader("SOURCE", detail: model.fileURL?.lastPathComponent ?? "Untitled.puml")
-                    TextEditor(text: Binding(get: { model.source }, set: { model.editSource($0) }))
-                        .font(.system(size: 13, design: .monospaced))
-                        .padding(8)
-                        .onChange(of: model.source) { _, value in model.scheduleRender(value) }
+                    SourceCodeEditor(text: model.source, highlightedLine: model.errorLine) { text, isUndoOrRedo in
+                        model.editSource(text, isUndoOrRedo: isUndoOrRedo)
+                    }
+                    .onChange(of: model.source) { _, value in model.scheduleRender(value) }
                 }
                 .frame(minWidth: 350)
                 Divider()
@@ -139,13 +139,15 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.red.opacity(0.08))
                     }
-                    MilkdownSourceEditor(code: $model.focusedDiagramCode, diagramIndex: block.id, highlightedLine: model.markdownDiagramErrorLine)
+                    SourceCodeEditor(text: model.focusedDiagramCode, textID: block.id, highlightedLine: model.markdownDiagramErrorLine) { code, isUndoOrRedo in
+                        model.focusedDiagramCode = code
+                        model.focusedDiagramCodeChanged(code, isUndoOrRedo: isUndoOrRedo)
+                    }
                 }
             } else {
                 ContentUnavailableView("Nothing Selected", systemImage: "sidebar.right", description: Text("Select a diagram or another supported item to inspect it."))
             }
         }
-        .onChange(of: model.focusedDiagramCode) { _, code in model.focusedDiagramCodeChanged(code) }
     }
 
     private func prepareDocument() async {
@@ -158,7 +160,9 @@ struct ContentView: View {
         let hostWindow = hostWindow
         // Web editors keep their own undo history, so edits mark the document
         // as edited directly instead of through the window's undo manager.
-        model.onEdit = { hostWindow.document?.updateChangeCount(.changeDone) }
+        model.onEdit = { restoresSavedFile in
+            hostWindow.document?.updateChangeCount(restoresSavedFile ? .changeCleared : .changeDone)
+        }
         adoptUntitledFileType()
         watchFile()
         await model.prepareRenderer()

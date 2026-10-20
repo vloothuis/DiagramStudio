@@ -232,7 +232,7 @@ struct DiagramDocumentModelTests {
     @Test func reportsEditsButNotRenders() async throws {
         let model = makeModel(DiagramDocument(text: "```plantuml\nA\n```", kind: .markdown))
         var edits = 0
-        model.onEdit = { edits += 1 }
+        model.onEdit = { _ in edits += 1 }
         model.renderDocument()
         await model.waitForRender()
         #expect(edits == 0)
@@ -251,9 +251,27 @@ struct DiagramDocumentModelTests {
         #expect(edits == 2)
 
         let diagram = makeModel()
-        diagram.onEdit = { edits += 1 }
+        diagram.onEdit = { _ in edits += 1 }
         diagram.editSource("A -> C")
         #expect(edits == 3)
+    }
+
+    @Test func reportsWhenAnUndoRestoresTheSavedFile() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).puml")
+        try Data("A -> B".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let model = makeModel(DiagramDocument(text: "A -> B"))
+        var reports: [Bool] = []
+        model.onEdit = { reports.append($0) }
+
+        // Without a file, nothing counts as saved.
+        model.editSource("A -> B", isUndoOrRedo: true)
+        model.fileURLChanged(url)
+        model.editSource("A -> C")
+        model.editSource("A -> B")
+        model.editSource("A -> C", isUndoOrRedo: true)
+        model.editSource("A -> B", isUndoOrRedo: true)
+        #expect(reports == [false, false, false, false, true])
     }
 
     @Test func savingUnderMarkdownNameSwitchesKind() async {
