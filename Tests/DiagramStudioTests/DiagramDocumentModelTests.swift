@@ -187,6 +187,21 @@ struct DiagramDocumentModelTests {
         #expect(model.markdownDiagrams.isEmpty)
     }
 
+    @Test func reloadKeepsRendererAndPreview() async {
+        let previous = makeModel(renderer: StubRenderer(id: "other"))
+        previous.selectRenderer("other")
+        await previous.waitForRender()
+        let reloaded = makeModel(DiagramDocument(text: "A -> C"), renderer: StubRenderer(id: "other"))
+        reloaded.adoptViewState(from: previous)
+        #expect(reloaded.selectedRenderer == "other")
+        #expect(reloaded.svg == "<svg>\(DiagramDocument.starter)</svg>")
+        #expect(reloaded.source == "A -> C")
+
+        let markdown = makeModel(DiagramDocument(text: "# T", kind: .markdown))
+        markdown.adoptViewState(from: previous)
+        #expect(markdown.svg.isEmpty)
+    }
+
     @Test func fileSnapshotsTheEditedText() throws {
         let file = DiagramFile(document: DiagramDocument(text: "# Notes", kind: .markdown))
         #expect(file.model.isMarkdownDocument)

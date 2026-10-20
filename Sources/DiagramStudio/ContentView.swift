@@ -17,6 +17,9 @@ struct ContentView: View {
     @State private var markdownCommandSequence = 0
     @State private var markdownFormatState = MarkdownFormattingState()
     @State private var isSelectionInspectorPresented = false
+    @State private var fileMonitor = ExternalFileMonitor()
+    /// The model this window showed before Revert or a reload replaced it.
+    @State private var preparedModel: DiagramDocumentModel?
 
     private var exporter: DiagramExporter {
         DiagramExporter(model: model) { alertMessage = $0 }
@@ -68,7 +71,10 @@ struct ContentView: View {
         .toolbarRole(.editor)
         // Revert To replaces the document object, so prepare each one it shows.
         .task(id: ObjectIdentifier(model)) { await prepareDocument() }
-        .onChange(of: fileURL) { _, url in model.fileURLChanged(url) }
+        .onChange(of: fileURL) { _, url in
+            model.fileURLChanged(url)
+            watchFile()
+        }
         .background { exportCommandReceivers }
         .onReceive(menuCommand(.diagramReturnToDocumentRequested)) { _ in isSelectionInspectorPresented = false }
         .onReceive(menuCommand(.diagramSelectRendererRequested)) { notification in
@@ -104,7 +110,10 @@ struct ContentView: View {
     private var exportCommandReceivers: some View {
         HostingWindowReader { window in
             hostWindow.window = window
-            DispatchQueue.main.async { adoptUntitledFileType() }
+            DispatchQueue.main.async {
+                adoptUntitledFileType()
+                watchFile()
+            }
         }
             .onReceive(menuCommand(.diagramExportSVGRequested)) { _ in exporter.exportSVG() }
             .onReceive(menuCommand(.diagramExportPNGRequested)) { _ in exporter.exportPNG() }
@@ -138,15 +147,24 @@ struct ContentView: View {
     }
 
     private func prepareDocument() async {
-        previewZoom = 0; isSelectionInspectorPresented = false
+        // A reload starts without a selection but keeps the zoom, renderer and preview.
+        isSelectionInspectorPresented = false
         markdownEditorError = nil
+        if let preparedModel, preparedModel !== model { model.adoptViewState(from: preparedModel) }
+        preparedModel = model
         model.fileURLChanged(fileURL)
         let hostWindow = hostWindow
         // Web editors keep their own undo history, so edits mark the document
         // as edited directly instead of through the window's undo manager.
         model.onEdit = { hostWindow.document?.updateChangeCount(.changeDone) }
         adoptUntitledFileType()
+        watchFile()
         await model.prepareRenderer()
+    }
+
+    /// Reloads or asks when another app changes, moves or deletes the file.
+    private func watchFile() {
+        fileMonitor.watch(hostWindow) { [model] in model.document.data }
     }
 
     /// An untitled document saves as its own kind, not as the app's first type.

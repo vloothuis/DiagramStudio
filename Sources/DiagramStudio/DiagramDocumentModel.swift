@@ -210,6 +210,14 @@ final class DiagramDocumentModel: ObservableObject {
 
     // MARK: Files
 
+    /// Keeps the renderer choice and the last preview when a reload from disk
+    /// replaces the window's model, so the preview does not flash while the
+    /// new contents render.
+    func adoptViewState(from previous: DiagramDocumentModel) {
+        selectedRenderer = previous.selectedRenderer
+        if !isMarkdownDocument, !previous.isMarkdownDocument { svg = previous.svg; error = previous.error }
+    }
+
     /// Follows the window's file after Save As, Rename or Move. Saving under a
     /// Markdown name turns a diagram into a Markdown document, and the reverse.
     func fileURLChanged(_ url: URL?) {
