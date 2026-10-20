@@ -81,6 +81,7 @@ final class ExternalFileMonitor {
         guard let url else { return }
         if !ExternalFileChange.isInTrash(url) { originalURL = url }
         let descriptor = open(url.path, O_EVTONLY)
+        // A file that cannot be watched is still checked when the app becomes active.
         guard descriptor >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.write, .extend, .attrib, .delete, .rename], queue: .main)
         source.setEventHandler { [weak self, unowned source] in
@@ -139,6 +140,7 @@ final class ExternalFileMonitor {
         let values = try? url.resourceValues(forKeys: [.contentModificationDateKey])
         let exists = values != nil && !ExternalFileChange.isInTrash(url)
         return ExternalFileChange(fileExists: exists, modificationDate: values?.contentModificationDate, knownModificationDate: document.fileModificationDate, hasUnsavedChanges: document.isDocumentEdited) {
+            // A file that cannot be read counts as changed, so the reload reports why.
             (try? Data(contentsOf: url)) == documentData()
         }
     }

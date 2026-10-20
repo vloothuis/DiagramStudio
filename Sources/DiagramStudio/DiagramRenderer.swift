@@ -12,13 +12,19 @@ protocol DiagramRenderer {
 
 enum RendererError: LocalizedError {
     case jarMissing
+    case jarNotFound(String)
+    case engineNotFound(String)
     case javaMissing
+    case serverStopped(Int32)
     case renderFailed(String)
 
     var errorDescription: String? {
         switch self {
-        case .jarMissing: return "Choose a local PlantUML JAR in Settings to render diagrams."
+        case .jarMissing: return "No PlantUML renderer is set up. Open Settings to download PlantUML or choose a JAR."
+        case .jarNotFound(let path): return "The PlantUML JAR was not found at \(path). Choose another JAR in Settings."
+        case .engineNotFound(let path): return "The PlantUML engine at \(path) is missing or cannot run. Open Settings and click Update PlantUML."
         case .javaMissing: return "Java was not found. Install a Java runtime, then restart Diagram Studio."
+        case .serverStopped(let status): return "PlantUML stopped while starting (exit status \(status)). Check the renderer in Settings."
         case .renderFailed(let message): return message.isEmpty ? "PlantUML could not render this source." : message
         }
     }
@@ -62,10 +68,34 @@ enum PlantUMLDiagnostics {
     }
 }
 
+/// The program that runs PlantUML: the native engine, or Java with a JAR.
+enum PlantUMLEngine: Equatable {
+    case native(String)
+    case jar(java: String, jar: String)
+
+    static let nativePathKey = "plantumlNativePath"
+    static let jarPathKey = "plantumlJarPath"
+    static let javaCandidates = ["/opt/homebrew/bin/java", "/usr/local/bin/java", "/usr/bin/java"]
+
+    /// The native engine when it can run, otherwise a configured JAR. Throws
+    /// an error that names the missing file when neither is usable.
+    static func current(defaults: UserDefaults = .standard, javaCandidates: [String] = javaCandidates) throws -> PlantUMLEngine {
+        let files = FileManager.default
+        let nativePath = defaults.string(forKey: nativePathKey).flatMap { $0.isEmpty ? nil : $0 }
+        if let nativePath, files.isExecutableFile(atPath: nativePath) { return .native(nativePath) }
+        if let jarPath = defaults.string(forKey: jarPathKey), !jarPath.isEmpty {
+            guard files.fileExists(atPath: jarPath) else { throw RendererError.jarNotFound(jarPath) }
+            guard let java = javaCandidates.first(where: { files.isExecutableFile(atPath: $0) }) else { throw RendererError.javaMissing }
+            return .jar(java: java, jar: jarPath)
+        }
+        if let nativePath { throw RendererError.engineNotFound(nativePath) }
+        throw RendererError.jarMissing
+    }
+}
+
 struct PlantUMLRenderer: DiagramRenderer {
     let id = "plantuml"
     let displayName = "PlantUML"
-    var jarPath: String? { UserDefaults.standard.string(forKey: "plantumlJarPath") }
 
     func render(_ source: String) async throws -> String {
         let data = try await request(source, format: "svg")
@@ -86,18 +116,13 @@ struct PlantUMLRenderer: DiagramRenderer {
     func renderPDF(_ source: String) async throws -> Data {
         let executable: String
         let arguments: [String]
-        if let nativePath = UserDefaults.standard.string(forKey: "plantumlNativePath"),
-           FileManager.default.isExecutableFile(atPath: nativePath) {
-            executable = nativePath
+        switch try PlantUMLEngine.current() {
+        case .native(let path):
+            executable = path
             arguments = ["-pipe", "-tpdf"]
-        } else {
-            guard let jarPath, FileManager.default.fileExists(atPath: jarPath) else { throw RendererError.jarMissing }
-            let java = ["/opt/homebrew/bin/java", "/usr/local/bin/java", "/usr/bin/java"].first {
-                FileManager.default.isExecutableFile(atPath: $0)
-            }
-            guard let java else { throw RendererError.javaMissing }
+        case .jar(let java, let jar):
             executable = java
-            arguments = ["-jar", jarPath, "-pipe", "-tpdf"]
+            arguments = ["-jar", jar, "-pipe", "-tpdf"]
         }
         return try await Task.detached {
             let process = Process()
@@ -119,20 +144,16 @@ struct PlantUMLRenderer: DiagramRenderer {
     }
 
     private func request(_ source: String, format: String) async throws -> Data {
-        let nativePath = UserDefaults.standard.string(forKey: "plantumlNativePath")
-        if let nativePath, FileManager.default.isExecutableFile(atPath: nativePath) {
-            return try await PlantUMLServer.shared.renderData(source, format: format, executable: nativePath, arguments: { port in
+        switch try PlantUMLEngine.current() {
+        case .native(let path):
+            return try await PlantUMLServer.shared.renderData(source, format: format, executable: path, arguments: { port in
                 ["--http-server:\(port):127.0.0.1"]
             })
+        case .jar(let java, let jar):
+            return try await PlantUMLServer.shared.renderData(source, format: format, executable: java, arguments: { port in
+                ["-jar", jar, "-picoweb:\(port):127.0.0.1"]
+            })
         }
-        guard let jarPath, FileManager.default.fileExists(atPath: jarPath) else { throw RendererError.jarMissing }
-        let candidates = ["/opt/homebrew/bin/java", "/usr/local/bin/java", "/usr/bin/java"]
-        guard let java = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-            throw RendererError.javaMissing
-        }
-        return try await PlantUMLServer.shared.renderData(source, format: format, executable: java, arguments: { port in
-            ["-jar", jarPath, "-picoweb:\(port):127.0.0.1"]
-        })
     }
 }
 
@@ -156,6 +177,7 @@ final class PlantUMLServerProcesses: @unchecked Sendable {
         process = server
         guard let directory = Self.directory else { return }
         let record = directory.appendingPathComponent("\(getpid()).pid")
+        // Without a record, only the cleanup after a crash is lost; rendering still works.
         if let server, let executable = server.executableURL?.path {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try? "\(server.processIdentifier)\n\(executable)".write(to: record, atomically: true, encoding: .utf8)
@@ -278,14 +300,18 @@ actor PlantUMLServer {
                 request.timeoutInterval = 0.5
                 let (_, response) = try await URLSession.shared.data(for: request)
                 if (response as? HTTPURLResponse)?.statusCode == 200 { return }
-            } catch { }
+            } catch {
+                // The server refuses connections until it has started.
+            }
             try? await Task.sleep(for: .milliseconds(100))
         }
+        let exitStatus = process?.isRunning == false ? process?.terminationStatus : nil
         process?.terminate()
         process = nil
         self.baseURL = nil
         PlantUMLServerProcesses.shared.track(nil)
-        throw RendererError.renderFailed("PlantUML's local server did not become ready.")
+        if let exitStatus { throw RendererError.serverStopped(exitStatus) }
+        throw RendererError.renderFailed("PlantUML's local server did not start in time. Try again, or check the renderer in Settings.")
     }
 
     static func encode(_ source: String) throws -> String {
@@ -352,19 +378,23 @@ enum PlantUMLInstaller {
             .appendingPathComponent("DiagramStudio/engines/plantuml/\(version)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let extracted = root.appendingPathComponent("plantuml")
+        // There is usually no previous copy; unzip overwrites one it could not remove.
         try? FileManager.default.removeItem(at: extracted)
         let tempZip = root.appendingPathComponent("download.zip")
         try archiveData.write(to: tempZip, options: .atomic)
         let unzip = Process(); unzip.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
         unzip.arguments = ["-oq", tempZip.path, "-d", root.path]
         let errors = Pipe(); unzip.standardError = errors
-        try unzip.run(); unzip.waitUntilExit()
+        try unzip.run()
+        let unzipMessage = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        unzip.waitUntilExit()
         try? FileManager.default.removeItem(at: tempZip)
         guard unzip.terminationStatus == 0, FileManager.default.fileExists(atPath: extracted.path) else {
-            throw NSError(domain: "DiagramStudio", code: 5, userInfo: [NSLocalizedDescriptionKey: "Could not unpack the PlantUML download."])
+            let detail = unzipMessage.isEmpty ? "" : " \(unzipMessage)"
+            throw NSError(domain: "DiagramStudio", code: 5, userInfo: [NSLocalizedDescriptionKey: "Could not unpack the PlantUML download.\(detail)"])
         }
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: extracted.path)
-        UserDefaults.standard.set(extracted.path, forKey: "plantumlNativePath")
+        UserDefaults.standard.set(extracted.path, forKey: PlantUMLEngine.nativePathKey)
         return version
     }
 }

@@ -8,6 +8,28 @@ extension UTType {
     static let markdownText = UTType(importedAs: "net.daringfireball.markdown", conformingTo: .plainText)
 }
 
+/// Why a file could not be opened as a document.
+enum DocumentReadError: LocalizedError, Equatable {
+    case notUTF8(fileName: String?)
+    case notAFile(fileName: String?)
+
+    var errorDescription: String? {
+        switch self {
+        case .notUTF8(let fileName): return "\(Self.name(fileName)) could not be opened because it is not UTF-8 text."
+        case .notAFile(let fileName): return "\(Self.name(fileName)) could not be opened because it is not a text file."
+        }
+    }
+
+    var recoverySuggestion: String? {
+        switch self {
+        case .notUTF8: return "Diagram Studio opens UTF-8 text only. Save the file as UTF-8 in another editor, then open it again."
+        case .notAFile: return "Choose a PlantUML or Markdown file."
+        }
+    }
+
+    private static func name(_ fileName: String?) -> String { fileName.map { "“\($0)”" } ?? "The file" }
+}
+
 /// The text of a document and the kind of file it is. It holds no window or
 /// editor state, so it can back a SwiftUI file document.
 struct DiagramDocument: Equatable {
@@ -53,9 +75,10 @@ struct DiagramDocument: Equatable {
         self.kind = kind
     }
 
-    /// Reads a file's contents, which must be UTF-8 text.
-    init(data: Data, contentType: UTType) throws {
-        guard let text = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadInapplicableStringEncoding) }
+    /// Reads a file's contents, which must be UTF-8 text. The file name is
+    /// only used in the error message.
+    init(data: Data, contentType: UTType, fileName: String? = nil) throws {
+        guard let text = String(data: data, encoding: .utf8) else { throw DocumentReadError.notUTF8(fileName: fileName) }
         self.init(text: text, kind: Kind(contentType: contentType))
     }
 

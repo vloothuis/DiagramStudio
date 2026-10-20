@@ -27,10 +27,17 @@ final class DiagramDocumentModel: ObservableObject {
     @Published var focusedDiagramCode = ""
     @Published private(set) var markdownDiagramError: String?
     @Published private(set) var markdownDiagramErrorLine: Int?
+    /// The code of the focused block as the document last had it. Unlike
+    /// `focusedDiagramCode`, it does not run ahead of the document while the
+    /// inspector reports an edit.
+    private var focusedBlockCode = ""
     private var markdownDiagramErrors: [Int: String] = [:]
     private var markdownDiagramErrorLines: [Int: Int] = [:]
     private var markdownRenderGeneration = 0
     private var renderTask: Task<Void, Never>?
+    /// Finds the diagrams in Markdown. It is separate from `renderTask`, so it
+    /// does not cancel the render of a focused diagram.
+    private var markdownParseTask: Task<Void, Never>?
     private let registry: RendererRegistry
     /// Renders diagrams embedded in Markdown, which are always PlantUML.
     private let diagramRenderer: any DiagramRenderer
@@ -65,7 +72,7 @@ final class DiagramDocumentModel: ObservableObject {
     func markdownChanged(_ text: String) {
         guard text != source else { return }
         document.text = text
-        scheduleMarkdownRender(text)
+        scheduleMarkdownRender()
         onEdit()
     }
 
@@ -79,7 +86,9 @@ final class DiagramDocumentModel: ObservableObject {
 
     /// Installs the native PlantUML engine on first launch, then renders the document.
     func prepareRenderer() async {
-        if let path = UserDefaults.standard.string(forKey: "plantumlNativePath"), FileManager.default.isExecutableFile(atPath: path) {
+        // A chosen JAR renders even when it is unusable, so the render reports the problem.
+        let jarPath = UserDefaults.standard.string(forKey: PlantUMLEngine.jarPathKey) ?? ""
+        if (try? PlantUMLEngine.current()) != nil || !jarPath.isEmpty {
             renderDocument()
         } else {
             error = "First launch: downloading the official PlantUML renderer…"
@@ -94,7 +103,7 @@ final class DiagramDocumentModel: ObservableObject {
     }
 
     func renderDocument() {
-        if isMarkdownDocument { scheduleMarkdownRender(source) } else { scheduleRender(source) }
+        if isMarkdownDocument { scheduleMarkdownRender() } else { scheduleRender(source) }
     }
 
     func scheduleRender(_ text: String) {
@@ -113,24 +122,25 @@ final class DiagramDocumentModel: ObservableObject {
         }
     }
 
-    func scheduleMarkdownRender(_ text: String) {
-        guard isMarkdownDocument, focusedDiagramID == nil else { return }
-        renderTask?.cancel()
+    /// Finds the diagrams in the document text after a short delay. The
+    /// Markdown editor renders them itself.
+    func scheduleMarkdownRender() {
+        guard isMarkdownDocument else { return }
+        markdownParseTask?.cancel()
         markdownRenderGeneration += 1
         let generation = markdownRenderGeneration
-        renderTask = Task { [delays] in
+        markdownParseTask = Task { [delays] in
             try? await Task.sleep(for: delays.markdownRender)
-            guard !Task.isCancelled else { return }
-            let blocks = MarkdownDiagramParser().parse(text)
             guard !Task.isCancelled, generation == markdownRenderGeneration else { return }
-            markdownDiagrams = blocks
+            setMarkdownDiagrams(MarkdownDiagramParser().parse(source))
             markdownRendering = false
             error = nil
         }
     }
 
-    /// Waits until the pending render has finished. Used by tests.
+    /// Waits until the pending render and diagram search have finished. Used by tests.
     func waitForRender() async {
+        await markdownParseTask?.value
         await renderTask?.value
     }
 
@@ -140,10 +150,28 @@ final class DiagramDocumentModel: ObservableObject {
     @discardableResult
     func focusDiagram(_ id: Int) -> Bool {
         guard let block = markdownDiagrams.first(where: { $0.id == id }) else { return false }
-        focusedDiagramID = id; focusedDiagramCode = block.code; error = nil
+        focusedDiagramID = id; focusedDiagramCode = block.code; focusedBlockCode = block.code; error = nil
         markdownDiagramError = markdownDiagramErrors[id]
         markdownDiagramErrorLine = markdownDiagramErrorLines[id]
         return true
+    }
+
+    /// Ends the focus on a diagram, for example when the user clicks elsewhere
+    /// in the document or closes the inspector.
+    func clearDiagramFocus() {
+        guard focusedDiagramID != nil else { return }
+        focusedDiagramID = nil
+        focusedDiagramCode = ""; focusedBlockCode = ""
+        markdownDiagramError = nil
+        markdownDiagramErrorLine = nil
+    }
+
+    /// Keeps the focus while the focused block is unchanged in the text, and
+    /// clears it when the block is gone or the text around it was replaced.
+    private func setMarkdownDiagrams(_ blocks: [MarkdownDiagramBlock]) {
+        markdownDiagrams = blocks
+        guard let id = focusedDiagramID else { return }
+        if !blocks.indices.contains(id) || blocks[id].code != focusedBlockCode { clearDiagramFocus() }
     }
 
     /// Records a render failure that the Markdown editor reported for a diagram.
@@ -158,15 +186,18 @@ final class DiagramDocumentModel: ObservableObject {
     }
 
     func focusedDiagramCodeChanged(_ code: String) {
-        guard let id = focusedDiagramID,
-              let block = markdownDiagrams.first(where: { $0.id == id }),
-              code != block.code else { return }
-        updateFocusedDiagram(code, block: block)
+        guard let id = focusedDiagramID else { return }
+        // The text may have changed since the last diagram search, so the block ranges are found again.
+        let blocks = MarkdownDiagramParser().parse(source)
+        guard blocks.indices.contains(id), blocks[id].code == focusedBlockCode else { return setMarkdownDiagrams(blocks) }
+        guard code != blocks[id].code else { return }
+        updateFocusedDiagram(code, block: blocks[id])
     }
 
     private func updateFocusedDiagram(_ code: String, block: MarkdownDiagramBlock) {
         guard focusedDiagramID == block.id, let text = document.replacingCode(of: block, with: code) else { return }
         document.text = text
+        focusedBlockCode = code
         onEdit()
         markdownDiagramError = nil
         markdownDiagramErrorLine = nil
@@ -226,7 +257,7 @@ final class DiagramDocumentModel: ObservableObject {
         let kind = DiagramDocument.Kind(url: url)
         guard kind != document.kind else { return }
         document.kind = kind
-        focusedDiagramID = nil
+        clearDiagramFocus()
         markdownDiagrams = []
         error = nil; svg = ""
         renderDocument()

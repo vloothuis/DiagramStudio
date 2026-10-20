@@ -33,7 +33,7 @@ struct ContentView: View {
                 } else {
                     MilkdownEditorView(markdown: model.source, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, onFormattingState: { markdownFormatState = $0 }, onChange: { value in
                         model.markdownChanged(value)
-                    }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onError: { markdownEditorError = $0 }, onReady: {})
+                    }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onError: { markdownEditorError = $0 }, onReady: {})
                 }
             } else {
             HStack(spacing: 0) {
@@ -77,6 +77,8 @@ struct ContentView: View {
         }
         .background { exportCommandReceivers }
         .onReceive(menuCommand(.diagramReturnToDocumentRequested)) { _ in isSelectionInspectorPresented = false }
+        // The inspector shows the focused diagram, so closing it ends the focus.
+        .onChange(of: isSelectionInspectorPresented) { _, presented in if !presented { model.clearDiagramFocus() } }
         .onReceive(menuCommand(.diagramSelectRendererRequested)) { notification in
             guard let id = notification.object as? String else { return }
             model.selectRenderer(id)
@@ -389,8 +391,8 @@ struct SVGPreview: NSViewRepresentable {
 }
 
 struct SettingsView: View {
-    @AppStorage("plantumlJarPath") private var jarPath = ""
-    @AppStorage("plantumlNativePath") private var nativePath = ""
+    @AppStorage(PlantUMLEngine.jarPathKey) private var jarPath = ""
+    @AppStorage(PlantUMLEngine.nativePathKey) private var nativePath = ""
     @State private var installing = false
     @State private var status = ""
     var body: some View {
@@ -410,7 +412,13 @@ struct SettingsView: View {
                         }
                     }
                 }.disabled(installing)
-                if !nativePath.isEmpty { Text("Native engine installed").foregroundStyle(.secondary) }
+                if !nativePath.isEmpty {
+                    if FileManager.default.isExecutableFile(atPath: nativePath) {
+                        Text("Native engine installed").foregroundStyle(.secondary)
+                    } else {
+                        Text("The native engine is missing. Click Update PlantUML.").foregroundStyle(.red)
+                    }
+                }
             }
             if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
             Divider()
@@ -421,6 +429,9 @@ struct SettingsView: View {
                     let panel = NSOpenPanel(); panel.allowedContentTypes = [.item]; panel.allowsOtherFileTypes = true
                     if panel.runModal() == .OK { jarPath = panel.url?.path ?? jarPath }
                 }
+            }
+            if !jarPath.isEmpty, !FileManager.default.fileExists(atPath: jarPath) {
+                Text("There is no file at this path. Choose the PlantUML JAR again.").font(.caption).foregroundStyle(.red)
             }
             Link("PlantUML releases and checksum details", destination: URL(string: "https://github.com/plantuml/plantuml/releases")!)
             Spacer()

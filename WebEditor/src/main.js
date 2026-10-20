@@ -310,6 +310,12 @@ async function initialize() {
     })
   })
   await crepe.create()
+  // A click or keyboard focus anywhere outside a diagram ends the focus on a diagram.
+  const blurDiagram = (event) => {
+    if (!event.target.closest?.('.plantuml-card')) notify('diagramBlur', true)
+  }
+  document.addEventListener('mousedown', blurDiagram)
+  document.addEventListener('focusin', blurDiagram)
   window.diagramStudio = {
     ready: true,
     reportDiagramError(payload) {

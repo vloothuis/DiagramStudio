@@ -61,3 +61,18 @@ struct DocumentExporterTests {
         #expect(DocumentExporter.pngWidth(Data(repeating: 0, count: 24)) == nil)
     }
 }
+
+@MainActor
+struct DiagramExporterTests {
+    @Test func explainsWhyNothingCanBeExported() {
+        var messages: [String] = []
+        let model = DiagramDocumentModel(document: DiagramDocument(text: ""))
+        let exporter = DiagramExporter(model: model) { messages.append($0) }
+        exporter.exportSVG()
+        exporter.exportPNG()
+        exporter.exportSource()
+        #expect(messages.count == 3)
+        #expect(messages.first?.hasPrefix("There is no rendered diagram to export yet.") == true)
+        #expect(messages.last == "The document is empty, so there is nothing to export.")
+    }
+}

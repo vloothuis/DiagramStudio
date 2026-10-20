@@ -43,8 +43,19 @@ struct DiagramDocumentTests {
         #expect(try DiagramDocument(data: Data("A -> B".utf8), contentType: .plainText).kind == .plantUML)
     }
 
-    @Test func rejectsTextThatIsNotUTF8() {
-        #expect(throws: CocoaError.self) { try DiagramDocument(data: Data([0xFF, 0xFE, 0xFD]), contentType: .plantUMLSource) }
+    @Test func rejectsTextThatIsNotUTF8() throws {
+        let latin1 = try #require("Caf\u{E9}".data(using: .isoLatin1))
+        #expect(throws: DocumentReadError.notUTF8(fileName: "notes.md")) {
+            try DiagramDocument(data: latin1, contentType: .markdownText, fileName: "notes.md")
+        }
+        #expect(throws: DocumentReadError.notUTF8(fileName: nil)) { try DiagramDocument(data: Data([0xFF, 0xFE, 0xFD]), contentType: .plantUMLSource) }
+    }
+
+    @Test func explainsReadErrors() {
+        let error = DocumentReadError.notUTF8(fileName: "notes.md")
+        #expect(error.localizedDescription == "“notes.md” could not be opened because it is not UTF-8 text.")
+        #expect(error.recoverySuggestion?.contains("Save the file as UTF-8") == true)
+        #expect(DocumentReadError.notAFile(fileName: nil).localizedDescription == "The file could not be opened because it is not a text file.")
     }
 
     @Test func wrapsSingleDiagramForExport() {
@@ -141,6 +152,73 @@ struct DiagramDocumentModelTests {
         await model.waitForRender()
         #expect(model.markdownDiagramError == "Syntax error on line 2")
         #expect(model.markdownDiagramErrorLine == 2)
+    }
+
+    @Test func clearsFocusWhenAskedAndKeepsTrackingDiagrams() async throws {
+        let model = makeModel(DiagramDocument(text: "```plantuml\nA\n```", kind: .markdown))
+        model.renderDocument()
+        await model.waitForRender()
+        try #require(model.focusDiagram(0))
+        model.diagramRenderFailed(0, message: "Broken", line: 1)
+        model.clearDiagramFocus()
+        #expect(model.focusedDiagramID == nil)
+        #expect(model.focusedDiagramCode.isEmpty)
+        #expect(model.markdownDiagramError == nil)
+
+        model.markdownChanged("```plantuml\nB\n```\n```plantuml\nC\n```")
+        await model.waitForRender()
+        #expect(model.markdownDiagrams.map(\.code) == ["B", "C"])
+    }
+
+    @Test func keepsFocusWhileTheDiagramIsUnchanged() async throws {
+        let model = makeModel(DiagramDocument(text: "x\n```plantuml\nA\n```", kind: .markdown))
+        model.renderDocument()
+        await model.waitForRender()
+        try #require(model.focusDiagram(0))
+        model.markdownChanged("x y\n```plantuml\nA\n```")
+        await model.waitForRender()
+        #expect(model.focusedDiagramID == 0)
+
+        // The inspector reports its code before the document has it.
+        model.focusedDiagramCode = "A -> B"
+        model.markdownChanged("x y z\n```plantuml\nA\n```")
+        await model.waitForRender()
+        #expect(model.focusedDiagramID == 0)
+        model.focusedDiagramCodeChanged("A -> B")
+        model.markdownChanged(model.source + "\nmore")
+        await model.waitForRender()
+        #expect(model.focusedDiagram?.code == "A -> B")
+    }
+
+    @Test func editsTheFocusedDiagramBeforeTheNextDiagramSearch() async throws {
+        let model = makeModel(DiagramDocument(text: "x\n```plantuml\nA\n```", kind: .markdown), renderer: StubRenderer())
+        model.renderDocument()
+        await model.waitForRender()
+        try #require(model.focusDiagram(0))
+        // The text moves the block before the delayed search has run.
+        model.markdownChanged("longer intro\n```plantuml\nA\n```")
+        model.focusedDiagramCode = "B"
+        model.focusedDiagramCodeChanged("B")
+        #expect(model.source == "longer intro\n```plantuml\nB\n```")
+        await model.waitForRender()
+        #expect(model.focusedDiagram?.code == "B")
+    }
+
+    @Test func clearsFocusWhenTheDiagramDisappearsOrChanges() async throws {
+        let model = makeModel(DiagramDocument(text: "```plantuml\nA\n```\n```plantuml\nB\n```", kind: .markdown))
+        model.renderDocument()
+        await model.waitForRender()
+        try #require(model.focusDiagram(1))
+        model.markdownChanged("```plantuml\nA\n```")
+        await model.waitForRender()
+        #expect(model.focusedDiagramID == nil)
+        #expect(model.markdownDiagrams.map(\.code) == ["A"])
+
+        try #require(model.focusDiagram(0))
+        model.markdownChanged("```plantuml\nOther\n```")
+        await model.waitForRender()
+        #expect(model.focusedDiagramID == nil)
+        #expect(model.focusedDiagram == nil)
     }
 
     @Test func reportsEditsButNotRenders() async throws {

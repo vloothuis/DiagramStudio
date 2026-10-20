@@ -11,14 +11,18 @@ struct DiagramExporter {
 
     func exportSVG() {
         let svg = model.svg
-        guard !svg.isEmpty, let url = exportURL(extension: "svg", type: UTType(filenameExtension: "svg") ?? .image) else { return }
+        guard !svg.isEmpty else {
+            return onError("There is no rendered diagram to export yet. Wait until the preview shows the diagram, then try again.")
+        }
+        guard let url = exportURL(extension: "svg", type: UTType(filenameExtension: "svg") ?? .image) else { return }
         do { try Data(svg.utf8).write(to: url, options: .atomic) }
         catch { onError("Could not export SVG: \(error.localizedDescription)") }
     }
 
     func exportPNG() {
         let source = model.source
-        guard !source.isEmpty, let url = exportURL(extension: "png", type: .png) else { return }
+        guard !source.isEmpty else { return onError("The document is empty, so there is nothing to export.") }
+        guard let url = exportURL(extension: "png", type: .png) else { return }
         Task {
             do {
                 let data = try await PlantUMLRenderer().renderPNG(source)
@@ -29,7 +33,8 @@ struct DiagramExporter {
 
     func exportPDF() {
         let source = model.source
-        guard !source.isEmpty, let url = exportURL(extension: "pdf", type: .pdf) else { return }
+        guard !source.isEmpty else { return onError("The document is empty, so there is nothing to export.") }
+        guard let url = exportURL(extension: "pdf", type: .pdf) else { return }
         Task {
             do {
                 let data = try await PlantUMLRenderer().renderPDF(source)
@@ -50,7 +55,8 @@ struct DiagramExporter {
 
     func exportSource() {
         let source = model.source
-        guard !source.isEmpty, let url = exportURL(extension: "puml", type: .plainText) else { return }
+        guard !source.isEmpty else { return onError("The document is empty, so there is nothing to export.") }
+        guard let url = exportURL(extension: "puml", type: .plainText) else { return }
         do { try source.write(to: url, atomically: true, encoding: .utf8) }
         catch { onError("Could not export source: \(error.localizedDescription)") }
     }

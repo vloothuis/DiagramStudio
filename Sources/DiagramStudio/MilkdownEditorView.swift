@@ -12,19 +12,20 @@ struct MilkdownEditorView: NSViewRepresentable {
     let onFormattingState: (MarkdownFormattingState) -> Void
     let onChange: (String) -> Void
     let onDiagramFocus: (Int) -> Void
+    let onDiagramBlur: () -> Void
     let onDiagramRenderFailure: (Int, String, Int?) -> Void
     let onError: (String) -> Void
     let onReady: () -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onFormattingState: onFormattingState, onChange: onChange, onDiagramFocus: onDiagramFocus, onDiagramRenderFailure: onDiagramRenderFailure, onError: onError, onReady: onReady)
+        Coordinator(onFormattingState: onFormattingState, onChange: onChange, onDiagramFocus: onDiagramFocus, onDiagramBlur: onDiagramBlur, onDiagramRenderFailure: onDiagramRenderFailure, onError: onError, onReady: onReady)
     }
 
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(PlantUMLImageSchemeHandler(), forURLScheme: "diagramstudio")
         let controller = configuration.userContentController
-        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "diagramFocus", "formattingState", "diagramRenderFailed"] {
+        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed"] {
             controller.add(context.coordinator, name: name)
         }
         let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -44,6 +45,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.onFormattingState = onFormattingState
         context.coordinator.onChange = onChange
         context.coordinator.onDiagramFocus = onDiagramFocus
+        context.coordinator.onDiagramBlur = onDiagramBlur
         context.coordinator.onDiagramRenderFailure = onDiagramRenderFailure
         context.coordinator.onError = onError
         context.coordinator.onReady = onReady
@@ -55,6 +57,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         var onFormattingState: (MarkdownFormattingState) -> Void
         var onChange: (String) -> Void
         var onDiagramFocus: (Int) -> Void
+        var onDiagramBlur: () -> Void
         var onDiagramRenderFailure: (Int, String, Int?) -> Void
         var onError: (String) -> Void
         private var editorReady = false
@@ -67,12 +70,14 @@ struct MilkdownEditorView: NSViewRepresentable {
         init(onFormattingState: @escaping (MarkdownFormattingState) -> Void,
              onChange: @escaping (String) -> Void,
              onDiagramFocus: @escaping (Int) -> Void,
+             onDiagramBlur: @escaping () -> Void,
              onDiagramRenderFailure: @escaping (Int, String, Int?) -> Void,
              onError: @escaping (String) -> Void,
              onReady: @escaping () -> Void) {
             self.onFormattingState = onFormattingState
             self.onChange = onChange
             self.onDiagramFocus = onDiagramFocus
+            self.onDiagramBlur = onDiagramBlur
             self.onDiagramRenderFailure = onDiagramRenderFailure
             self.onError = onError
             self.onReady = onReady
@@ -121,6 +126,8 @@ struct MilkdownEditorView: NSViewRepresentable {
                 }
             case "diagramFocus":
                 if let number = message.body as? NSNumber { onDiagramFocus(number.intValue) }
+            case "diagramBlur":
+                onDiagramBlur()
             case "diagramRenderFailed":
                 guard let failure = message.body as? [String: Any],
                       let index = failure["index"] as? Int,

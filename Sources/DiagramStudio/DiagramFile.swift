@@ -18,8 +18,9 @@ final class DiagramFile: @preconcurrency ReferenceFileDocument, @unchecked Senda
     }
 
     convenience init(configuration: ReadConfiguration) throws {
-        guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
-        self.init(document: try DiagramDocument(data: data, contentType: configuration.contentType))
+        let fileName = configuration.file.filename ?? configuration.file.preferredFilename
+        guard let data = configuration.file.regularFileContents else { throw DocumentReadError.notAFile(fileName: fileName) }
+        self.init(document: try DiagramDocument(data: data, contentType: configuration.contentType, fileName: fileName))
     }
 
     /// SwiftUI takes snapshots on the main thread before it writes them.

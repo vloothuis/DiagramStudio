@@ -68,3 +68,64 @@ struct PlantUMLDiagnosticsTests {
         #expect(PlantUMLDiagnostics.lineNumber(in: "pipeline 4") == nil)
     }
 }
+
+struct PlantUMLEngineTests {
+    /// Settings in a temporary defaults domain and files in a temporary folder.
+    private final class Setup {
+        let defaults: UserDefaults
+        let suite = "DiagramStudioTests.\(UUID().uuidString)"
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+
+        init() throws {
+            defaults = try #require(UserDefaults(suiteName: suite))
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+
+        deinit {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        func file(_ name: String, executable: Bool) throws -> String {
+            let url = folder.appendingPathComponent(name)
+            try Data().write(to: url)
+            try FileManager.default.setAttributes([.posixPermissions: executable ? 0o755 : 0o644], ofItemAtPath: url.path)
+            return url.path
+        }
+    }
+
+    @Test func prefersTheNativeEngine() throws {
+        let setup = try Setup()
+        let native = try setup.file("plantuml", executable: true)
+        setup.defaults.set(native, forKey: PlantUMLEngine.nativePathKey)
+        setup.defaults.set(try setup.file("plantuml.jar", executable: false), forKey: PlantUMLEngine.jarPathKey)
+        #expect(try PlantUMLEngine.current(defaults: setup.defaults) == .native(native))
+    }
+
+    @Test func fallsBackToTheJAR() throws {
+        let setup = try Setup()
+        let jar = try setup.file("plantuml.jar", executable: false)
+        let java = try setup.file("java", executable: true)
+        setup.defaults.set(setup.folder.appendingPathComponent("gone").path, forKey: PlantUMLEngine.nativePathKey)
+        setup.defaults.set(jar, forKey: PlantUMLEngine.jarPathKey)
+        #expect(try PlantUMLEngine.current(defaults: setup.defaults, javaCandidates: ["/nonexistent/java", java]) == .jar(java: java, jar: jar))
+        #expect(message { try PlantUMLEngine.current(defaults: setup.defaults, javaCandidates: []) } == RendererError.javaMissing.localizedDescription)
+    }
+
+    @Test func namesTheMissingFile() throws {
+        let setup = try Setup()
+        #expect(message { try PlantUMLEngine.current(defaults: setup.defaults) } == RendererError.jarMissing.localizedDescription)
+
+        let native = setup.folder.appendingPathComponent("plantuml").path
+        setup.defaults.set(native, forKey: PlantUMLEngine.nativePathKey)
+        #expect(message { try PlantUMLEngine.current(defaults: setup.defaults) }?.contains(native) == true)
+
+        let jar = setup.folder.appendingPathComponent("plantuml.jar").path
+        setup.defaults.set(jar, forKey: PlantUMLEngine.jarPathKey)
+        #expect(message { try PlantUMLEngine.current(defaults: setup.defaults) } == "The PlantUML JAR was not found at \(jar). Choose another JAR in Settings.")
+    }
+
+    private func message(_ body: () throws -> PlantUMLEngine) -> String? {
+        do { _ = try body(); return nil } catch { return error.localizedDescription }
+    }
+}
