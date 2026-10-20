@@ -4,87 +4,58 @@ import SwiftUI
 import WebKit
 import UniformTypeIdentifiers
 
-private let starter = """
-@startuml
-title A small example
-Alice -> Bob: Hello
-Bob --> Alice: Hi there
-@enduml
-"""
-
 struct ContentView: View {
     @ObservedObject var recentDocuments: RecentDocuments
     var openingURL: URL? = nil
-    @State private var source: String
-    @State private var svg = ""
-    @State private var error: String?
-    @State private var selectedRenderer = "plantuml"
-    @State private var currentFile: URL?
-    @State private var renderTask: Task<Void, Never>?
-    @State private var autosaveTask: Task<Void, Never>?
+    @StateObject private var model: DiagramDocumentModel
     @State private var hostWindow = WeakWindow()
     @State private var previewZoom: CGFloat = 0 // zero means fit-to-pane
     @State private var alertMessage = ""
-    @State private var isMarkdownDocument: Bool
     @State private var markdownEditorError: String?
-    @State private var markdownDiagrams: [MarkdownDiagramBlock] = []
-    @State private var markdownDiagramErrors: [Int: String] = [:]
-    @State private var markdownDiagramErrorLines: [Int: Int] = [:]
     @State private var markdownCommand = ""
     @State private var markdownCommandPayload = ""
     @State private var markdownCommandSequence = 0
     @State private var markdownFormatState = MarkdownFormattingState()
-    @State private var markdownRendering = false
-    @State private var focusedDiagramID: Int?
-    @State private var focusedDiagramCode = ""
-    @State private var markdownDiagramError: String?
-    @State private var markdownDiagramErrorLine: Int?
     @State private var isSelectionInspectorPresented = false
-    @State private var markdownRenderGeneration = 0
-    private let registry = RendererRegistry()
 
     init(recentDocuments: RecentDocuments, openingURL: URL? = nil) {
         self.recentDocuments = recentDocuments
         self.openingURL = openingURL
         let launchURL = openingURL ?? CommandLine.arguments.dropFirst().first.map { URL(fileURLWithPath: $0) }
-        let markdown = launchURL.map { ["md", "markdown"].contains($0.pathExtension.lowercased()) } ?? false
-        _isMarkdownDocument = State(initialValue: markdown)
-        _source = State(initialValue: launchURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? starter)
+        _model = StateObject(wrappedValue: DiagramDocumentModel(document: DiagramDocument(launchURL: launchURL)))
+    }
+
+    private var exporter: DiagramExporter {
+        DiagramExporter(model: model) { alertMessage = $0 }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            if isMarkdownDocument {
+            if model.isMarkdownDocument {
                 if let markdownEditorError {
                     ContentUnavailableView("Markdown editor couldn't start", systemImage: "exclamationmark.triangle", description: Text(markdownEditorError))
                 } else {
-                    MilkdownEditorView(markdown: source, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: focusedDiagramID != nil, focusedDiagramUpdate: focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: focusedDiagramCode) }, onFormattingState: { markdownFormatState = $0 }, onChange: { value in
-                        guard value != source else { return }
-                        source = value
-                        scheduleMarkdownRender(value)
-                        scheduleAutosave()
-                    }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramRenderFailure: { id, message, line in focusDiagramError(id, message: message, line: line) }, onError: { markdownEditorError = $0 }, onReady: {})
+                    MilkdownEditorView(markdown: model.source, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, onFormattingState: { markdownFormatState = $0 }, onChange: { value in
+                        model.markdownChanged(value)
+                    }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onError: { markdownEditorError = $0 }, onReady: {})
                 }
             } else {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
-                    paneHeader("SOURCE", detail: currentFile?.lastPathComponent ?? "Untitled.puml")
-                    TextEditor(text: Binding(get: { source }, set: { value in
-                        source = value
-                        scheduleAutosave()
-                    }))
+                    paneHeader("SOURCE", detail: model.currentFile?.lastPathComponent ?? "Untitled.puml")
+                    TextEditor(text: Binding(get: { model.source }, set: { model.editSource($0) }))
                         .font(.system(size: 13, design: .monospaced))
                         .padding(8)
-                        .onChange(of: source) { _, value in scheduleRender(value) }
+                        .onChange(of: model.source) { _, value in model.scheduleRender(value) }
                 }
                 .frame(minWidth: 350)
                 Divider()
                 VStack(alignment: .leading, spacing: 0) {
                     previewHeader
-                    if let error {
+                    if let error = model.error {
                         ContentUnavailableView("Preview unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
-                    } else if !svg.isEmpty {
-                        SVGPreview(svg: svg, zoom: $previewZoom)
+                    } else if !model.svg.isEmpty {
+                        SVGPreview(svg: model.svg, zoom: $previewZoom)
                     } else {
                         ContentUnavailableView("Waiting for preview", systemImage: "arrow.triangle.2.circlepath")
                     }
@@ -93,16 +64,7 @@ struct ContentView: View {
             }
             }
             Divider()
-            HStack {
-                Circle().fill(error == nil && (!svg.isEmpty || isMarkdownDocument && !markdownRendering) ? Color.green : Color.orange).frame(width: 7, height: 7)
-                Text(error ?? (isMarkdownDocument ? (markdownRendering ? "Rendering diagrams…" : "Markdown document ready") : (!svg.isEmpty ? "Rendered locally" : "Rendering…")))
-                    .lineLimit(1).truncationMode(.middle)
-                Spacer()
-                Text("\(source.split(separator: "\n", omittingEmptySubsequences: false).count) lines")
-                    .foregroundStyle(.secondary)
-            }
-            .font(.system(size: 11))
-            .padding(.horizontal, 14).padding(.vertical, 8)
+            statusBar
         }
         .frame(minWidth: 800, minHeight: 520)
         .inspector(isPresented: $isSelectionInspectorPresented) {
@@ -115,7 +77,7 @@ struct ContentView: View {
         // State restoration can deliver the window's URL after the view and its
         // task have started, so load the document when the value arrives.
         .onChange(of: openingURL) { _, url in
-            guard let url, url != currentFile, let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+            guard let url, url != model.currentFile, let text = try? String(contentsOf: url, encoding: .utf8) else { return }
             loadFile(url, text: text)
         }
         .onReceive(menuCommand(.diagramNewRequested)) { _ in newDiagram() }
@@ -131,13 +93,25 @@ struct ContentView: View {
         .onReceive(menuCommand(.diagramReturnToDocumentRequested)) { _ in isSelectionInspectorPresented = false }
         .onReceive(menuCommand(.diagramSelectRendererRequested)) { notification in
             guard let id = notification.object as? String else { return }
-            guard registry.renderer(for: id) != nil else { return }
-            selectedRenderer = id
-            if !isMarkdownDocument { scheduleRender(source) }
+            model.selectRenderer(id)
         }
         .alert("Export", isPresented: Binding(get: { !alertMessage.isEmpty }, set: { if !$0 { alertMessage = "" } })) {
             Button("OK") { alertMessage = "" }
         } message: { Text(alertMessage) }
+    }
+
+    private var statusBar: some View {
+        let error = model.error, svg = model.svg, isMarkdownDocument = model.isMarkdownDocument, markdownRendering = model.markdownRendering
+        return HStack {
+            Circle().fill(error == nil && (!svg.isEmpty || isMarkdownDocument && !markdownRendering) ? Color.green : Color.orange).frame(width: 7, height: 7)
+            Text(error ?? (isMarkdownDocument ? (markdownRendering ? "Rendering diagrams…" : "Markdown document ready") : (!svg.isEmpty ? "Rendered locally" : "Rendering…")))
+                .lineLimit(1).truncationMode(.middle)
+            Spacer()
+            Text("\(model.source.split(separator: "\n", omittingEmptySubsequences: false).count) lines")
+                .foregroundStyle(.secondary)
+        }
+        .font(.system(size: 11))
+        .padding(.horizontal, 14).padding(.vertical, 8)
     }
 
     /// Menu commands are broadcast to every window; only the main window acts on them.
@@ -149,21 +123,20 @@ struct ContentView: View {
     /// Kept apart from `body` so its modifier chain stays small enough to type-check.
     private var exportCommandReceivers: some View {
         HostingWindowReader { hostWindow.window = $0 }
-            .onReceive(menuCommand(.diagramExportSVGRequested)) { _ in exportSVG() }
-            .onReceive(menuCommand(.diagramExportPNGRequested)) { _ in exportPNG() }
-            .onReceive(menuCommand(.diagramExportPDFRequested)) { _ in exportPDF() }
-            .onReceive(menuCommand(.diagramExportDOCXRequested)) { _ in exportDocument(.docx) }
-            .onReceive(menuCommand(.diagramExportODTRequested)) { _ in exportDocument(.odt) }
+            .onReceive(menuCommand(.diagramExportSVGRequested)) { _ in exporter.exportSVG() }
+            .onReceive(menuCommand(.diagramExportPNGRequested)) { _ in exporter.exportPNG() }
+            .onReceive(menuCommand(.diagramExportPDFRequested)) { _ in exporter.exportPDF() }
+            .onReceive(menuCommand(.diagramExportDOCXRequested)) { _ in exporter.exportDocument(.docx) }
+            .onReceive(menuCommand(.diagramExportODTRequested)) { _ in exporter.exportDocument(.odt) }
     }
 
     @ViewBuilder
     private var selectionInspector: some View {
         Group {
-            if isMarkdownDocument, let focusedDiagramID,
-               let block = markdownDiagrams.first(where: { $0.id == focusedDiagramID }) {
+            if let block = model.focusedDiagram {
                 VStack(alignment: .leading, spacing: 0) {
-                    paneHeader("DIAGRAM SOURCE", detail: "Diagram \(focusedDiagramID + 1) · \(currentFile?.lastPathComponent ?? "Markdown")")
-                    if let markdownDiagramError {
+                    paneHeader("DIAGRAM SOURCE", detail: "Diagram \(block.id + 1) · \(model.currentFile?.lastPathComponent ?? "Markdown")")
+                    if let markdownDiagramError = model.markdownDiagramError {
                         Label(markdownDiagramError, systemImage: "exclamationmark.triangle.fill")
                             .font(.system(size: 12))
                             .foregroundStyle(.red)
@@ -172,13 +145,13 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.red.opacity(0.08))
                     }
-                    MilkdownSourceEditor(code: $focusedDiagramCode, diagramIndex: block.id, highlightedLine: markdownDiagramErrorLine)
+                    MilkdownSourceEditor(code: $model.focusedDiagramCode, diagramIndex: block.id, highlightedLine: model.markdownDiagramErrorLine)
                 }
             } else {
                 ContentUnavailableView("Nothing Selected", systemImage: "sidebar.right", description: Text("Select a diagram or another supported item to inspect it."))
             }
         }
-        .onChange(of: focusedDiagramCode) { _, code in focusedDiagramCodeChanged(code) }
+        .onChange(of: model.focusedDiagramCode) { _, code in model.focusedDiagramCodeChanged(code) }
     }
 
     private func prepareDocumentAndRenderer() async {
@@ -191,23 +164,12 @@ struct ContentView: View {
                 loadFile(launchURL, text: text, renderImmediately: false)
             }
         }
-        if let path = UserDefaults.standard.string(forKey: "plantumlNativePath"), FileManager.default.isExecutableFile(atPath: path) {
-            if isMarkdownDocument { scheduleMarkdownRender(source) } else { scheduleRender(source) }
-        } else {
-            error = "First launch: downloading the official PlantUML renderer…"
-            do {
-                _ = try await PlantUMLInstaller.installLatest()
-                error = nil
-                if isMarkdownDocument { scheduleMarkdownRender(source) } else { scheduleRender(source) }
-            } catch {
-                self.error = "Could not install the local PlantUML renderer: \(error.localizedDescription) Open Settings to retry or choose a JAR."
-            }
-        }
+        await model.prepareRenderer()
     }
 
     @ToolbarContentBuilder
     private var markdownToolbar: some ToolbarContent {
-        if isMarkdownDocument, focusedDiagramID == nil, markdownEditorError == nil {
+        if model.isMarkdownDocument, model.focusedDiagramID == nil, markdownEditorError == nil {
             ToolbarItemGroup(placement: .automatic) {
                 Picker("", selection: Binding(get: { markdownFormatState.blockStyle }, set: { value in
                     if value == "paragraph" { sendMarkdownCommand("paragraph") }
@@ -303,16 +265,16 @@ struct ContentView: View {
     private var previewHeader: some View {
         HStack(spacing: 7) {
             Text("PREVIEW").font(.system(size: 10, weight: .semibold, design: .rounded)).tracking(1.2)
-            Text(error == nil ? "Live" : "Needs setup").font(.system(size: 10)).foregroundStyle(.secondary)
+            Text(model.error == nil ? "Live" : "Needs setup").font(.system(size: 10)).foregroundStyle(.secondary)
             Spacer()
             Button { adjustZoom(-1) } label: { Image(systemName: "minus.magnifyingglass") }
-                .help("Zoom out").disabled(svg.isEmpty)
+                .help("Zoom out").disabled(model.svg.isEmpty)
             Text(previewZoom <= 0 ? "Fit" : "\(Int(previewZoom * 100))%")
                 .font(.system(size: 10, design: .monospaced)).frame(minWidth: 38)
             Button { adjustZoom(1) } label: { Image(systemName: "plus.magnifyingglass") }
-                .help("Zoom in").disabled(svg.isEmpty)
-            Button("Fit") { previewZoom = 0 }.help("Fit diagram to preview pane").disabled(svg.isEmpty)
-            Button("100%") { previewZoom = 1 }.help("Show diagram at actual size").disabled(svg.isEmpty)
+                .help("Zoom in").disabled(model.svg.isEmpty)
+            Button("Fit") { previewZoom = 0 }.help("Fit diagram to preview pane").disabled(model.svg.isEmpty)
+            Button("100%") { previewZoom = 1 }.help("Show diagram at actual size").disabled(model.svg.isEmpty)
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 14).padding(.vertical, 8)
@@ -324,164 +286,10 @@ struct ContentView: View {
         previewZoom = min(4, max(0.1, current + CGFloat(direction) * 0.1))
     }
 
-    private func exportSVG() {
-        guard !svg.isEmpty, let url = exportURL(extension: "svg", type: UTType(filenameExtension: "svg") ?? .image) else { return }
-        do { try Data(svg.utf8).write(to: url, options: .atomic) }
-        catch { alertMessage = "Could not export SVG: \(error.localizedDescription)" }
-    }
-
-    private func exportPNG() {
-        guard !source.isEmpty, let url = exportURL(extension: "png", type: .png) else { return }
-        Task {
-            do {
-                let data = try await PlantUMLRenderer().renderPNG(source)
-                try data.write(to: url, options: .atomic)
-            } catch { await MainActor.run { alertMessage = "Could not export PNG: \(error.localizedDescription)" } }
-        }
-    }
-
-    private func exportPDF() {
-        guard !source.isEmpty, let url = exportURL(extension: "pdf", type: .pdf) else { return }
-        Task {
-            do {
-                let data = try await PlantUMLRenderer().renderPDF(source)
-                try data.write(to: url, options: .atomic)
-            } catch { await MainActor.run { alertMessage = "Could not export PDF: \(error.localizedDescription)" } }
-        }
-    }
-
-    private func exportDocument(_ format: DocumentExporter.Format) {
-        // A single diagram exports as a document that contains just that diagram.
-        let markdown = isMarkdownDocument ? source : "```plantuml\n\(source)\n```\n"
-        guard let url = exportURL(extension: format.rawValue, type: UTType(filenameExtension: format.rawValue) ?? .data) else { return }
-        let baseDirectory = currentFile?.deletingLastPathComponent()
-        Task {
-            do { try await DocumentExporter().export(markdown: markdown, baseDirectory: baseDirectory, format: format, to: url) }
-            catch { await MainActor.run { alertMessage = "Could not export \(format.displayName): \(error.localizedDescription)" } }
-        }
-    }
-
-    private func exportSource() {
-        guard !source.isEmpty, let url = exportURL(extension: "puml", type: .plainText) else { return }
-        do { try source.write(to: url, atomically: true, encoding: .utf8) }
-        catch { alertMessage = "Could not export source: \(error.localizedDescription)" }
-    }
-
-    private func exportURL(extension fileExtension: String, type: UTType) -> URL? {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [type]
-        let base = currentFile?.deletingPathExtension().lastPathComponent ?? "Diagram"
-        panel.nameFieldStringValue = "\(base).\(fileExtension)"
-        return panel.runModal() == .OK ? panel.url : nil
-    }
-
-    private func scheduleRender(_ text: String) {
-        renderTask?.cancel()
-        renderTask = Task {
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled, let renderer = registry.renderer(for: selectedRenderer) else { return }
-            do {
-                let result = try await renderer.render(text)
-                guard !Task.isCancelled else { return }
-                await MainActor.run { svg = result; error = nil }
-            } catch {
-                guard !Task.isCancelled else { return }
-                await MainActor.run { self.error = error.localizedDescription }
-            }
-        }
-    }
-
-    private func scheduleMarkdownRender(_ text: String) {
-        guard isMarkdownDocument, focusedDiagramID == nil else { return }
-        renderTask?.cancel()
-        markdownRenderGeneration += 1
-        let generation = markdownRenderGeneration
-        renderTask = Task {
-            try? await Task.sleep(for: .milliseconds(180))
-            guard !Task.isCancelled else { return }
-            let blocks = MarkdownDiagramParser().parse(text)
-            await MainActor.run {
-                guard !Task.isCancelled, generation == markdownRenderGeneration else { return }
-                markdownDiagrams = blocks
-                markdownRendering = false
-                error = nil
-            }
-        }
-    }
-
     private func focusDiagram(_ id: Int) {
-        guard let block = markdownDiagrams.first(where: { $0.id == id }) else { return }
-        focusedDiagramID = id; focusedDiagramCode = block.code; previewZoom = 0; error = nil
-        markdownDiagramError = markdownDiagramErrors[id]
-        markdownDiagramErrorLine = markdownDiagramErrorLines[id]
+        guard model.focusDiagram(id) else { return }
+        previewZoom = 0
         isSelectionInspectorPresented = true
-    }
-
-    private func focusDiagramError(_ id: Int, message: String, line: Int?) {
-        guard markdownDiagrams.contains(where: { $0.id == id }) else { return }
-        markdownDiagramErrors[id] = message
-        markdownDiagramErrorLines[id] = line
-        if focusedDiagramID == id {
-            markdownDiagramError = message
-            markdownDiagramErrorLine = line
-        }
-    }
-
-    private func renderFocusedDiagram(_ code: String) {
-        guard let diagramID = focusedDiagramID else { return }
-        renderTask?.cancel()
-        renderTask = Task {
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled, focusedDiagramCode == code else { return }
-            do {
-                let result = try await PlantUMLRenderer().render(code)
-                guard !Task.isCancelled else { return }
-                await MainActor.run {
-                    svg = result
-                    error = nil
-                    markdownDiagramErrors[diagramID] = nil
-                    markdownDiagramErrorLines[diagramID] = nil
-                    if focusedDiagramID == diagramID {
-                        markdownDiagramError = nil
-                        markdownDiagramErrorLine = nil
-                    }
-                }
-            } catch {
-                guard !Task.isCancelled else { return }
-                await MainActor.run {
-                    let message = error.localizedDescription
-                    let line = PlantUMLDiagnostics.lineNumber(in: message)
-                    markdownDiagramErrors[diagramID] = message
-                    markdownDiagramErrorLines[diagramID] = line
-                    if focusedDiagramID == diagramID {
-                        markdownDiagramError = message
-                        markdownDiagramErrorLine = line
-                    }
-                }
-            }
-        }
-    }
-
-    private func updateFocusedDiagram(_ code: String, block: MarkdownDiagramBlock) {
-        guard focusedDiagramID == block.id else { return }
-        let nsSource = source as NSString
-        guard NSMaxRange(block.range) <= nsSource.length else { return }
-        source = nsSource.replacingCharacters(in: block.range, with: code)
-        scheduleAutosave()
-        markdownDiagramError = nil
-        markdownDiagramErrorLine = nil
-        markdownDiagramErrors[block.id] = nil
-        markdownDiagramErrorLines[block.id] = nil
-        error = nil
-        markdownDiagrams = MarkdownDiagramParser().parse(source)
-        renderFocusedDiagram(code)
-    }
-
-    private func focusedDiagramCodeChanged(_ code: String) {
-        guard let id = focusedDiagramID,
-              let block = markdownDiagrams.first(where: { $0.id == id }),
-              code != block.code else { return }
-        updateFocusedDiagram(code, block: block)
     }
 
     private func openFile() {
@@ -496,67 +304,34 @@ struct ContentView: View {
 
     private func loadFile(_ url: URL, text: String, renderImmediately: Bool = true) {
         recentDocuments.add(url)
-        currentFile = url; source = text; previewZoom = 0; focusedDiagramID = nil; isSelectionInspectorPresented = false
-        autosaveTask?.cancel()
-        isMarkdownDocument = url.pathExtension.lowercased() == "md" || url.pathExtension.lowercased() == "markdown"
-        error = nil; svg = ""
-        markdownDiagramError = nil
-        markdownDiagramErrorLine = nil
-        markdownDiagrams = []; markdownRendering = false
-        markdownDiagramErrors = [:]
-        markdownDiagramErrorLines = [:]
+        previewZoom = 0; isSelectionInspectorPresented = false
         markdownEditorError = nil
-        renderTask?.cancel()
-        if renderImmediately {
-            if isMarkdownDocument { scheduleMarkdownRender(text) } else { scheduleRender(text) }
-        }
+        model.load(url, text: text, renderImmediately: renderImmediately)
     }
 
     private func newDiagram() {
-        autosaveTask?.cancel()
-        currentFile = nil
-        source = starter
-        isMarkdownDocument = false; focusedDiagramID = nil; isSelectionInspectorPresented = false
+        model.newDocument()
+        isSelectionInspectorPresented = false
         previewZoom = 0
     }
 
     private func saveFile() {
-        guard let currentFile else { saveAsFile(); return }
-        writeFile(to: currentFile)
+        guard let currentFile = model.currentFile else { saveAsFile(); return }
+        model.write(to: currentFile)
     }
 
     private func saveAsFile() {
         let panel = NSSavePanel()
         let markdownType = UTType(filenameExtension: "md") ?? .plainText
         let plantUMLType = UTType(filenameExtension: "puml") ?? .plainText
-        panel.allowedContentTypes = isMarkdownDocument ? [markdownType, .plainText, plantUMLType] : [plantUMLType, .plainText, markdownType]
-        panel.nameFieldStringValue = currentFile?.lastPathComponent ?? (isMarkdownDocument ? "Document.md" : "Diagram.puml")
-        if let currentFile { panel.directoryURL = currentFile.deletingLastPathComponent() }
+        panel.allowedContentTypes = model.isMarkdownDocument ? [markdownType, .plainText, plantUMLType] : [plantUMLType, .plainText, markdownType]
+        panel.nameFieldStringValue = model.currentFile?.lastPathComponent ?? model.document.kind.defaultFileName
+        if let currentFile = model.currentFile { panel.directoryURL = currentFile.deletingLastPathComponent() }
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        writeFile(to: url)
-    }
-
-    private func writeFile(to url: URL) {
-        do {
-            try source.write(to: url, atomically: true, encoding: .utf8); currentFile = url
-            autosaveTask?.cancel()
-            let markdown = url.pathExtension.lowercased() == "md" || url.pathExtension.lowercased() == "markdown"
-            if markdown != isMarkdownDocument { isMarkdownDocument = markdown; focusedDiagramID = nil }
-            if isMarkdownDocument { scheduleMarkdownRender(source) } else { scheduleRender(source) }
-        }
-        catch { self.error = "Could not save file: \(error.localizedDescription)" }
-    }
-
-    private func scheduleAutosave() {
-        guard currentFile != nil else { return }
-        autosaveTask?.cancel()
-        autosaveTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(700))
-            guard !Task.isCancelled, let currentFile else { return }
-            writeFile(to: currentFile)
-        }
+        model.write(to: url)
     }
 }
+
 
 final class WeakWindow {
     weak var window: NSWindow?

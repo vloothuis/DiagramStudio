@@ -1,0 +1,65 @@
+import AppKit
+import UniformTypeIdentifiers
+
+/// Exports the open document through a save panel: the preview as SVG, the
+/// diagram as PNG or PDF, the source, or the whole document with
+/// `DocumentExporter`. Failures are passed to `onError`.
+@MainActor
+struct DiagramExporter {
+    let model: DiagramDocumentModel
+    let onError: @MainActor (String) -> Void
+
+    func exportSVG() {
+        let svg = model.svg
+        guard !svg.isEmpty, let url = exportURL(extension: "svg", type: UTType(filenameExtension: "svg") ?? .image) else { return }
+        do { try Data(svg.utf8).write(to: url, options: .atomic) }
+        catch { onError("Could not export SVG: \(error.localizedDescription)") }
+    }
+
+    func exportPNG() {
+        let source = model.source
+        guard !source.isEmpty, let url = exportURL(extension: "png", type: .png) else { return }
+        Task {
+            do {
+                let data = try await PlantUMLRenderer().renderPNG(source)
+                try data.write(to: url, options: .atomic)
+            } catch { onError("Could not export PNG: \(error.localizedDescription)") }
+        }
+    }
+
+    func exportPDF() {
+        let source = model.source
+        guard !source.isEmpty, let url = exportURL(extension: "pdf", type: .pdf) else { return }
+        Task {
+            do {
+                let data = try await PlantUMLRenderer().renderPDF(source)
+                try data.write(to: url, options: .atomic)
+            } catch { onError("Could not export PDF: \(error.localizedDescription)") }
+        }
+    }
+
+    func exportDocument(_ format: DocumentExporter.Format) {
+        let markdown = model.document.exportMarkdown
+        guard let url = exportURL(extension: format.rawValue, type: UTType(filenameExtension: format.rawValue) ?? .data) else { return }
+        let baseDirectory = model.currentFile?.deletingLastPathComponent()
+        Task {
+            do { try await DocumentExporter().export(markdown: markdown, baseDirectory: baseDirectory, format: format, to: url) }
+            catch { onError("Could not export \(format.displayName): \(error.localizedDescription)") }
+        }
+    }
+
+    func exportSource() {
+        let source = model.source
+        guard !source.isEmpty, let url = exportURL(extension: "puml", type: .plainText) else { return }
+        do { try source.write(to: url, atomically: true, encoding: .utf8) }
+        catch { onError("Could not export source: \(error.localizedDescription)") }
+    }
+
+    private func exportURL(extension fileExtension: String, type: UTType) -> URL? {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [type]
+        let base = model.currentFile?.deletingPathExtension().lastPathComponent ?? "Diagram"
+        panel.nameFieldStringValue = "\(base).\(fileExtension)"
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+}

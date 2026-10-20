@@ -370,7 +370,12 @@ enum PlantUMLInstaller {
 }
 
 struct RendererRegistry {
-    private let renderers: [String: any DiagramRenderer] = ["plantuml": PlantUMLRenderer()]
+    private let renderers: [String: any DiagramRenderer]
+
+    init(renderers: [any DiagramRenderer] = [PlantUMLRenderer()]) {
+        self.renderers = Dictionary(uniqueKeysWithValues: renderers.map { ($0.id, $0) })
+    }
+
     var ids: [String] { Array(renderers.keys).sorted() }
     func renderer(for id: String) -> (any DiagramRenderer)? { renderers[id] }
     func displayName(for id: String) -> String { renderers[id]?.displayName ?? id }

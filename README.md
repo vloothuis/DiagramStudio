@@ -8,7 +8,7 @@ Requirements: macOS 14+. No Java is required on Apple Silicon. On first launch, 
 
 Build a standalone app bundle with `./build-app.sh`, then open `Diagram Studio.app`. The Milkdown web editor is bundled with the source. To rebuild its assets after changing `WebEditor`, run `./build-web-editor.sh` and commit the result. The built files are committed so that `swift build` works without Node. Git treats `milkdown.js` and `milkdown.css` as generated and hides their diffs. Run `./check-web-editor.sh` to verify that the committed bundle matches `WebEditor`. You can also launch the development build with `swift run`.
 
-Run the unit tests with `swift test`. They cover the Markdown diagram parser, PlantUML encoding and error messages, and document export without starting PlantUML or the UI.
+Run the unit tests with `swift test`. They cover the Markdown diagram parser, PlantUML encoding and error messages, document export, and the document model (file type detection, diagram block edits, render scheduling and autosave) without starting PlantUML or the UI.
 
 To inspect the bundled Milkdown page in a regular browser, run `./build-web-editor.sh` and then `./serve-editor.sh`; open <http://127.0.0.1:4173/>. Set `PORT` to use a different port. This serves the same built HTML, JavaScript, and CSS used by the macOS app. The browser view shows a placeholder for PlantUML cards; the native app resolves their `diagramstudio://render/<renderer>/…` image URLs and renders each diagram locally.
 
