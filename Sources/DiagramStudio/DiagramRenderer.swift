@@ -138,6 +138,62 @@ struct PlantUMLRenderer: DiagramRenderer {
 
 /// Holds one local PlantUML process open for the lifetime of the app. Edits are
 /// sent over loopback HTTP, so the native image/JVM startup cost is paid once.
+/// Tracks the running PlantUML server outside the actor. App termination must
+/// stop it synchronously, and a PID file per app instance lets the next launch
+/// stop a server that a crashed or force-quit instance left behind.
+final class PlantUMLServerProcesses: @unchecked Sendable {
+    static let shared = PlantUMLServerProcesses()
+    private let lock = NSLock()
+    private var process: Process?
+
+    private static var directory: URL? {
+        try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("DiagramStudio/servers", isDirectory: true)
+    }
+
+    func track(_ server: Process?) {
+        lock.lock(); defer { lock.unlock() }
+        process = server
+        guard let directory = Self.directory else { return }
+        let record = directory.appendingPathComponent("\(getpid()).pid")
+        if let server, let executable = server.executableURL?.path {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try? "\(server.processIdentifier)\n\(executable)".write(to: record, atomically: true, encoding: .utf8)
+        } else {
+            try? FileManager.default.removeItem(at: record)
+        }
+    }
+
+    func terminate() {
+        lock.lock(); let server = process; lock.unlock()
+        server?.terminate()
+        track(nil)
+    }
+
+    /// Stops servers recorded by app instances that are no longer running.
+    static func terminateOrphans() {
+        guard let directory,
+              let records = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
+        for record in records where record.pathExtension == "pid" {
+            guard let appPID = pid_t(record.deletingPathExtension().lastPathComponent),
+                  kill(appPID, 0) != 0, errno == ESRCH else { continue }
+            let fields = (try? String(contentsOf: record, encoding: .utf8))?.split(separator: "\n", maxSplits: 1).map(String.init) ?? []
+            // Only signal the PID if it still runs the recorded executable; the
+            // number may have been reused by an unrelated process.
+            if fields.count == 2, let serverPID = pid_t(fields[0]), executablePath(of: serverPID) == URL(fileURLWithPath: fields[1]).resolvingSymlinksInPath().path {
+                kill(serverPID, SIGTERM)
+            }
+            try? FileManager.default.removeItem(at: record)
+        }
+    }
+
+    private static func executablePath(of pid: pid_t) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        return URL(fileURLWithPath: String(cString: buffer)).resolvingSymlinksInPath().path
+    }
+}
+
 actor PlantUMLServer {
     static let shared = PlantUMLServer()
     private var process: Process?
@@ -197,6 +253,7 @@ actor PlantUMLServer {
         process?.terminate()
         process = nil
         self.baseURL = nil
+        PlantUMLServerProcesses.shared.track(nil)
     }
 
     private func start(executable: String, arguments: (Int) -> [String]) throws {
@@ -208,6 +265,7 @@ actor PlantUMLServer {
         server.standardError = FileHandle.nullDevice
         try server.run()
         process = server
+        PlantUMLServerProcesses.shared.track(server)
         baseURL = URL(string: "http://127.0.0.1:\(port)/")!
     }
 
@@ -226,6 +284,7 @@ actor PlantUMLServer {
         process?.terminate()
         process = nil
         self.baseURL = nil
+        PlantUMLServerProcesses.shared.track(nil)
         throw RendererError.renderFailed("PlantUML's local server did not become ready.")
     }
 

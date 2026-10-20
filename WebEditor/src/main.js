@@ -2,6 +2,7 @@ import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/classic.css'
 import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
+import { Plugin } from '@milkdown/kit/prose/state'
 import { $view, replaceAll } from '@milkdown/kit/utils'
 import {
   addBlockTypeCommand,
@@ -294,7 +295,17 @@ async function initialize() {
     }
     listener.mounted(reportFormattingState)
     listener.updated(reportFormattingState)
-    listener.selectionUpdated(reportFormattingState)
+    // Milkdown's selectionUpdated listener runs from ProseMirror's state
+    // apply phase, before the view and DOM selection have finished updating.
+    // A click can therefore report the previous block style. Report from a
+    // view plugin after the update has been applied instead.
+    crepe.editor.use(() => (ctx) => {
+      ctx.update(prosePluginsCtx, plugins => [...plugins, new Plugin({
+        view: () => ({
+          update: () => reportFormattingState(ctx),
+        }),
+      })])
+    })
   })
   await crepe.create()
   window.diagramStudio = {
@@ -330,15 +341,16 @@ async function initialize() {
         const view = ctx.get(editorViewCtx)
         let diagramIndex = 0
         let target = null
+        // Returning false only skips a node's children; the walk still visits
+        // later siblings. Stop matching once the target has been found.
         view.state.doc.descendants((node, position) => {
+          if (target) return false
           if (node.type.name === 'code_block' && String(node.attrs.language || '').toLowerCase() === 'plantuml') {
-            if (diagramIndex === index) {
-              target = { node, position }
-              return false
-            }
+            if (diagramIndex === index) target = { node, position }
             diagramIndex += 1
+            return false
           }
-          return target == null
+          return true
         })
         if (!target || target.node.textContent === source) return
         const replacement = target.node.type.create(

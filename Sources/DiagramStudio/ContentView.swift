@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import WebKit
 import UniformTypeIdentifiers
@@ -20,6 +21,8 @@ struct ContentView: View {
     @State private var selectedRenderer = "plantuml"
     @State private var currentFile: URL?
     @State private var renderTask: Task<Void, Never>?
+    @State private var autosaveTask: Task<Void, Never>?
+    @State private var hostWindow = WeakWindow()
     @State private var previewZoom: CGFloat = 0 // zero means fit-to-pane
     @State private var alertMessage = ""
     @State private var isMarkdownDocument: Bool
@@ -59,13 +62,17 @@ struct ContentView: View {
                         guard value != source else { return }
                         source = value
                         scheduleMarkdownRender(value)
+                        scheduleAutosave()
                     }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramRenderFailure: { id, message, line in focusDiagramError(id, message: message, line: line) }, onError: { markdownEditorError = $0 }, onReady: {})
                 }
             } else {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     paneHeader("SOURCE", detail: currentFile?.lastPathComponent ?? "Untitled.puml")
-                    TextEditor(text: $source)
+                    TextEditor(text: Binding(get: { source }, set: { value in
+                        source = value
+                        scheduleAutosave()
+                    }))
                         .font(.system(size: 13, design: .monospaced))
                         .padding(8)
                         .onChange(of: source) { _, value in scheduleRender(value) }
@@ -105,21 +112,24 @@ struct ContentView: View {
         .toolbar { markdownToolbar }
         .toolbarRole(.editor)
         .task { await prepareDocumentAndRenderer() }
-        .onDisappear { Task { await PlantUMLServer.shared.stop() } }
-        .onReceive(NotificationCenter.default.publisher(for: .diagramNewRequested)) { _ in newDiagram() }
+        // State restoration can deliver the window's URL after the view and its
+        // task have started, so load the document when the value arrives.
+        .onChange(of: openingURL) { _, url in
+            guard let url, url != currentFile, let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+            loadFile(url, text: text)
+        }
+        .onReceive(menuCommand(.diagramNewRequested)) { _ in newDiagram() }
         .onReceive(NotificationCenter.default.publisher(for: .diagramOpenRequested)) { _ in openFile() }
         .onReceive(NotificationCenter.default.publisher(for: .diagramOpenURLRequested)) { notification in
             guard let url = notification.object as? URL,
                   let text = try? String(contentsOf: url, encoding: .utf8) else { return }
             loadFile(url, text: text)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .diagramSaveRequested)) { _ in saveFile() }
-        .onReceive(NotificationCenter.default.publisher(for: .diagramSaveAsRequested)) { _ in saveAsFile() }
-        .onReceive(NotificationCenter.default.publisher(for: .diagramExportSVGRequested)) { _ in exportSVG() }
-        .onReceive(NotificationCenter.default.publisher(for: .diagramExportPNGRequested)) { _ in exportPNG() }
-        .onReceive(NotificationCenter.default.publisher(for: .diagramExportPDFRequested)) { _ in exportPDF() }
-        .onReceive(NotificationCenter.default.publisher(for: .diagramReturnToDocumentRequested)) { _ in isSelectionInspectorPresented = false }
-        .onReceive(NotificationCenter.default.publisher(for: .diagramSelectRendererRequested)) { notification in
+        .onReceive(menuCommand(.diagramSaveRequested)) { _ in saveFile() }
+        .onReceive(menuCommand(.diagramSaveAsRequested)) { _ in saveAsFile() }
+        .background { exportCommandReceivers }
+        .onReceive(menuCommand(.diagramReturnToDocumentRequested)) { _ in isSelectionInspectorPresented = false }
+        .onReceive(menuCommand(.diagramSelectRendererRequested)) { notification in
             guard let id = notification.object as? String else { return }
             guard registry.renderer(for: id) != nil else { return }
             selectedRenderer = id
@@ -128,6 +138,22 @@ struct ContentView: View {
         .alert("Export", isPresented: Binding(get: { !alertMessage.isEmpty }, set: { if !$0 { alertMessage = "" } })) {
             Button("OK") { alertMessage = "" }
         } message: { Text(alertMessage) }
+    }
+
+    /// Menu commands are broadcast to every window; only the main window acts on them.
+    private func menuCommand(_ name: Notification.Name) -> Publishers.Filter<NotificationCenter.Publisher> {
+        let hostWindow = hostWindow
+        return NotificationCenter.default.publisher(for: name).filter { _ in hostWindow.window?.isMainWindow == true }
+    }
+
+    /// Kept apart from `body` so its modifier chain stays small enough to type-check.
+    private var exportCommandReceivers: some View {
+        HostingWindowReader { hostWindow.window = $0 }
+            .onReceive(menuCommand(.diagramExportSVGRequested)) { _ in exportSVG() }
+            .onReceive(menuCommand(.diagramExportPNGRequested)) { _ in exportPNG() }
+            .onReceive(menuCommand(.diagramExportPDFRequested)) { _ in exportPDF() }
+            .onReceive(menuCommand(.diagramExportDOCXRequested)) { _ in exportDocument(.docx) }
+            .onReceive(menuCommand(.diagramExportODTRequested)) { _ in exportDocument(.odt) }
     }
 
     @ViewBuilder
@@ -324,6 +350,17 @@ struct ContentView: View {
         }
     }
 
+    private func exportDocument(_ format: DocumentExporter.Format) {
+        // A single diagram exports as a document that contains just that diagram.
+        let markdown = isMarkdownDocument ? source : "```plantuml\n\(source)\n```\n"
+        guard let url = exportURL(extension: format.rawValue, type: UTType(filenameExtension: format.rawValue) ?? .data) else { return }
+        let baseDirectory = currentFile?.deletingLastPathComponent()
+        Task {
+            do { try await DocumentExporter().export(markdown: markdown, baseDirectory: baseDirectory, format: format, to: url) }
+            catch { await MainActor.run { alertMessage = "Could not export \(format.displayName): \(error.localizedDescription)" } }
+        }
+    }
+
     private func exportSource() {
         guard !source.isEmpty, let url = exportURL(extension: "puml", type: .plainText) else { return }
         do { try source.write(to: url, atomically: true, encoding: .utf8) }
@@ -430,6 +467,7 @@ struct ContentView: View {
         let nsSource = source as NSString
         guard NSMaxRange(block.range) <= nsSource.length else { return }
         source = nsSource.replacingCharacters(in: block.range, with: code)
+        scheduleAutosave()
         markdownDiagramError = nil
         markdownDiagramErrorLine = nil
         markdownDiagramErrors[block.id] = nil
@@ -459,6 +497,7 @@ struct ContentView: View {
     private func loadFile(_ url: URL, text: String, renderImmediately: Bool = true) {
         recentDocuments.add(url)
         currentFile = url; source = text; previewZoom = 0; focusedDiagramID = nil; isSelectionInspectorPresented = false
+        autosaveTask?.cancel()
         isMarkdownDocument = url.pathExtension.lowercased() == "md" || url.pathExtension.lowercased() == "markdown"
         error = nil; svg = ""
         markdownDiagramError = nil
@@ -474,6 +513,7 @@ struct ContentView: View {
     }
 
     private func newDiagram() {
+        autosaveTask?.cancel()
         currentFile = nil
         source = starter
         isMarkdownDocument = false; focusedDiagramID = nil; isSelectionInspectorPresented = false
@@ -487,7 +527,9 @@ struct ContentView: View {
 
     private func saveAsFile() {
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "puml") ?? .plainText, .plainText, UTType(filenameExtension: "md") ?? .plainText]
+        let markdownType = UTType(filenameExtension: "md") ?? .plainText
+        let plantUMLType = UTType(filenameExtension: "puml") ?? .plainText
+        panel.allowedContentTypes = isMarkdownDocument ? [markdownType, .plainText, plantUMLType] : [plantUMLType, .plainText, markdownType]
         panel.nameFieldStringValue = currentFile?.lastPathComponent ?? (isMarkdownDocument ? "Document.md" : "Diagram.puml")
         if let currentFile { panel.directoryURL = currentFile.deletingLastPathComponent() }
         guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -497,11 +539,50 @@ struct ContentView: View {
     private func writeFile(to url: URL) {
         do {
             try source.write(to: url, atomically: true, encoding: .utf8); currentFile = url
+            autosaveTask?.cancel()
             let markdown = url.pathExtension.lowercased() == "md" || url.pathExtension.lowercased() == "markdown"
             if markdown != isMarkdownDocument { isMarkdownDocument = markdown; focusedDiagramID = nil }
             if isMarkdownDocument { scheduleMarkdownRender(source) } else { scheduleRender(source) }
         }
         catch { self.error = "Could not save file: \(error.localizedDescription)" }
+    }
+
+    private func scheduleAutosave() {
+        guard currentFile != nil else { return }
+        autosaveTask?.cancel()
+        autosaveTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled, let currentFile else { return }
+            writeFile(to: currentFile)
+        }
+    }
+}
+
+final class WeakWindow {
+    weak var window: NSWindow?
+}
+
+/// Reports the window that hosts a SwiftUI view.
+struct HostingWindowReader: NSViewRepresentable {
+    let onWindow: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView { WindowObservingView(onWindow: onWindow) }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    final class WindowObservingView: NSView {
+        let onWindow: (NSWindow?) -> Void
+
+        init(onWindow: @escaping (NSWindow?) -> Void) {
+            self.onWindow = onWindow
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            onWindow(window)
+        }
     }
 }
 
