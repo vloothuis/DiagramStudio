@@ -368,8 +368,8 @@ actor PlantUMLServer {
     /// Returns the server's address and starts it first if needed. Concurrent
     /// requests share one start, and a cancelled request does not cancel it.
     private func running(executable: String, arguments: @escaping @Sendable (Int) -> [String]) async throws -> URL {
-        if process?.isRunning == true, let baseURL { return baseURL }
         if let starting { return try await starting.value }
+        if process?.isRunning == true, let baseURL { return baseURL }
         let task = Task {
             try await start(executable: executable, arguments: arguments)
             guard let baseURL else { throw RendererError.renderFailed("The local PlantUML server did not start.") }
@@ -428,6 +428,9 @@ actor PlantUMLServer {
     /// our process does not own the listener, and the next attempt uses a new
     /// port.
     func start(executable: String, arguments: (Int) -> [String]) async throws {
+        // Drop the previous server first, so its address is never paired with
+        // a new process that is still starting.
+        stop()
         var failure = RendererError.serverStopped(0)
         for _ in 0..<attempts {
             let port = try freePort()
