@@ -288,7 +288,7 @@ actor PlantUMLServer {
         throw RendererError.renderFailed("PlantUML's local server did not become ready.")
     }
 
-    private static func encode(_ source: String) throws -> String {
+    static func encode(_ source: String) throws -> String {
         let input = Array(source.utf8)
         var compressed = [UInt8](repeating: 0, count: Int(compressBound(uLong(input.count))))
         var compressedLength = uLong(compressed.count)

@@ -5,5 +5,8 @@ let package = Package(
     name: "DiagramStudio",
     platforms: [.macOS(.v14)],
     products: [.executable(name: "DiagramStudio", targets: ["DiagramStudio"])],
-    targets: [.executableTarget(name: "DiagramStudio", resources: [.copy("Resources/Milkdown")])]
+    targets: [
+        .executableTarget(name: "DiagramStudio", resources: [.copy("Resources/Milkdown")]),
+        .testTarget(name: "DiagramStudioTests", dependencies: ["DiagramStudio"])
+    ]
 )

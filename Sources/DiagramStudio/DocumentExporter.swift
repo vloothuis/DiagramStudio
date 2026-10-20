@@ -24,7 +24,7 @@ struct DocumentExporter {
 
     /// Diagrams render at twice PlantUML's default resolution and are sized back
     /// down, so they stay sharp when zoomed or printed.
-    private static let diagramDPI = 192
+    static let diagramDPI = 192
 
     func export(markdown: String, baseDirectory: URL?, format: Format, to destination: URL) async throws {
         let pandoc = try Self.pandocPath()
@@ -33,34 +33,41 @@ struct DocumentExporter {
         try FileManager.default.createDirectory(at: workDirectory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workDirectory) }
 
-        var document = markdown as NSString
-        // Replace from the end so the ranges of earlier blocks stay valid.
-        for block in MarkdownDiagramParser().parse(markdown).reversed() {
-            let replacement: String
+        let document = await Self.replacingDiagrams(in: markdown) { block in
             do {
                 let (source, dpi) = Self.sourceWithDPI(block.code)
                 let png = try await PlantUMLRenderer().renderPNG(source)
                 let name = "diagram-\(block.id + 1).png"
                 try png.write(to: workDirectory.appendingPathComponent(name))
                 let size = dpi.flatMap { dpi in Self.pngWidth(png).map { Self.widthAttribute(inches: Double($0) / Double(dpi)) } } ?? ""
-                replacement = "![](\(name))\(size)"
+                return "![](\(name))\(size)"
             } catch {
                 let message = error.localizedDescription.replacingOccurrences(of: "\n", with: " ")
-                replacement = "Diagram \(block.id + 1) could not be rendered: \(message)"
+                return "Diagram \(block.id + 1) could not be rendered: \(message)"
             }
-            document = document.replacingCharacters(in: block.blockRange, with: replacement) as NSString
         }
 
         let input = workDirectory.appendingPathComponent("document.md")
-        try (document as String).write(to: input, atomically: true, encoding: .utf8)
+        try document.write(to: input, atomically: true, encoding: .utf8)
         // Relative image paths in the document resolve against its own folder.
         let resourcePath = [workDirectory.path, baseDirectory?.path].compactMap { $0 }.joined(separator: ":")
         try await Self.run(pandoc, arguments: ["--from", "markdown", "--to", format.rawValue, "--resource-path", resourcePath, "--output", destination.path, input.path], in: workDirectory)
     }
 
+    /// Replaces each fenced PlantUML block, fences included, with the text
+    /// returned for it.
+    static func replacingDiagrams(in markdown: String, with replacement: (MarkdownDiagramBlock) async -> String) async -> String {
+        var document = markdown as NSString
+        // Replace from the end so the ranges of earlier blocks stay valid.
+        for block in MarkdownDiagramParser().parse(markdown).reversed() {
+            document = document.replacingCharacters(in: block.blockRange, with: await replacement(block)) as NSString
+        }
+        return document as String
+    }
+
     /// Adds a dpi setting after the @start line. A diagram that sets its own dpi
     /// keeps it, and is then embedded at its natural size.
-    private static func sourceWithDPI(_ code: String) -> (String, Int?) {
+    static func sourceWithDPI(_ code: String) -> (String, Int?) {
         if code.range(of: #"(?im)^\s*skinparam\s+dpi\b"#, options: .regularExpression) != nil { return (code, nil) }
         guard let start = code.range(of: #"(?m)^\s*@start\w*.*$"#, options: .regularExpression) else { return (code, nil) }
         var source = code
@@ -70,12 +77,12 @@ struct DocumentExporter {
 
     /// Diagrams wider than the text column of a default A4 or Letter page are
     /// scaled down to fit it.
-    private static func widthAttribute(inches: Double) -> String {
+    static func widthAttribute(inches: Double) -> String {
         inches > 6 ? "{width=100%}" : String(format: "{width=%.2fin}", inches)
     }
 
     /// Reads the pixel width from the PNG header (IHDR chunk).
-    private static func pngWidth(_ data: Data) -> Int? {
+    static func pngWidth(_ data: Data) -> Int? {
         guard data.count >= 24, data.starts(with: [0x89, 0x50, 0x4E, 0x47]) else { return nil }
         return data[data.startIndex + 16 ..< data.startIndex + 20].reduce(0) { $0 << 8 | Int($1) }
     }
