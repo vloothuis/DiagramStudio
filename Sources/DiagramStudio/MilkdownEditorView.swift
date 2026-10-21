@@ -11,18 +11,22 @@ struct MilkdownEditorView: NSViewRepresentable {
     let focusedDiagramUpdate: FocusedDiagramUpdate?
     /// Reloads every diagram when it changes, for example after an engine change.
     let diagramRevision: Int
+    /// The latest outline item to scroll to.
+    var outlineReveal: OutlineReveal? = nil
     let onFormattingState: (MarkdownFormattingState) -> Void
     let onChange: (String) -> Void
     let onDiagramFocus: (Int) -> Void
     let onDiagramBlur: () -> Void
     let onDiagramRenderFailure: (Int, String, Int?) -> Void
+    /// Reports the heading whose section holds the cursor or the top of the view, or -1 before the first heading.
+    var onOutlineSection: (Int) -> Void = { _ in }
     let onError: (String) -> Void
     let onReady: () -> Void
     /// Renders the diagram images that the editor requests.
     let renderDiagram: @MainActor (_ source: String, _ renderer: String) async throws -> String
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onFormattingState: onFormattingState, onChange: onChange, onDiagramFocus: onDiagramFocus, onDiagramBlur: onDiagramBlur, onDiagramRenderFailure: onDiagramRenderFailure, onError: onError, onReady: onReady)
+        Coordinator(onFormattingState: onFormattingState, onChange: onChange, onDiagramFocus: onDiagramFocus, onDiagramBlur: onDiagramBlur, onDiagramRenderFailure: onDiagramRenderFailure, onOutlineSection: onOutlineSection, onError: onError, onReady: onReady)
     }
 
     func makeNSView(context: Context) -> WKWebView {
@@ -31,7 +35,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.imageHandler = imageHandler
         configuration.setURLSchemeHandler(imageHandler, forURLScheme: "diagramstudio")
         let controller = configuration.userContentController
-        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed"] {
+        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "outlineSection"] {
             controller.add(context.coordinator, name: name)
         }
         let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -53,10 +57,11 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.onDiagramFocus = onDiagramFocus
         context.coordinator.onDiagramBlur = onDiagramBlur
         context.coordinator.onDiagramRenderFailure = onDiagramRenderFailure
+        context.coordinator.onOutlineSection = onOutlineSection
         context.coordinator.onError = onError
         context.coordinator.onReady = onReady
         context.coordinator.imageHandler?.render = renderDiagram
-        context.coordinator.update(markdown: markdown, command: command, payload: commandPayload, sequence: commandSequence, applyMarkdown: !deferDocumentUpdate, focusedDiagramUpdate: focusedDiagramUpdate, diagramRevision: diagramRevision)
+        context.coordinator.update(markdown: markdown, command: command, payload: commandPayload, sequence: commandSequence, applyMarkdown: !deferDocumentUpdate, focusedDiagramUpdate: focusedDiagramUpdate, diagramRevision: diagramRevision, outlineReveal: outlineReveal)
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
@@ -66,6 +71,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         var onDiagramFocus: (Int) -> Void
         var onDiagramBlur: () -> Void
         var onDiagramRenderFailure: (Int, String, Int?) -> Void
+        var onOutlineSection: (Int) -> Void
         var onError: (String) -> Void
         private var editorReady = false
         private var desiredMarkdown: String?
@@ -73,6 +79,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         private var lastCommandSequence = 0
         private var lastFocusedDiagramUpdate: FocusedDiagramUpdate?
         private var lastDiagramRevision: Int?
+        private var lastOutlineReveal: OutlineReveal?
         fileprivate var imageHandler: PlantUMLImageSchemeHandler?
         var onReady: () -> Void
 
@@ -81,6 +88,7 @@ struct MilkdownEditorView: NSViewRepresentable {
              onDiagramFocus: @escaping (Int) -> Void,
              onDiagramBlur: @escaping () -> Void,
              onDiagramRenderFailure: @escaping (Int, String, Int?) -> Void,
+             onOutlineSection: @escaping (Int) -> Void,
              onError: @escaping (String) -> Void,
              onReady: @escaping () -> Void) {
             self.onFormattingState = onFormattingState
@@ -88,11 +96,12 @@ struct MilkdownEditorView: NSViewRepresentable {
             self.onDiagramFocus = onDiagramFocus
             self.onDiagramBlur = onDiagramBlur
             self.onDiagramRenderFailure = onDiagramRenderFailure
+            self.onOutlineSection = onOutlineSection
             self.onError = onError
             self.onReady = onReady
         }
 
-        func update(markdown: String, command: String, payload: String, sequence: Int, applyMarkdown: Bool, focusedDiagramUpdate: FocusedDiagramUpdate?, diagramRevision: Int) {
+        func update(markdown: String, command: String, payload: String, sequence: Int, applyMarkdown: Bool, focusedDiagramUpdate: FocusedDiagramUpdate?, diagramRevision: Int, outlineReveal: OutlineReveal?) {
             desiredMarkdown = markdown
             // An editor that is not ready yet loads its diagrams when it is.
             let reloadDiagrams = lastDiagramRevision.map { $0 != diagramRevision } ?? false
@@ -108,6 +117,10 @@ struct MilkdownEditorView: NSViewRepresentable {
             if sequence != lastCommandSequence {
                 lastCommandSequence = sequence
                 runCommand(command, payload: payload)
+            }
+            if let outlineReveal, outlineReveal != lastOutlineReveal {
+                lastOutlineReveal = outlineReveal
+                reveal(outlineReveal.target)
             }
         }
 
@@ -139,6 +152,8 @@ struct MilkdownEditorView: NSViewRepresentable {
                 }
             case "diagramFocus":
                 if let number = message.body as? NSNumber { onDiagramFocus(number.intValue) }
+            case "outlineSection":
+                if let number = message.body as? NSNumber { onOutlineSection(number.intValue) }
             case "diagramBlur":
                 onDiagramBlur()
             case "diagramRenderFailed":
@@ -160,6 +175,13 @@ struct MilkdownEditorView: NSViewRepresentable {
         private func runCommand(_ command: String, payload: String) {
             guard let command = Self.jsonString(command), let payload = Self.jsonString(payload) else { return }
             webView?.evaluateJavaScript("window.diagramStudio?.command(\(command), \(payload))")
+        }
+
+        /// Scrolls to an outline item. A heading gets the cursor, so the editor takes the keyboard focus first.
+        private func reveal(_ target: MarkdownOutlineTarget) {
+            guard let webView, let argument = target.json else { return }
+            if target.kind == "heading" { webView.window?.makeFirstResponder(webView) }
+            webView.evaluateJavaScript("window.diagramStudio?.revealOutlineItem(\(argument))")
         }
 
         private func setFocusedDiagramSource(_ update: FocusedDiagramUpdate) {
@@ -197,6 +219,13 @@ struct MilkdownEditorView: NSViewRepresentable {
             }
         }
     }
+}
+
+/// A request to scroll the editor to an outline item. The sequence number
+/// repeats a request for the same item.
+struct OutlineReveal: Equatable {
+    let target: MarkdownOutlineTarget
+    let sequence: Int
 }
 
 struct FocusedDiagramUpdate: Equatable {
@@ -258,7 +287,7 @@ private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
                 }
                 image = Data(try await render(source, components[1]).utf8)
             } catch {
-                image = Data(Self.errorSVG(error.localizedDescription).utf8)
+                image = Data(Self.errorSVG(error.localizedDescription, dark: webView.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua).utf8)
             }
             guard !Task.isCancelled else { return }
             let url = urlSchemeTask.request.url ?? URL(string: "diagramstudio://render/plantuml/error")!
@@ -303,7 +332,7 @@ private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
         return String(data: data, encoding: .utf8)
     }
 
-    private static func errorSVG(_ message: String) -> String {
+    private static func errorSVG(_ message: String, dark: Bool) -> String {
         let escaped = message.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
@@ -312,7 +341,12 @@ private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
         let text = String(escaped.prefix(140))
         let token = Data(message.utf8).base64EncodedString()
         let lineAttribute = PlantUMLDiagnostics.lineNumber(in: message).map { " data-error-line=\"\($0)\"" } ?? ""
-        return "<svg xmlns=\"http://www.w3.org/2000/svg\" data-diagramstudio-error=\"\(token)\"\(lineAttribute) width=\"\(width)\" height=\"112\" viewBox=\"0 0 \(width) 112\"><rect x=\"1\" y=\"1\" width=\"618\" height=\"110\" rx=\"10\" fill=\"#ffffff\" stroke=\"#b9c2cc\"/><text x=\"18\" y=\"32\" font-family=\"-apple-system, sans-serif\" font-size=\"15\" font-weight=\"600\" fill=\"#a15c00\">Diagram could not be rendered</text><text x=\"18\" y=\"57\" font-family=\"-apple-system, sans-serif\" font-size=\"12\" fill=\"#202124\">\(text)</text><text x=\"18\" y=\"88\" font-family=\"-apple-system, sans-serif\" font-size=\"12\" font-weight=\"600\" fill=\"#315f9b\">Click diagram to open source and error details</text></svg>"
+        // WebKit does not apply the page's dark appearance inside SVG images,
+        // so the card gets the colours of the editor's appearance here.
+        let (background, border, title, body, hint) = dark
+            ? ("#1e1e1e", "#4a4f55", "#f5b45c", "#e8e8e8", "#8cc4ff")
+            : ("#ffffff", "#b9c2cc", "#a15c00", "#202124", "#315f9b")
+        return "<svg xmlns=\"http://www.w3.org/2000/svg\" data-diagramstudio-error=\"\(token)\"\(lineAttribute) width=\"\(width)\" height=\"112\" viewBox=\"0 0 \(width) 112\"><rect x=\"1\" y=\"1\" width=\"618\" height=\"110\" rx=\"10\" fill=\"\(background)\" stroke=\"\(border)\"/><text x=\"18\" y=\"32\" font-family=\"-apple-system, sans-serif\" font-size=\"15\" font-weight=\"600\" fill=\"\(title)\">Diagram could not be rendered</text><text x=\"18\" y=\"57\" font-family=\"-apple-system, sans-serif\" font-size=\"12\" fill=\"\(body)\">\(text)</text><text x=\"18\" y=\"88\" font-family=\"-apple-system, sans-serif\" font-size=\"12\" font-weight=\"600\" fill=\"\(hint)\">Click diagram to open source and error details</text></svg>"
     }
 
     private static func errorMessage(from svg: String) -> String {

@@ -2,7 +2,7 @@ import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/classic.css'
 import { SchemaReady, commandsCtx, editorViewCtx, prosePluginsCtx } from '@milkdown/kit/core'
-import { Plugin } from '@milkdown/kit/prose/state'
+import { Plugin, TextSelection } from '@milkdown/kit/prose/state'
 import { $view, replaceAll } from '@milkdown/kit/utils'
 import {
   addBlockTypeCommand,
@@ -43,6 +43,7 @@ import { lintGutter, setDiagnostics } from '@codemirror/lint'
 import { findNext, findPrevious, openSearchPanel, search, searchKeymap } from '@codemirror/search'
 import { tags } from '@lezer/highlight'
 import { plantUMLCompletions, snippetText, templates } from './plantuml-completions.js'
+import { matchHeading, sectionAt } from './outline.js'
 
 let crepe
 let markdown = ''
@@ -196,6 +197,12 @@ function diagramImageURL(source, renderer = 'plantuml') {
   return diagramRevision ? `${url}?revision=${diagramRevision}` : url
 }
 
+function reloadImages(images) {
+  for (const image of images) {
+    if (image.src.startsWith('diagramstudio:')) image.src = `${image.src.replace(/\?.*$/, '')}?revision=${diagramRevision}`
+  }
+}
+
 const browserPlaceholder = 'data:image/svg+xml,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="560" height="88"><text x="0" y="38" font-family="sans-serif" font-size="15" fill="#555">PlantUML diagrams render in the Diagram Studio app</text><text x="0" y="63" font-family="sans-serif" font-size="12" fill="#777">The browser preview is for editing and layout checks.</text></svg>',
 )
@@ -294,6 +301,37 @@ function makeCodeBlockView() {
   }
 }
 
+// The headings in document order, as the app's outline counts them.
+function outlineHeadings(doc) {
+  const headings = []
+  doc.descendants((node, position) => {
+    if (node.type.name !== 'heading') return node.type.name !== 'code_block'
+    headings.push({ node, position, text: node.textContent, level: node.attrs.level })
+    return false
+  })
+  return headings
+}
+
+// Tells the app which heading's section holds the cursor or, after a scroll,
+// the top of the window. Only changes are reported.
+let reportedSection
+function reportSection(section) {
+  if (section === reportedSection) return
+  reportedSection = section
+  notify('outlineSection', section)
+}
+
+function reportCursorSection(view) {
+  const starts = outlineHeadings(view.state.doc).map(heading => heading.position)
+  reportSection(sectionAt(starts, view.state.selection.from))
+}
+
+function reportViewportSection(view) {
+  const line = Math.max(80, window.innerHeight * 0.25)
+  const tops = outlineHeadings(view.state.doc).map(heading => view.nodeDOM(heading.position)?.getBoundingClientRect().top ?? Infinity)
+  reportSection(sectionAt(tops, line))
+}
+
 async function initialize() {
   const nodeView = $view(codeBlockSchema.node, () => makeCodeBlockView())
   crepe = new Crepe({
@@ -366,7 +404,15 @@ async function initialize() {
     await ctx.wait(SchemaReady)
     ctx.update(prosePluginsCtx, plugins => [...plugins, new Plugin({
       view: () => ({
-        update: () => reportFormattingState(ctx),
+        update: (view, previous) => {
+          reportFormattingState(ctx)
+          // Without the focus, such as after loading a document, the cursor is not
+          // where the user looks, so the top of the window counts instead.
+          if (!previous.doc.eq(view.state.doc) || !previous.selection.eq(view.state.selection)) {
+            if (view.hasFocus()) reportCursorSection(view)
+            else reportViewportSection(view)
+          }
+        },
       }),
     })])
   })
@@ -377,13 +423,48 @@ async function initialize() {
   }
   document.addEventListener('mousedown', blurDiagram)
   document.addEventListener('focusin', blurDiagram)
+  // The app draws an error card in the editor's appearance, so a change of
+  // appearance loads the cards again. Rendered diagrams follow the diagram
+  // appearance setting, and the app reloads them when that changes.
+  darkAppearance.addEventListener('change', () => {
+    diagramRevision += 1
+    reloadImages(document.querySelectorAll('.plantuml-card.has-error img'))
+  })
+  let scrollFrame = 0
+  window.addEventListener('scroll', () => {
+    if (scrollFrame) return
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0
+      crepe.editor.action(ctx => reportViewportSection(ctx.get(editorViewCtx)))
+    })
+  }, { passive: true })
   window.diagramStudio = {
     ready: true,
+    // Scrolls to an item of the app's outline. A heading gets the cursor at
+    // its start; a diagram opens in the inspector, as a click on it does.
+    revealOutlineItem(target) {
+      if (target.kind === 'diagram') {
+        const card = document.querySelectorAll('.plantuml-card')[target.index]
+        if (!card) return
+        card.scrollIntoView({ block: 'center' })
+        notify('diagramFocus', target.index)
+        return
+      }
+      crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        const headings = outlineHeadings(view.state.doc)
+        const index = matchHeading(headings, target)
+        if (index < 0) return
+        const { position } = headings[index]
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, position + 1)))
+        view.focus()
+        view.nodeDOM(position)?.scrollIntoView({ block: 'start' })
+        reportSection(index)
+      })
+    },
     reloadDiagrams() {
       diagramRevision += 1
-      for (const image of document.querySelectorAll('.plantuml-card img')) {
-        if (image.src.startsWith('diagramstudio:')) image.src = `${image.src.replace(/\?.*$/, '')}?revision=${diagramRevision}`
-      }
+      reloadImages(document.querySelectorAll('.plantuml-card img'))
     },
     reportDiagramError(payload) {
       const applyError = (attempt = 0) => {

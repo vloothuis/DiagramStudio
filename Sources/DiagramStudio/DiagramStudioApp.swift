@@ -23,6 +23,30 @@ private struct NewMarkdownDocumentButton: View {
     }
 }
 
+/// Whether the active window shows a Markdown document, which has an outline.
+private struct IsMarkdownDocumentKey: FocusedValueKey {
+    typealias Value = Bool
+}
+
+extension FocusedValues {
+    var isMarkdownDocument: Bool? {
+        get { self[IsMarkdownDocumentKey.self] }
+        set { self[IsMarkdownDocumentKey.self] = newValue }
+    }
+}
+
+/// View > Show Outline. The setting applies to all Markdown windows.
+private struct ShowOutlineButton: View {
+    @AppStorage(ContentView.showsOutlineKey) private var showsOutline = true
+    @FocusedValue(\.isMarkdownDocument) private var isMarkdownDocument
+
+    var body: some View {
+        Button(showsOutline ? "Hide Outline" : "Show Outline") { showsOutline.toggle() }
+            .keyboardShortcut("s", modifiers: [.control, .command])
+            .disabled(isMarkdownDocument != true)
+    }
+}
+
 /// SwiftUI creates an untitled document at launch before it opens the files
 /// the app was launched with from Finder or `open`. This closes that document
 /// again when files opened and it is still untouched.
@@ -57,6 +81,7 @@ struct DiagramStudioApp: App {
         .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(after: .newItem) { NewMarkdownDocumentButton() }
+            CommandGroup(before: .sidebar) { ShowOutlineButton() }
             CommandGroup(replacing: .importExport) {
                 Menu("Export") {
                     Button("SVG…") { NotificationCenter.default.post(name: .diagramExportSVGRequested, object: nil) }

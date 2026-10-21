@@ -145,6 +145,24 @@ struct DiagramDocumentModelTests {
         #expect(model.svg == "<svg>B -> C</svg>")
     }
 
+    @Test func updatesTheOutlineWithTheDiagrams() async {
+        let model = makeModel(DiagramDocument(text: "", kind: .markdown))
+        model.markdownChanged("# One\n```plantuml\nA\n```")
+        #expect(model.outline.isEmpty)
+        await model.waitForRender()
+        #expect(model.outline.map(\.title) == ["One", "Diagram 1"])
+
+        // A title typed in the inspector shows at once.
+        #expect(model.focusDiagram(0))
+        model.focusedDiagramCode = "title Flow\nA"
+        model.focusedDiagramCodeChanged("title Flow\nA")
+        #expect(model.outline.map(\.title) == ["One", "Flow"])
+        await model.waitForRender()
+
+        model.fileURLChanged(URL(fileURLWithPath: "/tmp/diagram.puml"))
+        #expect(model.outline.isEmpty)
+    }
+
     @Test func tracksDiagramErrorsPerBlock() async {
         let model = makeModel(DiagramDocument(text: "```plantuml\nA\n```\n```plantuml\nB\n```", kind: .markdown))
         model.renderDocument()

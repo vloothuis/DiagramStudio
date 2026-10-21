@@ -40,6 +40,8 @@ final class DiagramDocumentModel: ObservableObject {
     @Published private(set) var error: String?
     @Published private(set) var selectedRenderer = "plantuml"
     @Published private(set) var markdownDiagrams: [MarkdownDiagramBlock] = []
+    /// The headings and diagrams of a Markdown document, found with the diagrams.
+    @Published private(set) var outline: [MarkdownOutlineItem] = []
     @Published private(set) var markdownRendering = false
     @Published private(set) var focusedDiagramID: Int?
     @Published var focusedDiagramCode = ""
@@ -374,6 +376,7 @@ final class DiagramDocumentModel: ObservableObject {
     /// clears it when the block is gone or the text around it was replaced.
     private func setMarkdownDiagrams(_ blocks: [MarkdownDiagramBlock], in text: String) {
         markdownDiagrams = blocks
+        outline = MarkdownOutlineParser().parse(text, diagrams: blocks)
         parsedSource = text
         guard let id = focusedDiagramID else { return }
         if !blocks.indices.contains(id) || blocks[id].code != focusedBlockCode { clearDiagramFocus() }
@@ -405,8 +408,7 @@ final class DiagramDocumentModel: ObservableObject {
         // The new text is searched now, so a pending search is not needed.
         markdownParseTask?.cancel()
         pendingParseSource = nil
-        markdownDiagrams = MarkdownDiagramParser().parse(source)
-        parsedSource = source
+        setMarkdownDiagrams(MarkdownDiagramParser().parse(source), in: source)
         renderFocusedDiagram(code)
     }
 
@@ -474,7 +476,7 @@ final class DiagramDocumentModel: ObservableObject {
         document.kind = kind
         clearDiagramFocus()
         renderTask?.cancel(); markdownParseTask?.cancel()
-        markdownDiagrams = []; parsedSource = nil; pendingParseSource = nil
+        markdownDiagrams = []; outline = []; parsedSource = nil; pendingParseSource = nil
         error = nil; svg = ""; svgInput = nil; rendered = nil; pendingRender = nil
         renderDocument()
     }

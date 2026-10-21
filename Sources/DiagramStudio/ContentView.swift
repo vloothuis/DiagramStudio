@@ -17,25 +17,78 @@ struct ContentView: View {
     @State private var markdownCommandSequence = 0
     @State private var markdownFormatState = MarkdownFormattingState()
     @State private var isSelectionInspectorPresented = false
+    /// The outline sidebar's visibility, the same for all windows.
+    @AppStorage(ContentView.showsOutlineKey) private var showsOutline = true
+    /// The heading whose section holds the cursor, or -1 before the first heading.
+    @State private var outlineSection = -1
+    @State private var outlineReveal: OutlineReveal?
     @State private var fileMonitor = ExternalFileMonitor()
     /// The model this window showed before Revert or a reload replaced it.
     @State private var preparedModel: DiagramDocumentModel?
     /// The window's appearance. Diagrams render dark in a dark window.
     @Environment(\.colorScheme) private var colorScheme
 
+    static let showsOutlineKey = "showsOutline"
+
     private var exporter: DiagramExporter {
         DiagramExporter(model: model) { alertMessage = $0 }
     }
 
     var body: some View {
+        documentLayout
+        .frame(minWidth: 800, minHeight: 520)
+        .inspector(isPresented: $isSelectionInspectorPresented) {
+            selectionInspector
+                .inspectorColumnWidth(min: 280, ideal: 360, max: 560)
+        }
+        .toolbar { markdownToolbar }
+        .toolbarRole(.editor)
+        .focusedSceneValue(\.isMarkdownDocument, model.isMarkdownDocument)
+        // Revert To replaces the document object, so prepare each one it shows.
+        .task(id: ObjectIdentifier(model)) { await prepareDocument() }
+        .onChange(of: colorScheme) { _, scheme in model.setSystemAppearance(DiagramAppearance(scheme)) }
+        .onChange(of: fileURL) { _, url in
+            model.fileURLChanged(url)
+            watchFile()
+        }
+        .background { exportCommandReceivers }
+        .onReceive(menuCommand(.diagramReturnToDocumentRequested)) { _ in isSelectionInspectorPresented = false }
+        // The inspector shows the focused diagram, so closing it ends the focus.
+        .onChange(of: isSelectionInspectorPresented) { _, presented in if !presented { model.clearDiagramFocus() } }
+        .onReceive(menuCommand(.diagramSelectRendererRequested)) { notification in
+            guard let id = notification.object as? String else { return }
+            model.selectRenderer(id)
+        }
+        .alert("Export", isPresented: Binding(get: { !alertMessage.isEmpty }, set: { if !$0 { alertMessage = "" } })) {
+            Button("OK") { alertMessage = "" }
+        } message: { Text(alertMessage) }
+    }
+
+    /// Markdown documents have an outline in a sidebar. A PlantUML file is one
+    /// diagram, so it has no sidebar.
+    @ViewBuilder
+    private var documentLayout: some View {
+        if model.isMarkdownDocument {
+            NavigationSplitView(columnVisibility: Binding(get: { showsOutline ? .all : .detailOnly }, set: { showsOutline = $0 != .detailOnly })) {
+                outlineSidebar
+                    .navigationSplitViewColumnWidth(min: 180, ideal: 230, max: 360)
+            } detail: {
+                editorLayout
+            }
+        } else {
+            editorLayout
+        }
+    }
+
+    private var editorLayout: some View {
         VStack(spacing: 0) {
             if model.isMarkdownDocument {
                 if let markdownEditorError {
                     ContentUnavailableView("Markdown editor couldn't start", systemImage: "exclamationmark.triangle", description: Text(markdownEditorError))
                 } else {
-                    MilkdownEditorView(markdown: model.source, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, diagramRevision: model.diagramRevision, onFormattingState: { markdownFormatState = $0 }, onChange: { value in
+                    MilkdownEditorView(markdown: model.source, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, diagramRevision: model.diagramRevision, outlineReveal: outlineReveal, onFormattingState: { markdownFormatState = $0 }, onChange: { value in
                         model.markdownChanged(value)
-                    }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
+                    }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onOutlineSection: { outlineSection = $0 }, onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
                 }
             } else {
             HStack(spacing: 0) {
@@ -64,31 +117,55 @@ struct ContentView: View {
             Divider()
             statusBar
         }
-        .frame(minWidth: 800, minHeight: 520)
-        .inspector(isPresented: $isSelectionInspectorPresented) {
-            selectionInspector
-                .inspectorColumnWidth(min: 280, ideal: 360, max: 560)
+    }
+
+    /// Lists the headings and diagrams. Selecting one scrolls the editor to
+    /// it; the selection follows the section that holds the cursor.
+    private var outlineSidebar: some View {
+        let outline = model.outline
+        let topLevel = outline.filter { $0.kind == .heading }.map(\.level).min() ?? 1
+        let selection = Binding<String?>(get: { activeOutlineItemID }, set: { id in
+            if let item = outline.first(where: { $0.id == id }) { revealOutlineItem(item) }
+        })
+        return List(selection: selection) {
+            ForEach(outline) { item in
+                outlineRow(item, isTopLevel: item.level == topLevel)
+                    .padding(.leading, CGFloat(max(0, item.level - topLevel)) * 12)
+                    .tag(item.id)
+            }
         }
-        .toolbar { markdownToolbar }
-        .toolbarRole(.editor)
-        // Revert To replaces the document object, so prepare each one it shows.
-        .task(id: ObjectIdentifier(model)) { await prepareDocument() }
-        .onChange(of: colorScheme) { _, scheme in model.setSystemAppearance(DiagramAppearance(scheme)) }
-        .onChange(of: fileURL) { _, url in
-            model.fileURLChanged(url)
-            watchFile()
+        .listStyle(.sidebar)
+        .overlay {
+            if outline.isEmpty {
+                ContentUnavailableView("No Outline", systemImage: "list.bullet.indent", description: Text("Headings and diagrams appear here."))
+            }
         }
-        .background { exportCommandReceivers }
-        .onReceive(menuCommand(.diagramReturnToDocumentRequested)) { _ in isSelectionInspectorPresented = false }
-        // The inspector shows the focused diagram, so closing it ends the focus.
-        .onChange(of: isSelectionInspectorPresented) { _, presented in if !presented { model.clearDiagramFocus() } }
-        .onReceive(menuCommand(.diagramSelectRendererRequested)) { notification in
-            guard let id = notification.object as? String else { return }
-            model.selectRenderer(id)
+    }
+
+    private func outlineRow(_ item: MarkdownOutlineItem, isTopLevel: Bool) -> some View {
+        Group {
+            if item.kind == .diagram {
+                Label(item.title, systemImage: "point.3.connected.trianglepath.dotted")
+            } else {
+                Text(item.title.isEmpty ? "Untitled Heading" : item.title)
+                    .fontWeight(isTopLevel ? .semibold : .regular)
+            }
         }
-        .alert("Export", isPresented: Binding(get: { !alertMessage.isEmpty }, set: { if !$0 { alertMessage = "" } })) {
-            Button("OK") { alertMessage = "" }
-        } message: { Text(alertMessage) }
+        .lineLimit(1)
+        .help(item.title)
+    }
+
+    /// The focused diagram, or else the heading of the section with the cursor.
+    private var activeOutlineItemID: String? {
+        if let diagramID = model.focusedDiagramID {
+            return model.outline.first { $0.kind == .diagram && $0.index == diagramID }?.id
+        }
+        return model.outline.first { $0.kind == .heading && $0.index == outlineSection }?.id
+    }
+
+    private func revealOutlineItem(_ item: MarkdownOutlineItem) {
+        if item.kind == .heading { outlineSection = item.index }
+        outlineReveal = OutlineReveal(target: item.target, sequence: (outlineReveal?.sequence ?? 0) + 1)
     }
 
     private var statusBar: some View {
@@ -159,6 +236,7 @@ struct ContentView: View {
         // A reload starts without a selection but keeps the zoom, renderer and preview.
         isSelectionInspectorPresented = false
         markdownEditorError = nil
+        outlineSection = -1
         if let preparedModel, preparedModel !== model { model.adoptViewState(from: preparedModel) }
         preparedModel = model
         model.fileURLChanged(fileURL)
