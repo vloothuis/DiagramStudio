@@ -1,0 +1,142 @@
+# Making Diagram Studio a great Mac app
+
+This note sums up what Mac critics value in a Mac app. It then compares Diagram Studio with that standard and plans the work to close the gaps.
+
+## What makes a great Mac app
+
+### The "Mac-assed Mac app"
+
+Brent Simmons coined the term in 2020 for apps that are "unapologetically Mac". These apps are built for the Mac only. They do not try to impress with custom UI, which "often isn't very accessible". John Gruber of Daring Fireball adopted the term and named these traits:
+
+- **Familiarity.** The app works "the Macintosh way" in large and small things. You can use it from the first click.
+- **Customisation.** The user can "shape the tool into something personal".
+- **Depth.** These are deep tools for professional work.
+- **Craft.** The app is a careful, beautiful piece of work.
+
+In July 2026, Gruber wrote that native, idiomatic Mac apps are coming back and that Electron's spread has stalled. He named BBEdit as an app to emulate. He criticised Apple's Journal app because, for example, its entries cannot open in their own windows.
+
+### The good Mac citizen
+
+A Coyote Tracks essay gives the most concrete test:
+
+1. The standard menus appear in order: App, File, Edit, View, Window, Help. Each holds the expected items.
+2. Settings opens with ⌘, in its own window.
+3. The Services menu works, including from the context menu.
+4. Text fields support the system's Emacs-style key bindings, custom key bindings, text replacements and the smart-quotes setting. Code editors get some leeway.
+5. Icons, controls and fonts look like the Mac: SF fonts and SF Symbols.
+
+### Apple's principles
+
+At WWDC21, Apple named four principles for Mac apps:
+
+- **Flexible:** the app adapts to how each person works.
+- **Familiar:** standard menus and predictable windows.
+- **Expansive:** the app makes good use of large and multiple displays.
+- **Precise:** the app supports exact pointer and keyboard control.
+
+### Performance
+
+Simmons treats performance as the foundation of every decision. Speed is not a feature you add later. Low memory use and quick launch are a large part of why critics prefer native apps to Electron apps.
+
+### Stock UI and Mac behaviour
+
+In September 2026, Simmons argued that stock macOS UI is no longer automatically right. He dislikes Liquid Glass toolbar buttons, full-height sidebars and content that slides under the sidebar. Gruber agreed. The standard has moved from stock widgets to Mac behaviour: menus, the keyboard, documents, accessibility and system integration. Custom chrome is acceptable when it is quiet and clear.
+
+### Checklist
+
+| Area | What users expect |
+|---|---|
+| Documents | Autosave, Versions (File > Revert To), Duplicate, Rename, Move To, unlimited undo |
+| State | Windows, scroll positions and selections come back after quitting and relaunching. Untitled documents are restored too. |
+| Keyboard | Every command is in a menu with a standard shortcut. The app can be used without a mouse. |
+| Windows | Native tabs, full screen, Split View and Stage Manager work. Each document has its own window. |
+| Integration | Quick Look, Spotlight, Services, Share, drag and drop in both directions, rich clipboard, Shortcuts (App Intents), AppleScript |
+| Accessibility | VoiceOver labels and order, keyboard focus, contrast, Reduce Motion |
+| Appearance | Dark mode, accent colour, SF Symbols, a well-made icon |
+| Performance | Fast launch, low memory use, no lag while typing |
+| Finish | Help book, first-run experience, localisation, signed and notarised builds, updates |
+
+## Where Diagram Studio stands
+
+### Strengths
+
+- It uses DocumentGroup and NSDocument, so autosave, Versions, Revert and the standard File menu work.
+- It notices when another app changes an open file.
+- The Quick Look extension previews `.puml`, `.mmd` and `.md` files.
+- It has Print and Page Setup with a print preview.
+- Copy Diagram (⌥⌘C) copies a diagram as an image.
+- Export covers SVG, PNG, PDF, HTML, PDF document, Word and ODT.
+- Settings opens in its own window.
+- Diagrams render dark in dark appearance.
+- A Diagram menu holds the renderer choice.
+- Render errors appear as editor diagnostics.
+- It sanitises SVG, uses a content security policy and sandboxes pandoc.
+- It caches renders and renders concurrently.
+
+### Gaps and risks
+
+These come from reading `DiagramStudioApp.swift`, `Info.plist` and the source tree, not from a full manual audit.
+
+1. **Web-view editors.** CodeMirror and Milkdown run in WebKit. They probably ignore the system's text key bindings, text replacements, smart quotes and the system spelling checker. VoiceOver support is unknown. Critics notice this first.
+2. **Undo.** The web editors keep their own undo history. Undo across editor switches and after Revert needs testing.
+3. **State restoration.** There is no explicit restoration of scroll position, selection, outline state or zoom.
+4. **System integration.** The app has no App Intents, Services, Spotlight importer, AppleScript support or drag-out of rendered diagrams. Share appears only in a few places.
+5. **Accessibility.** There is one `accessibilityLabel` in the app target.
+6. **Keyboard.** Export, renderer choice and Return to Markdown Document have no shortcuts. There is no zoom (⌘+, ⌘-, ⌘0) for the preview.
+7. **Toolbar.** The toolbar cannot be customised.
+8. **Distribution.** The bundle identifier is `com.codex.diagramstudio` and both versions are `0`. The builds are signed ad hoc, not notarised, and there is no updater.
+9. **Finish.** There is no Help book, no localisation and no About panel credits for PlantUML, Mermaid, Milkdown and CodeMirror.
+10. **Commands.** Menu commands go through `NotificationCenter`. This makes it hard to know which window handles a command. Focused actions would also let App Intents call the same code.
+
+## Plan
+
+Each task is small enough for one branch. The order puts quick wins and foundations first.
+
+### Phase 1: Foundations
+
+1. **Set the app identity.** Choose a real bundle identifier for the app and the Quick Look extension. Set a version scheme and fill in the About panel with credits. *Done when* About shows a version and credits, and Quick Look still registers.
+2. **Replace notification commands with focused actions.** Pass each window's actions through `FocusedValue` closures instead of `NotificationCenter` posts. *Done when* every menu command acts only on the key window, menu items disable correctly, and no `diagram*Requested` notifications remain.
+3. **Audit menus and shortcuts.** Check every menu against the Human Interface Guidelines. Add View > Zoom In, Zoom Out and Actual Size for the preview. Give Export a shortcut (⇧⌘E), and add shortcuts for Return to Markdown Document and renderer choice. *Done when* each command is in a menu and has a shortcut where one fits.
+
+### Phase 2: Editing feels native
+
+4. **Make editor text behave like Cocoa text.** In CodeMirror and Milkdown, support the Emacs-style bindings (⌃A, ⌃E, ⌃K and the rest). Turn on the system spelling checker in Milkdown. Follow the smart-quotes and text-replacement settings in Markdown text. *Done when* a test checklist of system text behaviours passes in both editors.
+5. **Unify undo.** Make undo and redo work as one history across the source editor, the Markdown editor and Revert. Reflect the editors' undo state in the Edit menu titles. *Done when* undo steps match keystrokes and the document's edited state is right after each undo.
+6. **Restore state.** Save and restore each window's editor scroll position, selection, outline visibility, preview zoom and split position. *Done when* quitting and relaunching shows each window as it was, untitled documents included.
+7. **Add Find and Replace in the Markdown editor.** Use the standard Find bar (⌘F, ⌘G, ⌘E) if the Milkdown editor lacks it. *Done when* the Find commands work in every editor.
+
+### Phase 3: System integration
+
+8. **Drag out diagrams.** Let users drag a rendered diagram from the preview into other apps as PNG, PDF or SVG. Drop `.puml`, `.mmd` and `.md` files onto the window or the Dock icon to open them. *Done when* dragging into Keynote, Pages and Finder works.
+9. **Add Share.** Put a Share button in the toolbar and Share items in the File menu for the document and the selected diagram. *Done when* the standard share sheet offers both.
+10. **Add App Intents for Shortcuts.** Provide intents to render a diagram file to an image, export a document to PDF or HTML, and create a new diagram from text. *Done when* the actions appear in Shortcuts and work without opening a window.
+11. **Add a Services provider.** Add "Render Diagram as Image" for selected PlantUML or Mermaid text, and "New Diagram from Selection". *Done when* both items show in the Services menu of other apps.
+12. **Add Spotlight indexing.** Add an importer or a Core Spotlight indexer that indexes diagram titles, participants and labels. *Done when* Spotlight finds a `.puml` file by text inside its diagram.
+13. **Add AppleScript support (optional).** Add a scripting dictionary with the standard suite and an export command. *Done when* `tell application "Diagram Studio" to export document 1 as PDF` works.
+
+### Phase 4: Accessibility and appearance
+
+14. **Run an accessibility pass.** Label every toolbar item, outline row and preview card. Check VoiceOver reading order and keyboard focus. Give rendered diagrams a description from their title or source. Respect Reduce Motion and Increase Contrast. *Done when* the app can be used with VoiceOver and the keyboard alone, and Accessibility Inspector finds no problems.
+15. **Make the toolbar customisable.** Let users rearrange the toolbar and pick from a set of items. Keep the custom chrome quiet. *Done when* View > Customize Toolbar works and the choice persists.
+16. **Polish the icon and visuals.** Check the icon at every size, use SF Symbols throughout, follow the accent colour, and test with Liquid Glass on the current macOS. *Done when* screenshots look right in light, dark and tinted modes.
+
+### Phase 5: Performance and distribution
+
+17. **Set performance budgets.** Measure cold launch, the time to the first rendered diagram, typing latency in a large document, and memory with ten windows open. Record targets and add a repeatable measurement script. *Done when* the script reports each figure and the targets are documented.
+18. **Sign, notarise and update.** Sign with a Developer ID and notarise in `build-app.sh`. Add Sparkle for updates. *Done when* a downloaded build opens without Gatekeeper warnings and finds updates.
+19. **Write a Help book.** Cover the editors, the renderers, export, Quick Look and keyboard shortcuts. Make it searchable from the Help menu. *Done when* Help > Diagram Studio Help opens it and Help search finds its topics.
+20. **Prepare for localisation.** Move user-facing strings into a String Catalog. *Done when* the app runs with a pseudo-localisation without clipped or hard-coded text.
+
+## Sources
+
+- [Gruber: Sketch and Mac-assed Mac apps (2020)](https://daringfireball.net/2020/11/sketch_mac_app_mac_apps)
+- [Gruber: Mac-assed Mac apps (2020)](https://daringfireball.net/linked/2020/03/20/mac-assed-mac-apps)
+- [Simmons: Proxyman, the origin of the term](https://inessential.com/2020/03/19/proxyman)
+- [Gruber: Electron and the decline of native apps (2026)](https://daringfireball.net/linked/2026/07/04/from-the-archive-electron-decline-of-native-apps)
+- [Gruber on Simmons's stock Mac UI essay (2026)](https://daringfireball.net/linked/2026/09/25/brent-simmons-stock-mac-ui)
+- [Simmons: stock Mac UI essay (2026)](https://inessential.com/2026/09/22/that-about-wraps-it-up-for.html)
+- [Coyote Tracks: What makes an app feel right on the Mac](https://coyotetracks.org/blog/app-feel-on-mac/)
+- [Six Colors on Simmons and performance](https://sixcolors.com/?p=10969)
+- [Kodeco: Why write a macOS app (WWDC21 principles)](https://www.kodeco.com/books/macos-by-tutorials/v1.0/chapters/6-why-write-a-macos-app)
+- [AppStories 238: Defining great modern Mac apps](https://www.macstories.net/podcasts/appstories/posts/the-complexity-of-defining-great-modern-mac-apps)
+- [Apple: Restoring your app's state with AppKit](https://developer.apple.com/documentation/appkit/restoring-your-app-s-state-with-appkit)
