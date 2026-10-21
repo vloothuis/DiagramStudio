@@ -1,0 +1,149 @@
+{
+ "components": [
+  {
+   "name": "Viz.js",
+   "version": "3.24.0",
+   "license": "MIT",
+   "url": "https://github.com/mdaines/viz-js",
+   "licenseFile": "viz-js.txt",
+   "files": ["PlantUML/viz-global.js"]
+  },
+  {
+   "name": "Graphviz",
+   "version": "14.1.1",
+   "license": "EPL-1.0",
+   "copyright": "Copyright (c) 2011 AT&T Intellectual Property and the Graphviz authors",
+   "url": "https://graphviz.org",
+   "licenseFile": "graphviz.txt",
+   "files": ["PlantUML/viz-global.js"],
+   "note": "Graphviz is included in object code form: Viz.js compiles it to WebAssembly in viz-global.js. Its source code is available from https://gitlab.com/graphviz/graphviz/-/tree/14.1.1 and https://graphviz.org/download/source/. Any provisions of the license of Diagram Studio that differ from the Eclipse Public License are offered by Diagram Studio alone and not by the Graphviz contributors."
+  },
+  {
+   "name": "Expat",
+   "version": "2.7.3",
+   "license": "MIT",
+   "url": "https://libexpat.github.io",
+   "licenseFile": "expat.txt",
+   "files": ["PlantUML/viz-global.js"]
+  },
+  {
+   "name": "Smetana",
+   "version": "1.2026.9",
+   "license": "EPL-1.0",
+   "copyright": "Copyright (c) 2009-2024 Arnaud Roques\nCopyright (c) 2011 AT&T Intellectual Property",
+   "url": "https://github.com/plantuml/plantuml/tree/v1.2026.9/src/main/java/smetana",
+   "licenseFile": "graphviz.txt",
+   "files": ["PlantUML/plantuml.js"],
+   "note": "Smetana is a Java translation of parts of Graphviz in PlantUML. PlantUML uses it when viz-global.js is not loaded. It is included in object code form, compiled to JavaScript in plantuml.js. Its source code is available from https://github.com/plantuml/plantuml/tree/v1.2026.9/src/main/java/smetana. Any provisions of the license of Diagram Studio that differ from the Eclipse Public License are offered by Diagram Studio alone and not by the Smetana and Graphviz contributors."
+  },
+  {
+   "name": "Brotli decoder",
+   "license": "MIT",
+   "url": "https://github.com/google/brotli",
+   "licenseFile": "brotli.txt",
+   "files": ["PlantUML/plantuml.js"],
+   "note": "PlantUML includes the Java Brotli decoder to read its standard library."
+  },
+  {
+   "name": "PlantUML themes",
+   "license": "MIT",
+   "url": "https://github.com/bschwarz/puml-themes",
+   "licenseFile": "puml-themes.txt",
+   "files": ["PlantUML/themes.js"]
+  },
+  {
+   "name": "Twemoji graphics",
+   "license": "CC-BY-4.0",
+   "copyright": "Copyright (c) 2021 Twitter, Inc and other contributors",
+   "url": "https://github.com/twitter/twemoji",
+   "licenseFile": "twemoji-graphics.txt",
+   "files": ["PlantUML/emoji.js"],
+   "note": "PlantUML draws emoji with the Twemoji graphics, which are by Twitter, Inc and other contributors."
+  },
+  {
+   "name": "Open Iconic",
+   "version": "1.1.1",
+   "license": "MIT",
+   "url": "https://github.com/iconic/open-iconic",
+   "licenseFile": "open-iconic.txt",
+   "files": ["PlantUML/openiconic.js"]
+  },
+  {
+   "name": "pandoc",
+   "license": "GPL-2.0-or-later",
+   "copyright": "Copyright (c) 2006-2026 John MacFarlane and contributors",
+   "url": "https://pandoc.org",
+   "bundled": false,
+   "note": "Diagram Studio does not include pandoc. pandoc is a separate program under the GNU General Public License, version 2 or later. For Word and OpenDocument export, Diagram Studio uses a pandoc that is installed, or downloads the unchanged official release from https://github.com/jgm/pandoc/releases. Its source code and license are at https://github.com/jgm/pandoc."
+  }
+ ],
+ "stdlib": {
+  "c4": {
+   "name": "C4-PlantUML",
+   "license": "MIT",
+   "licenseFile": "c4-plantuml.txt"
+  },
+  "archimate": {
+   "name": "Archimate-PlantUML",
+   "license": "MIT",
+   "licenseFile": "archimate-plantuml.txt",
+   "note": "The Archimate sprites are by the Archi project, https://www.archimatetool.com."
+  },
+  "azure": {
+   "name": "Azure-PlantUML",
+   "license": "MIT",
+   "licenseFile": "azure-plantuml.txt",
+   "note": "The sprites are made from the Microsoft Azure architecture icons, https://learn.microsoft.com/azure/architecture/icons/. Microsoft allows their use in architecture diagrams."
+  },
+  "cloudinsight": {
+   "name": "cicon PlantUML sprites (cloudinsight)",
+   "license": "MIT",
+   "licenseFile": "cicon-plantuml-sprites.txt",
+   "note": "The sprites are made from the Cloudinsight icons, https://github.com/cloudinsight/cicon. The logos are trademarks of their owners."
+  },
+  "eip": {
+   "name": "EIP-PlantUML",
+   "license": "MIT",
+   "licenseFile": "eip-plantuml.txt"
+  },
+  "k8s": {
+   "name": "kubernetes-PlantUML (k8s)",
+   "license": "MIT",
+   "licenseFile": "kubernetes-plantuml.txt",
+   "note": "The icons come from the Kubernetes Icons Set, https://github.com/kubernetes/community/tree/master/icons, which is available under the Apache License 2.0 or CC BY 4.0. The Kubernetes logo is a registered trademark of The Linux Foundation."
+  },
+  "kubernetes": {
+   "name": "PlantUML Kubernetes sprites",
+   "license": "Apache-2.0",
+   "licenseFile": "plantuml-kubernetes-sprites.txt",
+   "note": "The sprites are made from the kubernetes-icons repository, https://github.com/octo-technology/kubernetes-icons, under the Apache License 2.0. The Kubernetes logo is a registered trademark of The Linux Foundation."
+  },
+  "domainstory": {
+   "name": "DomainStory-PlantUML",
+   "license": "MIT",
+   "licenseFile": "domainstory-plantuml.txt"
+  }
+ },
+ "siblingPackages": {
+  "parser": "@mermaid-js/parser"
+ },
+ "sourceAliases": {
+  "webpack://LIB/node_modules/path-browserify/": { "name": "path-browserify", "version": "1.0.1" },
+  "webpack://LIB/": { "name": "vscode-uri", "version": "3.1.0" }
+ },
+ "packages": {
+  "chevrotain-allstar": { "license": "MIT", "url": "https://github.com/langium/chevrotain-allstar", "licenseFile": "npm-chevrotain-allstar.txt" },
+  "elkjs": { "note": "elkjs is the Eclipse Layout Kernel compiled to JavaScript. Mermaid includes it in object code form in mermaid.min.js. Its source code is available from https://github.com/kieler/elkjs and https://github.com/eclipse-elk/elk. Any provisions of the license of Diagram Studio that differ from the Eclipse Public License are offered by Diagram Studio alone and not by the ELK contributors." },
+  "fastdom": { "license": "MIT", "url": "https://github.com/wilsonpage/fastdom", "licenseFile": "npm-fastdom.txt", "comment": "The package has no licence file. The text is the licence section of its README." },
+  "js-yaml": { "license": "MIT", "url": "https://github.com/nodeca/js-yaml", "licenseFile": "npm-js-yaml.txt" },
+  "khroma": { "license": "MIT", "comment": "The package names no licence in package.json. Its licence file is MIT." },
+  "langium": { "license": "MIT", "url": "https://langium.org", "licenseFile": "npm-langium.txt" },
+  "path-browserify": { "license": "MIT", "url": "https://github.com/browserify/path-browserify", "licenseFile": "npm-path-browserify.txt" },
+  "remark-math": { "licenseFile": "npm-remark-math.txt", "comment": "The package has no licence file. The text is the licence of its repository." },
+  "vscode-jsonrpc": { "license": "MIT", "url": "https://github.com/microsoft/vscode-languageserver-node", "licenseFile": "npm-vscode-jsonrpc.txt" },
+  "vscode-languageserver-protocol": { "license": "MIT", "url": "https://github.com/microsoft/vscode-languageserver-node", "licenseFile": "npm-vscode-languageserver-protocol.txt" },
+  "vscode-languageserver-textdocument": { "license": "MIT", "url": "https://github.com/microsoft/vscode-languageserver-node", "licenseFile": "npm-vscode-languageserver-textdocument.txt" },
+  "vscode-languageserver-types": { "license": "MIT", "url": "https://github.com/microsoft/vscode-languageserver-node", "licenseFile": "npm-vscode-languageserver-types.txt" },
+  "vscode-uri": { "license": "MIT", "url": "https://github.com/microsoft/vscode-uri", "licenseFile": "npm-vscode-uri.txt" }
+ }
+}

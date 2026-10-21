@@ -8,3 +8,4 @@ Sources/DiagramStudioCore/Resources/PlantUML/renderer.js -linguist-vendored diff
 Sources/DiagramStudioCore/Resources/PlantUML/worker.js -linguist-vendored diff
 Sources/DiagramStudioCore/Resources/PlantUML/worker-dom.js -linguist-vendored diff
 Sources/DiagramStudioCore/Resources/Document/document-html.js linguist-generated -diff
+Sources/DiagramStudioCore/Resources/Notices/notices.json linguist-generated

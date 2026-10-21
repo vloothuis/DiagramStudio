@@ -31,7 +31,7 @@ rm -rf "$app/Contents/Resources/DiagramStudio_DiagramStudio.bundle" "$app/Conten
 cp -R .build/$configuration/DiagramStudio_DiagramStudioCore.bundle "$app/Contents/Resources/"
 
 # The Quick Look extension, with the resources it uses: the Mermaid and
-# PlantUML renderers and the Markdown renderer.
+# PlantUML renderers and the Markdown renderer. The app's notices cover it.
 appex="$app/Contents/PlugIns/DiagramStudioQuickLook.appex"
 rm -rf "$appex"
 mkdir -p "$appex/Contents/MacOS" "$appex/Contents/Resources"
@@ -39,7 +39,7 @@ cp Resources/QuickLook/Info.plist "$appex/Contents/Info.plist"
 cp .build/$configuration/DiagramStudioQuickLook "$appex/Contents/MacOS/DiagramStudioQuickLook"
 bundle="$appex/Contents/Resources/DiagramStudio_DiagramStudioCore.bundle"
 cp -R .build/$configuration/DiagramStudio_DiagramStudioCore.bundle "$bundle"
-rm -rf "$bundle/Contents/Resources/Milkdown" "$bundle/Contents/Resources/Preview"
+rm -rf "$bundle/Contents/Resources/Milkdown" "$bundle/Contents/Resources/Preview" "$bundle/Contents/Resources/Notices"
 
 iconset="$(mktemp -d)/AppIcon.iconset"
 mkdir -p "$iconset"
@@ -51,7 +51,8 @@ for size in 16 32 128 256 512; do
   sips -s format png -z "$double" "$double" "$icon" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
-# The About panel shows Credits.rtf from the app's resources.
+# The About panel shows Credits.rtf from the app's resources. Its link opens
+# Diagram Studio > Acknowledgements through the app's URL scheme.
 cp Resources/Credits.rtf "$app/Contents/Resources/Credits.rtf"
 
 # The one source of the version. The app and the extension get the same
@@ -77,6 +78,10 @@ if [[ "$configuration" == debug ]]; then
     title="$(/usr/libexec/PlistBuddy -c "Print :NSServices:$index:NSMenuItem:default" "$app/Contents/Info.plist")"
     /usr/libexec/PlistBuddy -c "Set :NSServices:$index:NSMenuItem:default $title (Debug)" "$app/Contents/Info.plist"
   done
+  # The debug build's URL scheme opens its own Acknowledgements window.
+  /usr/libexec/PlistBuddy -c "Set :CFBundleURLTypes:0:CFBundleURLName $identifier.debug" "$app/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleURLTypes:0:CFBundleURLSchemes:0 diagramstudio-debug" "$app/Contents/Info.plist"
+  sed -i '' 's|diagramstudio://|diagramstudio-debug://|g' "$app/Contents/Resources/Credits.rtf"
   entitlements="$(dirname "$iconset")/QuickLook.entitlements"
   sed "s/$identifier/$identifier.debug/g" Resources/QuickLook/QuickLook.entitlements >"$entitlements"
 fi
