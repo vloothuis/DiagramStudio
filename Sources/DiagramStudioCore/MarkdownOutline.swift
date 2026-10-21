@@ -1,27 +1,26 @@
-import DiagramStudioCore
 import Foundation
 
 /// A heading or a diagram in the outline of a Markdown document.
-struct MarkdownOutlineItem: Identifiable, Equatable {
-    enum Kind: Equatable {
+package struct MarkdownOutlineItem: Identifiable, Equatable {
+    package enum Kind: Equatable {
         case heading
         case diagram
     }
 
-    let kind: Kind
+    package let kind: Kind
     /// The position among the headings, or the diagram's block ID. The web
     /// editor counts heading nodes and diagram cards in the same order.
-    let index: Int
+    package let index: Int
     /// The heading level, 1 to 6. A diagram is one level below its section.
-    let level: Int
-    let title: String
+    package let level: Int
+    package let title: String
     /// The heading lines or the whole fenced diagram block, in UTF-16 offsets.
-    let range: NSRange
+    package let range: NSRange
 
-    var id: String { "\(kind == .heading ? "heading" : "diagram")-\(index)" }
+    package var id: String { "\(kind == .heading ? "heading" : "diagram")-\(index)" }
 
     /// What the web editor needs to find the item and scroll to it.
-    var target: MarkdownOutlineTarget {
+    package var target: MarkdownOutlineTarget {
         MarkdownOutlineTarget(kind: kind == .heading ? "heading" : "diagram", index: index, level: level, text: title)
     }
 }
@@ -29,13 +28,13 @@ struct MarkdownOutlineItem: Identifiable, Equatable {
 /// An outline item as the web editor's `revealOutlineItem` expects it. The
 /// index finds the node; the text and level find a heading again when the
 /// editor counts headings differently, for example in a list item.
-struct MarkdownOutlineTarget: Codable, Equatable {
-    let kind: String
-    let index: Int
-    let level: Int
-    let text: String
+package struct MarkdownOutlineTarget: Codable, Equatable {
+    package let kind: String
+    package let index: Int
+    package let level: Int
+    package let text: String
 
-    var json: String? {
+    package var json: String? {
         guard let data = try? JSONEncoder().encode(self) else { return nil }
         return String(data: data, encoding: .utf8)
     }
@@ -45,8 +44,10 @@ struct MarkdownOutlineTarget: Codable, Equatable {
 /// It reads ATX headings (`# Title`), also in block quotes, and Setext
 /// headings (a paragraph underlined with `=` or `-`). Lines in code fences
 /// are not headings.
-struct MarkdownOutlineParser {
-    func parse(_ markdown: String, diagrams: [MarkdownDiagramBlock]? = nil) -> [MarkdownOutlineItem] {
+package struct MarkdownOutlineParser {
+    package init() {}
+
+    package func parse(_ markdown: String, diagrams: [MarkdownDiagramBlock]? = nil) -> [MarkdownOutlineItem] {
         let text = markdown as NSString
         var headings: [MarkdownOutlineItem] = []
         var fence: (character: Character, length: Int)?
@@ -118,7 +119,7 @@ struct MarkdownOutlineParser {
     }
 
     /// The text of a PlantUML `title` line, or of the first line of a `title` … `end title` block.
-    static func diagramTitle(in code: String) -> String? {
+    package static func diagramTitle(in code: String) -> String? {
         var inTitleBlock = false
         for rawLine in code.components(separatedBy: .newlines) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
@@ -140,7 +141,7 @@ struct MarkdownOutlineParser {
 
     /// The `title` of a Mermaid diagram's front matter, or of a `title` line
     /// as in Gantt charts, or after `pie`.
-    static func mermaidTitle(in code: String) -> String? {
+    package static func mermaidTitle(in code: String) -> String? {
         let lines = code.components(separatedBy: .newlines)
         if lines.first?.trimmingCharacters(in: .whitespaces) == "---" {
             for line in lines.dropFirst() {
@@ -225,7 +226,7 @@ struct MarkdownOutlineParser {
     }
 
     /// Removes the common inline Markdown markup, so the outline shows the text the editor shows.
-    static func plainText(_ markdown: String) -> String {
+    package static func plainText(_ markdown: String) -> String {
         var text = markdown
         // Links and images show their text.
         text = text.replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)

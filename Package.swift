@@ -13,6 +13,9 @@ let package = Package(
         // build-app.sh packages it as an .appex in the app.
         .executableTarget(name: "DiagramStudioQuickLook", dependencies: ["DiagramStudioCore"],
                           linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"]), .linkedFramework("QuickLookUI")]),
+        // The Spotlight import extension, packaged in the same way.
+        .executableTarget(name: "DiagramStudioSpotlight", dependencies: ["DiagramStudioCore"],
+                          linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"]), .linkedFramework("CoreSpotlight")]),
         .testTarget(name: "DiagramStudioTests", dependencies: ["DiagramStudio", "DiagramStudioCore"], resources: [.copy("Fixtures")])
     ]
 )

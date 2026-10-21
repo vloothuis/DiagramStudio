@@ -63,6 +63,7 @@ In September 2026, Simmons argued that stock macOS UI is no longer automatically
 - It uses DocumentGroup and NSDocument, so autosave, Versions, Revert and the standard File menu work.
 - It notices when another app changes an open file.
 - The Quick Look extension previews `.puml`, `.mmd` and `.md` files.
+- A Spotlight import extension indexes the titles, names, labels and notes in their diagrams, and the headings of Markdown.
 - It has Print and Page Setup with a print preview.
 - Copy Diagram (⌥⌘C) copies a diagram as an image.
 - Export covers SVG, PNG, PDF, HTML, PDF document, Word and ODT. Word and ODT use the bundled WebAssembly build of pandoc, so they need no download either.
@@ -172,6 +173,14 @@ Each task is small enough for one branch. The order puts quick wins and foundati
 
    Known limits. A failed render shows no message in most apps. Only the first diagram of a Markdown selection is rendered.
 12. **Add Spotlight indexing.** Add an importer or a Core Spotlight indexer that indexes diagram titles, participants and labels. *Done when* Spotlight finds a `.puml` file by text inside its diagram.
+
+   The rule. A Core Spotlight import extension, `DiagramStudioSpotlight.appex`, claims `com.plantuml.source`, `org.mermaid-js.mermaid` and `net.daringfireball.markdown`. For each file it sets the title, the text content and the keywords from `SpotlightMetadata` in `DiagramStudioCore`. The title is the diagram's title, or for Markdown the front matter's title or the first heading. The text content is the diagram text without arrows, brackets, colours, styles, directives and comments; Markdown keeps its text, and each fence becomes its diagram's text. The keywords are the titles, the declared and connected names, such as participants, actors, classes and nodes, and the Markdown headings. The extension reads the text line by line, renders nothing, reads only the file that Spotlight passes and only its first 4 MB, and runs in the App Sandbox without other entitlements. The kind comes from the type declarations in `Info.plist`.
+
+   Why an extension. `CSImportExtension` replaces the deprecated `.mdimporter` plug-ins. SwiftPM builds it like the Quick Look extension, as an executable with `NSExtensionMain` as the entry point, and `build-app.sh` packages, signs and checks it. A `.mdimporter` is a CFPlugIn bundle, which SwiftPM cannot build. The types conform to `public.plain-text`, so the system's `RichText.mdimporter` already indexes their raw text, syntax included, without a title or keywords. No system importer knows PlantUML, Mermaid or Markdown headings, so the extension claims all three types; its attributes update the file's item.
+
+   `swift test` checks the extraction and the built extension's keys and entitlements. `mdimport -m -y com.plantuml.source -u file:///…/diagram.puml` runs the extension and prints its attributes; `mdimport -t` tests only classic importers. Check by hand, after opening an installed build once: `mdimport -e` lists the extension, and Spotlight and `mdfind` find a new `.puml` file by a participant's name or a message.
+
+   Known limits. The reading is heuristic, so unusual syntax can give odd keywords or miss a name. Comments are not indexed. `mdimport -m` does not give the sandboxed extension access to the file, so it prints attributes only for a test build with a file exception. Spotlight imports existing files again only when they change.
 13. **Add AppleScript support (optional).** Add a scripting dictionary with the standard suite and an export command. *Done when* `tell application "Diagram Studio" to export document 1 as PDF` works.
 
 ### Phase 4: Accessibility and appearance

@@ -62,6 +62,14 @@ cp -R $buildPath/$configuration/DiagramStudio_DiagramStudioCore.bundle "$bundle"
 rm -rf "$bundle/Contents/Resources/Milkdown" "$bundle/Contents/Resources/Preview" "$bundle/Contents/Resources/Notices" \
   "$bundle/Contents/Resources/Pandoc"
 
+# The Spotlight import extension. It only reads text, so it needs none of
+# the resources.
+spotlight="$app/Contents/PlugIns/DiagramStudioSpotlight.appex"
+rm -rf "$spotlight"
+mkdir -p "$spotlight/Contents/MacOS"
+cp Resources/Spotlight/Info.plist "$spotlight/Contents/Info.plist"
+cp $buildPath/$configuration/DiagramStudioSpotlight "$spotlight/Contents/MacOS/DiagramStudioSpotlight"
+
 iconset="$(mktemp -d)/AppIcon.iconset"
 mkdir -p "$iconset"
 trap 'rm -rf "$(dirname "$iconset")"' EXIT
@@ -81,7 +89,7 @@ cp Resources/Credits.rtf "$app/Contents/Resources/Credits.rtf"
 # The About panel shows them as "Version 0.1.0 (1)".
 version="0.1.0"
 build="1"
-for plist in "$app/Contents/Info.plist" "$appex/Contents/Info.plist"; do
+for plist in "$app/Contents/Info.plist" "$appex/Contents/Info.plist" "$spotlight/Contents/Info.plist"; do
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build" "$plist"
 done
@@ -93,6 +101,7 @@ if [[ "$configuration" == debug ]]; then
   identifier="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist")"
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $identifier.debug" "$app/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $identifier.debug.quicklook" "$appex/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $identifier.debug.spotlight" "$spotlight/Contents/Info.plist"
   # The Services menu names the debug build's items apart from the app's.
   services="$(/usr/libexec/PlistBuddy -c "Print :NSServices" "$app/Contents/Info.plist" | grep -c "NSMessage")"
   for ((index = 0; index < services; index++)); do
@@ -151,15 +160,17 @@ if [[ ! -f "$app/Contents/Resources/Metadata.appintents/extract.actionsdata" ]];
   exit 1
 fi
 
-# Quick Look runs only extensions in the App Sandbox, which an ad-hoc
-# signature allows. The app is signed last, so its signature covers the
+# Quick Look and Spotlight run only extensions in the App Sandbox, which an
+# ad-hoc signature allows. The app is signed last, so its signature covers the
 # extension. codesign rejects Finder info and other extended attributes,
 # which Finder and file providers can leave on the bundle.
 /usr/bin/xattr -cr "$app"
 codesign --force --sign - "$bundle"
 codesign --force --sign - --entitlements "$entitlements" "$appex"
+codesign --force --sign - --entitlements Resources/Spotlight/Spotlight.entitlements "$spotlight"
 codesign --force --sign - "$app"
 Scripts/check-quicklook-extension.sh "$app"
+Scripts/check-spotlight-extension.sh "$app"
 if $appStore && [[ -n "$(find "$app" -iname '*pandoc*' -print -quit)" ]]; then
   echo "$app contains pandoc files." >&2
   exit 1
