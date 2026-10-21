@@ -43,12 +43,14 @@ import { lintGutter, setDiagnostics } from '@codemirror/lint'
 import { findNext, findPrevious, openSearchPanel, search, searchKeymap } from '@codemirror/search'
 import { tags } from '@lezer/highlight'
 import { plantUMLCompletions, snippetText, templates } from './plantuml-completions.js'
+import { mermaidCompletions, mermaidTemplates, mermaidTokenizer } from './mermaid-language.js'
 import { matchHeading, sectionAt } from './outline.js'
 
 let crepe
 let markdown = ''
 let sourceEditor
 let sourceEditorIndex = 0
+let sourceEditorLanguage = 'plantuml'
 // The lint extension underlines the failing line, marks it in the gutter and
 // shows the message on hover. This field tints the whole line. Both move with
 // the edits made after the render failed.
@@ -71,7 +73,8 @@ const diagnosticLineField = StateField.define({
 function showRenderDiagnostic(view, diagnostic) {
   const { doc } = view.state
   const line = diagnostic && diagnostic.line > 0 && diagnostic.line <= doc.lines ? doc.line(diagnostic.line) : null
-  const diagnostics = line ? [{ from: line.from, to: line.to, severity: 'error', source: 'PlantUML', message: diagnostic.message }] : []
+  const source = sourceEditorLanguage === 'mermaid' ? 'Mermaid' : 'PlantUML'
+  const diagnostics = line ? [{ from: line.from, to: line.to, severity: 'error', source, message: diagnostic.message }] : []
   const spec = setDiagnostics(view.state, diagnostics)
   view.dispatch({ effects: [spec.effects, setDiagnosticLine.of(line ? line.from : null)].flat() })
 }
@@ -102,6 +105,22 @@ function plantUMLHighlighting() {
   return [StreamLanguage.define(state), syntaxHighlighting(plantUMLHighlightStyle)]
 }
 
+// The highlighting and completions of a diagram language.
+function languageSupport(language) {
+  if (language === 'mermaid') {
+    return [
+      StreamLanguage.define(mermaidTokenizer), syntaxHighlighting(plantUMLHighlightStyle),
+      autocompletion({ override: [mermaidCompletions] }),
+      placeholder('Press Ctrl-Space for diagram templates'),
+    ]
+  }
+  return [
+    plantUMLHighlighting(),
+    autocompletion({ override: [plantUMLCompletions], activateOnCompletion: completion => completion.reopen === true }),
+    placeholder('Press Ctrl-Space for diagram templates'),
+  ]
+}
+
 const darkAppearance = window.matchMedia('(prefers-color-scheme: dark)')
 const appearance = new Compartment()
 darkAppearance.addEventListener('change', () => {
@@ -118,13 +137,12 @@ function sourceEditorState(source, selection) {
       // Files with Windows line endings keep them.
       source.includes('\r\n') ? EditorState.lineSeparator.of('\r\n') : [],
       lineNumbers(), history(), search({ top: true }), keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
-      highlightSpecialChars(), plantUMLHighlighting(), highlightActiveLine(), diagnosticLineField, lintGutter(),
+      highlightSpecialChars(), highlightActiveLine(), diagnosticLineField, lintGutter(),
       // The standard completion keys: Ctrl-Space opens the list, Return
       // accepts, Escape closes, and Tab moves between snippet fields. Snippet
       // fields with the same name are edited together with multiple cursors.
       EditorState.allowMultipleSelections.of(true), drawSelection(),
-      autocompletion({ override: [plantUMLCompletions], activateOnCompletion: completion => completion.reopen === true }),
-      placeholder('Press Ctrl-Space for diagram templates'),
+      languageSupport(sourceEditorLanguage),
       EditorView.lineWrapping,
       appearance.of(EditorView.darkTheme.of(darkAppearance.matches)),
       EditorView.updateListener.of(update => {
@@ -147,11 +165,13 @@ function initializeSourceEditor() {
     ready: true,
     // Text from the app, such as a file that was opened, reverted or changed
     // by another app, replaces the editor state without reporting a change,
-    // and starts a new undo history. A diagnostic, or null to clear it, marks
-    // the line of a render error in the current text.
+    // and starts a new undo history. The language comes with the text. A
+    // diagnostic, or null to clear it, marks the line of a render error in
+    // the current text.
     setSourceEditor(payload) {
       const switched = payload.index !== sourceEditorIndex
       sourceEditorIndex = payload.index
+      if (payload.language) sourceEditorLanguage = payload.language
       if (!sourceEditor) {
         const host = document.createElement('div')
         host.className = 'plantuml-source-editor cm-source-editor'
@@ -204,26 +224,35 @@ function reloadImages(images) {
 }
 
 const browserPlaceholder = 'data:image/svg+xml,' + encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="560" height="88"><text x="0" y="38" font-family="sans-serif" font-size="15" fill="#555">PlantUML diagrams render in the Diagram Studio app</text><text x="0" y="63" font-family="sans-serif" font-size="12" fill="#777">The browser preview is for editing and layout checks.</text></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" width="560" height="88"><text x="0" y="38" font-family="sans-serif" font-size="15" fill="#555">Diagrams render in the Diagram Studio app</text><text x="0" y="63" font-family="sans-serif" font-size="12" fill="#777">The browser preview is for editing and layout checks.</text></svg>',
 )
 
 const isDiagramStudioApp = window.location.protocol === 'file:'
 
+// Code blocks in these languages render as diagrams; the language names the
+// renderer. The app's Markdown parser counts the same blocks.
+const diagramLanguages = ['plantuml', 'mermaid']
+
+function diagramLanguage(node) {
+  const language = String(node.attrs.language || '').toLowerCase()
+  return diagramLanguages.includes(language) ? language : null
+}
+
 function makeCodeBlockView() {
   return (node, _view, getPos) => {
-    const isPlantUML = String(node.attrs.language || '').toLowerCase() === 'plantuml'
-    const dom = document.createElement(isPlantUML ? 'div' : 'pre')
+    const isDiagram = diagramLanguage(node) !== null
+    const dom = document.createElement(isDiagram ? 'div' : 'pre')
     let contentDOM
     let currentNode = node
 
-    if (isPlantUML) {
+    if (isDiagram) {
       dom.className = 'plantuml-card'
       dom.tabIndex = 0
       dom.setAttribute('role', 'button')
-      dom.setAttribute('aria-label', 'Open PlantUML source and preview')
+      dom.setAttribute('aria-label', 'Open diagram source and preview')
       const image = document.createElement('img')
       image.className = 'plantuml-image'
-      image.alt = 'PlantUML diagram'
+      image.alt = 'Diagram'
       image.loading = 'lazy'
       dom.append(image)
       const errorMessage = document.createElement('div')
@@ -257,7 +286,7 @@ function makeCodeBlockView() {
         }
       })
       image.src = isDiagramStudioApp
-        ? diagramImageURL(currentNode.textContent, String(currentNode.attrs.language || 'plantuml').toLowerCase())
+        ? diagramImageURL(currentNode.textContent, diagramLanguage(currentNode))
         : browserPlaceholder
       // The native renderer returns an SVG image for both success and failure.
       // An <img> load event therefore cannot tell whether the diagram rendered;
@@ -273,12 +302,12 @@ function makeCodeBlockView() {
       dom,
       contentDOM,
       update(updatedNode) {
-        if (updatedNode.type !== currentNode.type || (String(updatedNode.attrs.language || '').toLowerCase() === 'plantuml') !== isPlantUML) return false
+        if (updatedNode.type !== currentNode.type || (diagramLanguage(updatedNode) !== null) !== isDiagram) return false
         currentNode = updatedNode
-        if (isPlantUML) {
+        if (isDiagram) {
           const image = dom.querySelector('img')
           const nextURL = isDiagramStudioApp
-            ? diagramImageURL(currentNode.textContent, String(currentNode.attrs.language || 'plantuml').toLowerCase())
+            ? diagramImageURL(currentNode.textContent, diagramLanguage(currentNode))
             : browserPlaceholder
           if (image && image.src !== nextURL) {
             image.src = nextURL
@@ -295,8 +324,8 @@ function makeCodeBlockView() {
       },
       selectNode() { dom.classList.add('selected') },
       deselectNode() { dom.classList.remove('selected') },
-      stopEvent(event) { return isPlantUML && dom.contains(event.target) },
-      ignoreMutation(mutation) { return isPlantUML && (mutation.type === 'selection' || mutation.target === dom || mutation.target === dom.querySelector('.plantuml-error')) },
+      stopEvent(event) { return isDiagram && dom.contains(event.target) },
+      ignoreMutation(mutation) { return isDiagram && (mutation.type === 'selection' || mutation.target === dom || mutation.target === dom.querySelector('.plantuml-error')) },
     }
   }
 }
@@ -501,7 +530,7 @@ async function initialize() {
         // later siblings. Stop matching once the target has been found.
         view.state.doc.descendants((node, position) => {
           if (target) return false
-          if (node.type.name === 'code_block' && String(node.attrs.language || '').toLowerCase() === 'plantuml') {
+          if (node.type.name === 'code_block' && diagramLanguage(node)) {
             if (diagramIndex === index) target = { node, position }
             diagramIndex += 1
             return false
@@ -570,9 +599,12 @@ async function initialize() {
           case 'quote': commands.call(wrapInBlockTypeCommand.key, { nodeType: node(blockquoteSchema) }); break
           case 'horizontalRule': commands.call(addBlockTypeCommand.key, { nodeType: node(hrSchema) }); break
           case 'insertTable': commands.call(insertTableCommand.key, { row: 3, col: 3 }); break
-          case 'insertPlantUML': {
-            const source = snippetText(templates.find(item => item.label === 'sequence diagram').template)
-            const codeBlock = node(codeBlockSchema).create({ language: 'plantuml' }, view.state.schema.text(source))
+          case 'insertPlantUML':
+          case 'insertMermaid': {
+            const isMermaid = name === 'insertMermaid'
+            const template = isMermaid ? mermaidTemplates.find(item => item.label === 'flowchart').template : templates.find(item => item.label === 'sequence diagram').template
+            const source = snippetText(template).replace(/\t/g, '    ')
+            const codeBlock = node(codeBlockSchema).create({ language: isMermaid ? 'mermaid' : 'plantuml' }, view.state.schema.text(source))
             commands.call(addBlockTypeCommand.key, { nodeType: codeBlock })
             commands.call(selectTextNearPosCommand.key, { pos: view.state.selection.from })
             break

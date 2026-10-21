@@ -27,9 +27,10 @@ struct DiagramExporter {
         let source = model.source
         guard !source.isEmpty else { return onError("The document is empty, so there is nothing to export.") }
         guard let url = exportURL(extension: "png", type: .png) else { return }
+        let renderer = model.previewRenderer
         Task {
             do {
-                let data = try await PlantUMLRenderer().renderPNG(source)
+                let data = try await renderer.renderPNG(source)
                 try data.write(to: url, options: .atomic)
             } catch { onError("Could not export PNG: \(error.localizedDescription)") }
         }
@@ -39,9 +40,10 @@ struct DiagramExporter {
         let source = model.source
         guard !source.isEmpty else { return onError("The document is empty, so there is nothing to export.") }
         guard let url = exportURL(extension: "pdf", type: .pdf) else { return }
+        let renderer = model.previewRenderer
         Task {
             do {
-                let data = try await PlantUMLRenderer().renderPDF(source)
+                let data = try await renderer.renderPDF(source)
                 try data.write(to: url, options: .atomic)
             } catch { onError("Could not export PDF: \(error.localizedDescription)") }
         }
@@ -60,7 +62,7 @@ struct DiagramExporter {
     func exportSource() {
         let source = model.source
         guard !source.isEmpty else { return onError("The document is empty, so there is nothing to export.") }
-        guard let url = exportURL(extension: "puml", type: .plainText) else { return }
+        guard let url = exportURL(extension: model.document.kind == .mermaid ? "mmd" : "puml", type: .plainText) else { return }
         do { try source.write(to: url, atomically: true, encoding: .utf8) }
         catch { onError("Could not export source: \(error.localizedDescription)") }
     }

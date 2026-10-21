@@ -38,6 +38,18 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
+			<string>Mermaid Diagram</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Default</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.mermaid-js.mermaid</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
 			<string>Markdown Document</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
@@ -81,6 +93,24 @@
 					<string>pu</string>
 					<string>iuml</string>
 					<string>wsd</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>org.mermaid-js.mermaid</string>
+			<key>UTTypeDescription</key>
+			<string>Mermaid Diagram</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.plain-text</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>mmd</string>
+					<string>mermaid</string>
 				</array>
 			</dict>
 		</dict>

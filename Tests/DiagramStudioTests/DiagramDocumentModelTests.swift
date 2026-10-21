@@ -36,6 +36,18 @@ struct DiagramDocumentTests {
         #expect(DiagramDocument.Kind(url: URL(fileURLWithPath: "/a/b.puml")) == .plantUML)
         #expect(DiagramDocument.Kind(url: URL(fileURLWithPath: "/a/b.txt")) == .plantUML)
         #expect(DiagramDocument.Kind(url: URL(fileURLWithPath: "/a/md")) == .plantUML)
+        #expect(DiagramDocument.Kind(url: URL(fileURLWithPath: "/a/b.mmd")) == .mermaid)
+        #expect(DiagramDocument.Kind(url: URL(fileURLWithPath: "/a/b.Mermaid")) == .mermaid)
+    }
+
+    @Test func mapsKindsToRenderers() {
+        #expect(DiagramDocument.Kind.plantUML.rendererID == "plantuml")
+        #expect(DiagramDocument.Kind.mermaid.rendererID == "mermaid")
+        #expect(DiagramDocument.Kind.markdown.rendererID == nil)
+        let registry = RendererRegistry()
+        #expect(registry.ids == ["mermaid", "plantuml"])
+        #expect(registry.displayName(for: "mermaid") == "Mermaid")
+        #expect(registry.renderer(for: "mermaid") is MermaidRenderer)
     }
 
     @Test func detectsKindFromContentType() {
@@ -44,6 +56,8 @@ struct DiagramDocumentTests {
         #expect(DiagramDocument.Kind(contentType: .plainText) == .plantUML)
         #expect(DiagramDocument.Kind.markdown.contentType == .markdownText)
         #expect(DiagramDocument.Kind.plantUML.contentType == .plantUMLSource)
+        #expect(DiagramDocument.Kind(contentType: .mermaidSource) == .mermaid)
+        #expect(DiagramDocument.Kind.mermaid.contentType == .mermaidSource)
     }
 
     @Test func readsAndWritesUTF8() throws {
@@ -70,6 +84,7 @@ struct DiagramDocumentTests {
 
     @Test func wrapsSingleDiagramForExport() {
         #expect(DiagramDocument(text: "A -> B").exportMarkdown == "```plantuml\nA -> B\n```\n")
+        #expect(DiagramDocument(text: "graph TD", kind: .mermaid).exportMarkdown == "```mermaid\ngraph TD\n```\n")
         #expect(DiagramDocument(text: "# Title", kind: .markdown).exportMarkdown == "# Title")
     }
 
@@ -86,7 +101,7 @@ struct DiagramDocumentModelTests {
     private static let noDelays = DiagramDocumentModel.Delays(render: .zero, markdownRender: .zero, focusedDiagramRender: .zero)
 
     private func makeModel(_ document: DiagramDocument = DiagramDocument(), renderer: StubRenderer = StubRenderer(), engineSettings: @escaping @MainActor () -> String = { "native" }, appearanceSetting: @escaping @MainActor () -> DiagramAppearanceSetting = { .system }) -> DiagramDocumentModel {
-        DiagramDocumentModel(document: document, registry: RendererRegistry(renderers: [renderer]), diagramRenderer: renderer, delays: Self.noDelays, engineSettings: engineSettings, appearanceSetting: appearanceSetting)
+        DiagramDocumentModel(document: document, registry: RendererRegistry(renderers: [renderer]), delays: Self.noDelays, engineSettings: engineSettings, appearanceSetting: appearanceSetting)
     }
 
     @Test func rendersOnlyTheLatestScheduledSource() async {
@@ -218,6 +233,38 @@ struct DiagramDocumentModelTests {
         model.markdownChanged("```plantuml\nB\n```\n```plantuml\nC\n```")
         await model.waitForRender()
         #expect(model.markdownDiagrams.map(\.code) == ["B", "C"])
+    }
+
+    @Test func rendersEachDiagramWithTheRendererItsFenceNames() async throws {
+        let plantUML = StubRenderer(), mermaid = StubRenderer(id: "mermaid")
+        let model = DiagramDocumentModel(document: DiagramDocument(text: "```plantuml\nA\n```\n```mermaid\ngraph TD\n```", kind: .markdown), registry: RendererRegistry(renderers: [plantUML, mermaid]), delays: Self.noDelays, engineSettings: { "native" }, appearanceSetting: { .light })
+        model.renderDocument()
+        await model.waitForRender()
+        #expect(model.markdownDiagrams.map(\.renderer) == ["plantuml", "mermaid"])
+
+        #expect(try await model.renderEmbeddedDiagram("graph LR", renderer: "mermaid") == "<svg>graph LR</svg>")
+        try #require(model.focusDiagram(1))
+        model.focusedDiagramCode = "graph TD\nA --> B"
+        model.focusedDiagramCodeChanged("graph TD\nA --> B")
+        await model.waitForRender()
+        #expect(mermaid.rendered == ["graph LR", "graph TD\nA --> B"])
+        #expect(plantUML.rendered.isEmpty)
+        #expect(model.source == "```plantuml\nA\n```\n```mermaid\ngraph TD\nA --> B\n```")
+    }
+
+    @Test func mermaidFileRendersWithMermaid() async {
+        let mermaid = StubRenderer(id: "mermaid")
+        let model = DiagramDocumentModel(document: DiagramDocument(text: "graph TD", kind: .mermaid), registry: RendererRegistry(renderers: [StubRenderer(), mermaid]), delays: Self.noDelays, engineSettings: { "native" }, appearanceSetting: { .light })
+        #expect(model.selectedRenderer == "mermaid")
+        model.renderDocument()
+        await model.waitForRender()
+        #expect(mermaid.rendered == ["graph TD"])
+
+        // Saving under a PlantUML name chooses PlantUML.
+        model.fileURLChanged(URL(fileURLWithPath: "/tmp/diagram.puml"))
+        #expect(model.selectedRenderer == "plantuml")
+        model.fileURLChanged(URL(fileURLWithPath: "/tmp/diagram.mmd"))
+        #expect(model.selectedRenderer == "mermaid")
     }
 
     @Test func keepsFocusWhileTheDiagramIsUnchanged() async throws {
@@ -591,7 +638,7 @@ struct InfoPlistDocumentTypeTests {
 
         let declarations = try #require(plist["UTImportedTypeDeclarations"] as? [[String: Any]])
         let declared = declarations.compactMap { $0["UTTypeIdentifier"] as? String }
-        #expect(declared == [UTType.plantUMLSource.identifier, UTType.markdownText.identifier])
+        #expect(declared == [UTType.plantUMLSource.identifier, UTType.mermaidSource.identifier, UTType.markdownText.identifier])
     }
 
     @Test func declaresFileExtensions() throws {
@@ -602,6 +649,10 @@ struct InfoPlistDocumentTypeTests {
         }
         #expect(extensions(.plantUMLSource) == ["puml", "plantuml", "pu", "iuml", "wsd"])
         #expect(extensions(.markdownText) == ["md", "markdown"])
+        #expect(extensions(.mermaidSource) == ["mmd", "mermaid"])
+        for pathExtension in extensions(.mermaidSource) {
+            #expect(DiagramDocument.Kind(url: URL(fileURLWithPath: "/a/b.\(pathExtension)")) == .mermaid)
+        }
         for pathExtension in extensions(.markdownText) {
             #expect(DiagramDocument.Kind(url: URL(fileURLWithPath: "/a/b.\(pathExtension)")) == .markdown)
         }

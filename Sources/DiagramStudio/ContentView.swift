@@ -44,6 +44,7 @@ struct ContentView: View {
         .toolbar { markdownToolbar }
         .toolbarRole(.editor)
         .focusedSceneValue(\.isMarkdownDocument, model.isMarkdownDocument)
+        .focusedSceneValue(\.selectedRenderer, model.selectedRenderer)
         // Revert To replaces the document object, so prepare each one it shows.
         .task(id: ObjectIdentifier(model)) { await prepareDocument() }
         .onChange(of: colorScheme) { _, scheme in model.setSystemAppearance(DiagramAppearance(scheme)) }
@@ -93,8 +94,8 @@ struct ContentView: View {
             } else {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
-                    paneHeader("SOURCE", detail: model.fileURL?.lastPathComponent ?? "Untitled.puml")
-                    SourceCodeEditor(text: model.source, diagnostic: model.sourceDiagnostic) { text, isUndoOrRedo in
+                    paneHeader("SOURCE", detail: model.fileURL?.lastPathComponent ?? (model.document.kind == .mermaid ? "Untitled.mmd" : "Untitled.puml"))
+                    SourceCodeEditor(text: model.source, language: model.selectedRenderer, diagnostic: model.sourceDiagnostic) { text, isUndoOrRedo in
                         model.editSource(text, isUndoOrRedo: isUndoOrRedo)
                     }
                     .onChange(of: model.source) { _, value in model.scheduleRender(value) }
@@ -221,7 +222,7 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.red.opacity(0.08))
                     }
-                    SourceCodeEditor(text: model.focusedDiagramCode, textID: block.id, diagnostic: model.focusedDiagramDiagnostic) { code, isUndoOrRedo in
+                    SourceCodeEditor(text: model.focusedDiagramCode, textID: block.id, language: block.renderer, diagnostic: model.focusedDiagramDiagnostic) { code, isUndoOrRedo in
                         model.focusedDiagramCode = code
                         model.focusedDiagramCodeChanged(code, isUndoOrRedo: isUndoOrRedo)
                     }
@@ -318,6 +319,10 @@ struct ContentView: View {
                     Label("PlantUML", systemImage: "point.3.connected.trianglepath.dotted")
                 }
                 .help("Insert a ready-to-render PlantUML diagram")
+                Button { sendMarkdownCommand("insertMermaid") } label: {
+                    Label("Mermaid", systemImage: "flowchart")
+                }
+                .help("Insert a ready-to-render Mermaid diagram")
             }
         }
     }

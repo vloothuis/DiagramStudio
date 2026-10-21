@@ -23,15 +23,55 @@ private struct NewMarkdownDocumentButton: View {
     }
 }
 
+/// Creates an untitled Mermaid diagram in a new window.
+private struct NewMermaidDiagramButton: View {
+    @Environment(\.newDocument) private var newDocument
+
+    var body: some View {
+        Button("New Mermaid Diagram") {
+            newDocument { DiagramFile(document: DiagramDocument(text: DiagramDocument.mermaidStarter, kind: .mermaid)) }
+        }
+    }
+}
+
 /// Whether the active window shows a Markdown document, which has an outline.
 private struct IsMarkdownDocumentKey: FocusedValueKey {
     typealias Value = Bool
+}
+
+/// The renderer of the active window's preview.
+private struct SelectedRendererKey: FocusedValueKey {
+    typealias Value = String
 }
 
 extension FocusedValues {
     var isMarkdownDocument: Bool? {
         get { self[IsMarkdownDocumentKey.self] }
         set { self[IsMarkdownDocumentKey.self] = newValue }
+    }
+
+    var selectedRenderer: String? {
+        get { self[SelectedRendererKey.self] }
+        set { self[SelectedRendererKey.self] = newValue }
+    }
+}
+
+/// Diagram > Render with. It marks the renderer of the active diagram file.
+/// In a Markdown document each fence names its renderer, so it is disabled.
+private struct RendererMenu: View {
+    @FocusedValue(\.selectedRenderer) private var selectedRenderer
+    @FocusedValue(\.isMarkdownDocument) private var isMarkdownDocument
+    private let registry = RendererRegistry()
+
+    var body: some View {
+        Picker("Render with", selection: Binding(get: { selectedRenderer ?? "" }, set: { id in
+            NotificationCenter.default.post(name: .diagramSelectRendererRequested, object: id)
+        })) {
+            ForEach(registry.ids, id: \.self) { id in
+                Text(registry.displayName(for: id)).tag(id)
+            }
+        }
+        .disabled(selectedRenderer == nil || isMarkdownDocument == true)
     }
 }
 
@@ -73,14 +113,18 @@ struct DiagramStudioApp: App {
     }
 
     var body: some Scene {
-        // New opens the PlantUML starter diagram; File > New Markdown Document opens an empty Markdown document.
+        // New opens the PlantUML starter diagram; File > New Markdown Document opens an
+        // empty Markdown document, and New Mermaid Diagram a Mermaid starter.
         DocumentGroup(newDocument: { DiagramFile() }) { file in
             ContentView(model: file.document.model, fileURL: file.fileURL)
         }
         .defaultSize(width: 1100, height: 720)
         .windowToolbarStyle(.unified)
         .commands {
-            CommandGroup(after: .newItem) { NewMarkdownDocumentButton() }
+            CommandGroup(after: .newItem) {
+                NewMarkdownDocumentButton()
+                NewMermaidDiagramButton()
+            }
             CommandGroup(before: .sidebar) { ShowOutlineButton() }
             CommandGroup(replacing: .importExport) {
                 Menu("Export") {
@@ -93,13 +137,7 @@ struct DiagramStudioApp: App {
                 }
             }
             CommandMenu("Diagram") {
-                Menu("Render with") {
-                    ForEach(RendererRegistry().ids, id: \.self) { id in
-                        Button(RendererRegistry().displayName(for: id)) {
-                            NotificationCenter.default.post(name: .diagramSelectRendererRequested, object: id)
-                        }
-                    }
-                }
+                RendererMenu()
                 Divider()
                 Button("Return to Markdown Document") {
                     NotificationCenter.default.post(name: .diagramReturnToDocumentRequested, object: nil)

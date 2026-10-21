@@ -17,13 +17,15 @@ struct SourceDiagnostic: Equatable {
     }
 }
 
-/// The PlantUML source editor: CodeMirror 6 from the bundled editor assets.
+/// The diagram source editor: CodeMirror 6 from the bundled editor assets.
 /// Standalone diagrams and the Markdown diagram inspector both use it.
 struct SourceCodeEditor: NSViewRepresentable {
     let text: String
     /// Identifies the text that the editor shows, such as a diagram in a
     /// Markdown document. A new ID starts a new undo history and focuses the editor.
     var textID = 0
+    /// The renderer ID, such as `plantuml` or `mermaid`, which chooses the highlighting.
+    var language = "plantuml"
     let diagnostic: SourceDiagnostic?
     /// Called with the edited text, and whether the edit was an undo or redo.
     let onChange: (_ text: String, _ isUndoOrRedo: Bool) -> Void
@@ -47,24 +49,24 @@ struct SourceCodeEditor: NSViewRepresentable {
 
     func updateNSView(_ webView: SourceEditorWebView, context: Context) {
         context.coordinator.onChange = onChange
-        context.coordinator.update(text: text, id: textID, diagnostic: diagnostic)
+        context.coordinator.update(text: text, id: textID, language: language, diagnostic: diagnostic)
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler {
         weak var webView: SourceEditorWebView?
         var onChange: (String, Bool) -> Void = { _, _ in }
         private var ready = false
-        private var desired: (text: String, id: Int, diagnostic: SourceDiagnostic?) = ("", 0, nil)
+        private var desired: (text: String, id: Int, language: String, diagnostic: SourceDiagnostic?) = ("", 0, "plantuml", nil)
         /// What the editor shows, so the text it reported is not sent back to it.
-        private var shown: (text: String, id: Int, diagnostic: SourceDiagnostic?)?
+        private var shown: (text: String, id: Int, language: String, diagnostic: SourceDiagnostic?)?
 
         /// Sends the text when it changed, and the diagnostic when it changed or
-        /// the text was replaced. CodeMirror moves a diagnostic with the edits
+        /// the text or language was replaced. CodeMirror moves a diagnostic with the edits
         /// made after it was sent, so an unchanged diagnostic is not sent again.
-        func update(text: String, id: Int, diagnostic: SourceDiagnostic?) {
-            desired = (text, id, diagnostic)
+        func update(text: String, id: Int, language: String, diagnostic: SourceDiagnostic?) {
+            desired = (text, id, language, diagnostic)
             guard ready else { return }
-            let replacesText = shown.map { $0.text != text || $0.id != id } ?? true
+            let replacesText = shown.map { $0.text != text || $0.id != id || $0.language != language } ?? true
             guard replacesText || shown?.diagnostic != diagnostic else { return }
             shown = desired
             var payload: [String: Any] = ["index": id, "diagnostic": NSNull()]
@@ -73,6 +75,7 @@ struct SourceCodeEditor: NSViewRepresentable {
             }
             if replacesText {
                 payload["source"] = text
+                payload["language"] = language
                 webView?.canUndo = false
                 webView?.canRedo = false
             }
@@ -83,7 +86,7 @@ struct SourceCodeEditor: NSViewRepresentable {
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             if message.name == "milkdownReady" {
                 ready = true
-                update(text: desired.text, id: desired.id, diagnostic: desired.diagnostic)
+                update(text: desired.text, id: desired.id, language: desired.language, diagnostic: desired.diagnostic)
                 return
             }
             guard message.name == "diagramSourceChanged", let value = message.body as? [String: Any],

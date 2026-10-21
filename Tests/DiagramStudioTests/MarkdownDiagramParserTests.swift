@@ -36,7 +36,14 @@ struct MarkdownDiagramParserTests {
     }
 
     @Test func ignoresOtherLanguages() {
-        #expect(parse("```swift\nlet a = 1\n```\n\n```mermaid\ngraph TD\n```").isEmpty)
+        #expect(parse("```swift\nlet a = 1\n```\n\n```mermaidx\ngraph TD\n```").isEmpty)
+    }
+
+    @Test func findsMermaidFencesInOrderWithTheirRenderer() {
+        let blocks = parse("```mermaid\ngraph TD\n```\n\n```plantuml\nA -> B\n```\n\n~~~ Mermaid\npie\n~~~")
+        #expect(blocks.map(\.code) == ["graph TD", "A -> B", "pie"])
+        #expect(blocks.map(\.renderer) == ["mermaid", "plantuml", "mermaid"])
+        #expect(blocks.map(\.id) == [0, 1, 2])
     }
 
     /// Only `plantuml` is recognised; `puml` fences stay plain code blocks.

@@ -10,10 +10,15 @@ protocol DiagramRenderer {
     func render(_ source: String, appearance: DiagramAppearance) async throws -> String
     /// A stored result for the source, so a preview can show it without waiting.
     func cachedRender(_ source: String, appearance: DiagramAppearance) -> String?
+    /// The diagram as a light PNG or PDF, for export.
+    func renderPNG(_ source: String) async throws -> Data
+    func renderPDF(_ source: String) async throws -> Data
 }
 
 extension DiagramRenderer {
     func cachedRender(_ source: String, appearance: DiagramAppearance) -> String? { nil }
+    func renderPNG(_ source: String) async throws -> Data { throw RendererError.renderFailed("\(displayName) cannot export PNG.") }
+    func renderPDF(_ source: String) async throws -> Data { throw RendererError.renderFailed("\(displayName) cannot export PDF.") }
 }
 
 /// The look of a rendered diagram. Exports are always light, because
@@ -125,6 +130,7 @@ enum RendererError: LocalizedError {
     case javaMissing
     case serverStopped(Int32)
     case renderFailed(String)
+    case mermaidUnavailable(String)
 
     var errorDescription: String? {
         switch self {
@@ -134,6 +140,7 @@ enum RendererError: LocalizedError {
         case .javaMissing: return "Java was not found. Install a Java runtime, then restart Diagram Studio."
         case .serverStopped(let status): return "PlantUML stopped while starting (exit status \(status)). Check the renderer in Settings."
         case .renderFailed(let message): return message.isEmpty ? "PlantUML could not render this source." : message
+        case .mermaidUnavailable(let message): return message
         }
     }
 }
@@ -714,7 +721,7 @@ enum PlantUMLInstaller {
 struct RendererRegistry {
     private let renderers: [String: any DiagramRenderer]
 
-    init(renderers: [any DiagramRenderer] = [PlantUMLRenderer()]) {
+    init(renderers: [any DiagramRenderer] = [PlantUMLRenderer(), MermaidRenderer()]) {
         self.renderers = Dictionary(uniqueKeysWithValues: renderers.map { ($0.id, $0) })
     }
 

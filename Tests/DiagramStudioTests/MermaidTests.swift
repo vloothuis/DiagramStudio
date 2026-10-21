@@ -1,0 +1,87 @@
+import AppKit
+import Foundation
+import Testing
+@testable import DiagramStudio
+
+struct MermaidDiagnosticsTests {
+    @Test func leavesOutTheMarkerAndHeadingOfParseErrors() {
+        let message = "Parse error on line 2:\ngraph TD A--\n-----------^\nExpecting 'AMP', 'COLON', got 'EOF'"
+        #expect(MermaidDiagnostics.summary(message: message, line: 2, source: "graph TD\nA--") == "Line 2: Expecting 'AMP', 'COLON', got 'EOF'.")
+    }
+
+    @Test func readsTheLineFromTheMessage() {
+        let message = "Parsing failed: Lexer error on line 3, column 10: unexpected character: ->x<- at offset: 35, skipped 1 characters."
+        #expect(MermaidDiagnostics.summary(message: message, line: nil, source: "pie\n\"A\" : 1\n\"B\" : x") == "Line 3: unexpected character: ->x<- at offset: 35, skipped 1 characters.")
+    }
+
+    @Test func keepsMessagesWithoutALine() {
+        #expect(MermaidDiagnostics.summary(message: "No diagram type detected matching given configuration for text: graphx", line: nil, source: "graphx") == "No diagram type detected matching given configuration for text: graphx.")
+        #expect(MermaidDiagnostics.summary(message: "", line: nil, source: "") == MermaidDiagnostics.fallback)
+    }
+
+    /// Mermaid removes front matter, directives and comments before it parses,
+    /// so its line numbers are changed to lines of the source.
+    @Test func mapsLinesToTheSource() {
+        let frontMatter = "---\ntitle: Hello\n---\ngraph TD\nA --> B\nB --> --> C"
+        #expect(MermaidDiagnostics.summary(message: "Parse error on line 3:\nx\n-^\nExpecting 'A'", line: 3, source: frontMatter) == "Line 6: Expecting 'A'.")
+        #expect(MermaidDiagnostics.parsedLineNumbers("%%{init: {'theme': 'forest'}}%%\ngraph TD\nA --> B") == [2, 3])
+        #expect(MermaidDiagnostics.parsedLineNumbers("graph TD\n\n%% comment\nA --> B\n%%{init: {}}%%\nB") == [1, 4, 5, 6])
+        #expect(MermaidDiagnostics.parsedLineNumbers("\r\n\r\ngraph TD\r\nA") == [3, 4])
+    }
+}
+
+/// Renders with the bundled mermaid.js in a real web view. The tests stop
+/// early when WebKit cannot load the page, for example without a window server.
+@MainActor
+struct MermaidRendererTests {
+    private let renderer = MermaidRenderer(cache: RenderCache(directory: nil))
+
+    private func renderOrSkip(_ source: String, appearance: DiagramAppearance = .light) async throws -> String? {
+        do {
+            return try await renderer.render(source, appearance: appearance)
+        } catch RendererError.mermaidUnavailable {
+            return nil
+        }
+    }
+
+    @Test func rendersStandaloneSVG() async throws {
+        guard let svg = try await renderOrSkip("graph TD\nA[Start] --> B[Done<br>now]") else { return }
+        #expect(svg.hasPrefix("<svg"))
+        #expect(svg.range(of: #"width="\d+""#, options: .regularExpression) != nil)
+        #expect(svg.range(of: #"height="\d+""#, options: .regularExpression) != nil)
+        // The SVG is XML, so it also loads as an image file.
+        #expect(!svg.contains("<br>"))
+        #expect(try XMLDocument(xmlString: svg).rootElement()?.name == "svg")
+    }
+
+    @Test func usesTheDarkThemeUnlessTheSourceChoosesOne() async throws {
+        guard let light = try await renderOrSkip("graph TD\nA --> B"),
+              let dark = try await renderOrSkip("graph TD\nA --> B", appearance: .dark),
+              let forest = try await renderOrSkip("%%{init: {'theme': 'forest'}}%%\ngraph TD\nA --> B", appearance: .dark),
+              let lightForest = try await renderOrSkip("%%{init: {'theme': 'forest'}}%%\ngraph TD\nA --> B") else { return }
+        let style = { (svg: String) in svg.replacingOccurrences(of: #"mermaid-[0-9a-f-]+"#, with: "id", options: .regularExpression) }
+        #expect(style(light) != style(dark))
+        #expect(style(forest) == style(lightForest))
+    }
+
+    @Test func reportsParseErrorsWithTheSourceLine() async throws {
+        do {
+            _ = try await renderer.render("---\ntitle: Broken\n---\ngraph TD\nA --> B\nB --> --> C", appearance: .light)
+            Issue.record("The broken diagram rendered.")
+        } catch RendererError.renderFailed(let message) {
+            #expect(message.hasPrefix("Line 6: "))
+            #expect(PlantUMLDiagnostics.lineNumber(in: message) == 6)
+        } catch RendererError.mermaidUnavailable {
+            return
+        }
+    }
+
+    @Test func exportsPNGAtTwiceTheSVGSize() async throws {
+        guard let svg = try await renderOrSkip("graph TD\nA --> B") else { return }
+        let width = try #require(svg.firstMatch(of: #/width="(\d+)"/#).flatMap { Int($0.output.1) })
+        let png = try await renderer.renderPNG("graph TD\nA --> B")
+        #expect(DocumentExporter.pngWidth(png) == width * 2)
+        let pdf = try await renderer.renderPDF("graph TD\nA --> B")
+        #expect(pdf.starts(with: Data("%PDF".utf8)))
+    }
+}

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds Diagram Studio.app. Pass --install to also copy it to /Applications
-# and make it the default editor for Markdown and PlantUML files.
+# and make it the default editor for Markdown, PlantUML and Mermaid files.
 set -euo pipefail
 cd "$(dirname "$0")"
 install=false
@@ -45,6 +45,6 @@ if $install; then
   ditto "$app" "$target"
   # Register the installed copy so Launch Services reads its document types.
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$target"
-  swift Scripts/set-default-editor.swift "$target" net.daringfireball.markdown com.plantuml.source
+  swift Scripts/set-default-editor.swift "$target" net.daringfireball.markdown com.plantuml.source org.mermaid-js.mermaid
   echo "Installed $target"
 fi

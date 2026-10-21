@@ -351,12 +351,12 @@ private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
 
     private static func errorMessage(from svg: String) -> String {
         guard let range = svg.range(of: #"data-diagramstudio-error=\"([^\"]+)\""#, options: .regularExpression) else {
-            return "PlantUML could not render this diagram."
+            return "The diagram could not be rendered."
         }
         let token = String(svg[range]).dropFirst("data-diagramstudio-error=\"".count).dropLast()
         guard let data = Data(base64Encoded: String(token)),
               let message = String(data: data, encoding: .utf8) else {
-            return "PlantUML could not render this diagram."
+            return "The diagram could not be rendered."
         }
         return message
     }

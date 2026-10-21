@@ -1,3 +1,4 @@
-# Built by ./build-web-editor.sh; verify with ./check-web-editor.sh.
+# Built or copied by ./build-web-editor.sh; verify with ./check-web-editor.sh.
 Sources/DiagramStudio/Resources/Milkdown/milkdown.js linguist-generated -diff
 Sources/DiagramStudio/Resources/Milkdown/milkdown.css linguist-generated -diff
+Sources/DiagramStudio/Resources/Mermaid/mermaid.min.js linguist-vendored -diff

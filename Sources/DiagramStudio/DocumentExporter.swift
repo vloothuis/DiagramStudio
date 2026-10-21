@@ -12,7 +12,7 @@ enum DocumentExportError: LocalizedError {
     }
 }
 
-/// Exports Markdown to a word-processor format with pandoc. PlantUML blocks are
+/// Exports Markdown to a word-processor format with pandoc. Diagram blocks are
 /// rendered to PNG first and replaced by image references, so the output file
 /// embeds the diagrams.
 struct DocumentExporter {
@@ -23,8 +23,10 @@ struct DocumentExporter {
     }
 
     /// Diagrams render at twice PlantUML's default resolution and are sized back
-    /// down, so they stay sharp when zoomed or printed.
+    /// down, so they stay sharp when zoomed or printed. Mermaid PNGs have the
+    /// same resolution.
     static let diagramDPI = 192
+    var registry = RendererRegistry()
 
     func export(markdown: String, baseDirectory: URL?, format: Format, to destination: URL) async throws {
         let pandoc = try Self.pandocPath()
@@ -35,8 +37,16 @@ struct DocumentExporter {
 
         let document = await Self.replacingDiagrams(in: markdown) { block in
             do {
-                let (source, dpi) = Self.sourceWithDPI(block.code)
-                let png = try await PlantUMLRenderer().renderPNG(source)
+                let png: Data, dpi: Int?
+                if block.renderer == "plantuml" {
+                    let source: String
+                    (source, dpi) = Self.sourceWithDPI(block.code)
+                    png = try await PlantUMLRenderer().renderPNG(source)
+                } else {
+                    guard let renderer = registry.renderer(for: block.renderer) else { throw RendererError.renderFailed("The \(block.renderer) renderer is not available.") }
+                    png = try await renderer.renderPNG(block.code)
+                    dpi = Self.diagramDPI
+                }
                 let name = "diagram-\(block.id + 1).png"
                 try png.write(to: workDirectory.appendingPathComponent(name))
                 let size = dpi.flatMap { dpi in Self.pngWidth(png).map { Self.widthAttribute(inches: Double($0) / Double(dpi)) } } ?? ""
@@ -54,7 +64,7 @@ struct DocumentExporter {
         try await Self.run(pandoc, arguments: ["--from", "markdown", "--to", format.rawValue, "--resource-path", resourcePath, "--output", destination.path, input.path], in: workDirectory)
     }
 
-    /// Replaces each fenced PlantUML block, fences included, with the text
+    /// Replaces each fenced diagram block, fences included, with the text
     /// returned for it.
     static func replacingDiagrams(in markdown: String, with replacement: (MarkdownDiagramBlock) async -> String) async -> String {
         var document = markdown as NSString

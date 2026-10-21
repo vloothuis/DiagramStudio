@@ -69,6 +69,20 @@ struct MarkdownOutlineTests {
         #expect(MarkdownOutlineParser.diagramTitle(in: "A -> B") == nil)
     }
 
+    @Test func readsMermaidTitles() {
+        #expect(MarkdownOutlineParser.mermaidTitle(in: "---\ntitle: \"Order flow\"\nconfig:\n  theme: dark\n---\nflowchart TD") == "Order flow")
+        #expect(MarkdownOutlineParser.mermaidTitle(in: "gantt\n    title Release plan\n    dateFormat YYYY-MM-DD") == "Release plan")
+        #expect(MarkdownOutlineParser.mermaidTitle(in: "pie showData title Pets\n\"Dogs\" : 3") == "Pets")
+        #expect(MarkdownOutlineParser.mermaidTitle(in: "---\nconfig: {}\n---\ngraph TD\nA[title x] --> B") == nil)
+        #expect(MarkdownOutlineParser.mermaidTitle(in: "graph TD\nA --> B") == nil)
+    }
+
+    @Test func listsMermaidDiagramsWithTheirTitles() {
+        let items = parse("# Plan\n\n```mermaid\n---\ntitle: Flow\n---\ngraph TD\n```\n\n```mermaid\ngraph LR\n```\n\n```plantuml\ntitle Seq\n```")
+        #expect(items.map(\.title) == ["Plan", "Flow", "Diagram 2", "Seq"])
+        #expect(items.map(\.index) == [0, 0, 1, 2])
+    }
+
     @Test func otherCodeBlocksAreNotDiagrams() {
         #expect(parse("```swift\ntitle Something\n```").isEmpty)
     }

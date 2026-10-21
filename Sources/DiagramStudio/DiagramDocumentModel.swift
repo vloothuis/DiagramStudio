@@ -72,9 +72,9 @@ final class DiagramDocumentModel: ObservableObject {
     /// Renders in progress, so identical requests share one render.
     private var sharedRenders: [RenderInput: SharedRender] = [:]
     private var nextWaiter = 0
-    private let registry: RendererRegistry
-    /// Renders diagrams embedded in Markdown, which are always PlantUML.
-    private let diagramRenderer: any DiagramRenderer
+    /// The renderers for the preview and for the diagrams in Markdown, whose
+    /// fences name their renderer.
+    let registry: RendererRegistry
     private let delays: Delays
     /// Describes the engine settings, so a settings change renders again.
     private let engineSettings: @MainActor () -> String
@@ -92,10 +92,10 @@ final class DiagramDocumentModel: ObservableObject {
     /// text the same as the saved file again, so the document is not edited.
     var onEdit: @MainActor (_ restoresSavedFile: Bool) -> Void = { _ in }
 
-    init(document: DiagramDocument = DiagramDocument(), registry: RendererRegistry = RendererRegistry(), diagramRenderer: any DiagramRenderer = PlantUMLRenderer(), delays: Delays = .standard, engineSettings: @escaping @MainActor () -> String = DiagramDocumentModel.plantUMLEngineSettings, appearanceSetting: @escaping @MainActor () -> DiagramAppearanceSetting = { DiagramAppearanceSetting.current() }) {
+    init(document: DiagramDocument = DiagramDocument(), registry: RendererRegistry = RendererRegistry(), delays: Delays = .standard, engineSettings: @escaping @MainActor () -> String = DiagramDocumentModel.plantUMLEngineSettings, appearanceSetting: @escaping @MainActor () -> DiagramAppearanceSetting = { DiagramAppearanceSetting.current() }) {
         self.document = document
         self.registry = registry
-        self.diagramRenderer = diagramRenderer
+        selectedRenderer = document.kind.rendererID ?? "plantuml"
         self.delays = delays
         self.engineSettings = engineSettings
         self.appearanceSetting = appearanceSetting
@@ -165,6 +165,9 @@ final class DiagramDocumentModel: ObservableObject {
         onEdit(restoresSavedFile)
     }
 
+    /// The renderer of the preview, which also exports the diagram.
+    var previewRenderer: any DiagramRenderer { registry.renderer(for: selectedRenderer) ?? PlantUMLRenderer() }
+
     func selectRenderer(_ id: String) {
         guard registry.renderer(for: id) != nil else { return }
         selectedRenderer = id
@@ -227,7 +230,7 @@ final class DiagramDocumentModel: ObservableObject {
     /// The preview's diagram in the light appearance, for export.
     func lightSVG() async throws -> String {
         guard let input = svgInput, input.appearance != .light,
-              let renderer = input.renderer == diagramRenderer.id ? diagramRenderer : registry.renderer(for: input.renderer) else { return svg }
+              let renderer = registry.renderer(for: input.renderer) else { return svg }
         return try await renderer.render(input.source, appearance: .light)
     }
 
@@ -334,12 +337,12 @@ final class DiagramDocumentModel: ObservableObject {
     /// diagram share one render, and a render of the focused diagram updates
     /// the inspector, so its own render does not run again.
     func renderEmbeddedDiagram(_ source: String, renderer id: String) async throws -> String {
-        guard let renderer = id == diagramRenderer.id ? diagramRenderer : registry.renderer(for: id) else {
+        guard let renderer = registry.renderer(for: id) else {
             throw RendererError.renderFailed("The requested diagram renderer is not available.")
         }
         let input = RenderInput(renderer: renderer.id, source: source, engine: engineSettings(), appearance: diagramAppearance)
         let result = await sharedRender(input, with: renderer)
-        if !Task.isCancelled, let diagramID = focusedDiagramID, focusedDiagramCode == source, renderer.id == diagramRenderer.id {
+        if !Task.isCancelled, let diagramID = focusedDiagramID, focusedDiagramCode == source, renderer.id == focusedDiagram?.renderer {
             if pendingRender == input { renderTask?.cancel() }
             showFocusedRender(result, of: input, diagramID: diagramID)
         }
@@ -409,25 +412,25 @@ final class DiagramDocumentModel: ObservableObject {
         markdownParseTask?.cancel()
         pendingParseSource = nil
         setMarkdownDiagrams(MarkdownDiagramParser().parse(source), in: source)
-        renderFocusedDiagram(code)
+        renderFocusedDiagram(code, renderer: block.renderer)
     }
 
-    private func renderFocusedDiagram(_ code: String) {
-        guard let diagramID = focusedDiagramID else { return }
-        let input = RenderInput(renderer: diagramRenderer.id, source: code, engine: engineSettings(), appearance: diagramAppearance)
+    private func renderFocusedDiagram(_ code: String, renderer id: String) {
+        guard let diagramID = focusedDiagramID, let renderer = registry.renderer(for: id) else { return }
+        let input = RenderInput(renderer: renderer.id, source: code, engine: engineSettings(), appearance: diagramAppearance)
         guard startsRender(input) else {
             // The code is back to what was rendered last, so show that result again.
             if pendingRender == nil, let rendered, rendered.input == input { showFocusedRender(rendered.result, of: input, diagramID: diagramID) }
             return
         }
-        renderTask = Task { [delays, diagramRenderer] in
+        renderTask = Task { [delays] in
             try? await Task.sleep(for: delays.focusedDiagramRender)
             guard !Task.isCancelled else { return }
             guard focusedDiagramCode == code else {
                 if pendingRender == input { pendingRender = nil }
                 return
             }
-            let result = await sharedRender(input, with: diagramRenderer)
+            let result = await sharedRender(input, with: renderer)
             guard !Task.isCancelled else { return }
             showFocusedRender(result, of: input, diagramID: diagramID)
         }
@@ -468,12 +471,14 @@ final class DiagramDocumentModel: ObservableObject {
 
     /// Follows the window's file after Save As, Rename or Move. Saving under a
     /// Markdown name turns a diagram into a Markdown document, and the reverse.
+    /// Saving under a Mermaid or PlantUML name also chooses that renderer.
     func fileURLChanged(_ url: URL?) {
         fileURL = url
         guard let url else { return }
         let kind = DiagramDocument.Kind(url: url)
         guard kind != document.kind else { return }
         document.kind = kind
+        if let id = kind.rendererID { selectedRenderer = id }
         clearDiagramFocus()
         renderTask?.cancel(); markdownParseTask?.cancel()
         markdownDiagrams = []; outline = []; parsedSource = nil; pendingParseSource = nil

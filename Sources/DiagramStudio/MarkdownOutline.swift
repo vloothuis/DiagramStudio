@@ -110,7 +110,7 @@ struct MarkdownOutlineParser {
                 remaining.removeFirst()
             }
             let level = min((items.last { $0.kind == .heading }?.level ?? 0) + 1, 6)
-            let title = diagramTitle(in: block.code) ?? "Diagram \(block.id + 1)"
+            let title = (block.renderer == "mermaid" ? mermaidTitle(in: block.code) : diagramTitle(in: block.code)) ?? "Diagram \(block.id + 1)"
             items.append(MarkdownOutlineItem(kind: .diagram, index: block.id, level: level, title: title, range: block.blockRange))
         }
         return items + remaining
@@ -133,6 +133,24 @@ struct MarkdownOutlineParser {
             guard rest.first == " " || rest.first == "\t" || rest.first == ":" else { continue }
             let title = rest.drop { $0 == ":" }.trimmingCharacters(in: .whitespaces)
             if !title.isEmpty { return title }
+        }
+        return nil
+    }
+
+    /// The `title` of a Mermaid diagram's front matter, or of a `title` line
+    /// as in Gantt charts, or after `pie`.
+    static func mermaidTitle(in code: String) -> String? {
+        let lines = code.components(separatedBy: .newlines)
+        if lines.first?.trimmingCharacters(in: .whitespaces) == "---" {
+            for line in lines.dropFirst() {
+                if line.trimmingCharacters(in: .whitespaces) == "---" { break }
+                guard let match = line.firstMatch(of: #/^title:\s*(.*?)\s*$/#) else { continue }
+                let title = String(match.output.1).trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+                if !title.isEmpty { return title }
+            }
+        }
+        for line in lines {
+            if let match = line.firstMatch(of: #/^\s*(?:pie\b.*?\s)?title\s+(.*?)\s*$/#), !match.output.1.isEmpty { return String(match.output.1) }
         }
         return nil
     }
