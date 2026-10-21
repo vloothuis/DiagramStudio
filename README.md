@@ -38,6 +38,49 @@ To inspect the bundled Milkdown page in a regular browser, run `./build-web-edit
 
 Diagram Studio is a standard macOS document app. Each document opens in its own window. File > New creates a PlantUML diagram from a small starter, File > New Markdown Document (⌥⌘N) creates an empty Markdown document, and File > New Mermaid Diagram creates a Mermaid diagram from a small starter. The File menu has the usual Open, Open Recent, Save, Duplicate, Rename, Move To, Revert To and Browse All Versions commands, plus Export, Page Setup and Print. macOS saves your changes automatically in place, shows the edited state in the title bar, and asks about unsaved changes when you close an untitled document. Edit > Undo and Redo, ⌘Z and ⇧⌘Z act on the editor that has the keyboard focus: the Markdown editor, the diagram source editor or the diagram inspector. Each editor keeps its own undo history, and the menu names the step where it can, such as Undo Typing or Undo Paste. The diagram inspector's history covers the changes since you opened the diagram there. In the Markdown document, all changes from one visit to a diagram are one step, Undo Diagram Change, so after you return to the document one undo removes them. Opening the diagram again starts a new inspector history. When an undo or redo makes the text the same as the saved file, the document is no longer marked as edited. For an untitled document, the text it started with counts as saved. Opening, reverting or reloading a file starts a new undo history in every editor. When another app changes an open file, for example another editor or `git checkout`, a document without unsaved changes reloads the new contents. If you have unsaved changes, macOS asks whether to keep your version or revert to the one on disk. The window follows a file that is moved or renamed. If the file is deleted or moved to the Trash, the window stays open and offers to save it again or close it. The app opens `.puml`, `.plantuml`, `.pu`, `.iuml` and `.wsd` files as PlantUML, `.mmd` and `.mermaid` files as Mermaid, `.md` and `.markdown` files as Markdown, and other plain text as PlantUML. Files must be UTF-8 text; the app explains why when it cannot open a file. Saving a document under a Markdown name turns it into a Markdown document, and the reverse. Saving a diagram under a PlantUML or Mermaid name renders it with that engine. Diagram > Render With shows the engine of the diagram file and lets you choose another: Mermaid (⌃⌘1) or PlantUML (⌃⌘2). In a Markdown document each fence names its engine, so the menu is disabled. Diagram > Return to Markdown Document (⌥⌘I) closes the inspector and ends the diagram selection; renderer settings are in the native Settings window. Markdown documents open in Milkdown's WYSIWYG editor, with native formatting controls integrated into the unified window toolbar. The toolbar follows the current selection and includes GFM formatting, table controls, and PlantUML and Mermaid buttons that add a ready-to-render diagram. Each fenced `plantuml` or `mermaid` block appears as a live diagram. Click a diagram to open its source in the adaptive native inspector while keeping the document visible; edits update the matching fence and its rendered diagram. Click elsewhere in the document or close the inspector to end the selection. The inspector is structured to host more selection-specific tools in future updates. The native PlantUML executable is preferred automatically. A local JAR plus Java remains available as a fallback in Settings, including for Intel Macs. When a JAR is set, the app uses it without downloading the native engine. Settings shows when the chosen engine or JAR is missing.
 
+## Debugging
+
+A debug build has a control server, so scripts and agents can drive the app without System Events. Release builds do not contain it. `./build-app.sh --debug` builds `Diagram Studio Debug.app` from a debug build. The server starts only when `DIAGRAMSTUDIO_DEBUG_PORT` is set; 0 lets the system choose the port. It listens on 127.0.0.1 only and prints the port to standard error. When `DIAGRAMSTUDIO_DEBUG_PORT_FILE` is set, it also writes the port to that file. The code is in `Sources/DiagramStudio/DebugControlServer.swift`.
+
+Each command is an HTTP `POST /<command>` with a JSON object as the body. The reply is a JSON object; a failed command has status 400 and an `error` key. Most commands take `window`, the window's `id`; without it they use the window of the last `focus` command, the key window, or else the front window.
+
+The app stays in the background while a script drives it, so you can keep typing in other apps. No command activates the app or brings a window to the front. Launch the executable directly or with `open -g -j`, never with a plain `open`, and do not use System Events or `osascript` to click or type. Keys and menu commands go straight to the window. Menu items that act on the first responder, such as Undo, Redo, Cut, Copy, Paste, Select All and Find, work in the background. The commands that SwiftUI routes to the key window, such as Render With, the zoom commands, Export, Print, Copy Diagram and Show Outline, are disabled while the app is in the background. The `document` command reads the renderer and zoom instead.
+
+| Command | Body | Reply |
+|---|---|---|
+| `windows` | | `active`, whether the app is active, and `windows`: each with `id`, `title`, `file`, `kind` (`plantuml`, `mermaid`, `markdown` or `window`), `key`, `main` and `edited` |
+| `focus` | `window`, `editor` | Makes the window the default for later commands, without activating the app. With `editor` (`markdown`, `source` or `preview`), that web view becomes the window's first responder, so keys go to it |
+| `key` | `window`, `key`, `modifiers`, `characters` | Sends a key down and up through the app, as typing does, so menu key equivalents and the web views get it. `key` is a character, such as `"z"`, or `return`, `tab`, `space`, `delete`, `forwardDelete`, `escape`, `left`, `right`, `up`, `down`, `home`, `end`, `pageUp` or `pageDown`. `modifiers` holds `cmd`, `shift`, `option` and `control`. `characters` overrides the typed characters |
+| `type` | `window`, `text` | Types each character as a key |
+| `menu` | `window`, `path` | The item's `title`, `enabled`, `state` and `keyEquivalent`. `path` is a list of titles, such as `["Edit", "Undo"]`. A trailing "…" may be left out, and Undo and Redo match "Undo Typing" and so on |
+| `perform-menu` | `window`, `path` | Chooses the item, as a click does; fails when it is disabled |
+| `eval` | `window`, `script`, `editor` | `results`: one per web view, with `editor` (`markdown`, `source` or `preview`) and `value` or `error`. The script is a function body, so use `return`; it may use `await`. `editor` limits the web views; the default is `all` |
+| `document` | `window` | The window, plus `text`, `renderer`, `previewZoom` (0 is Fit, null in a Markdown document), and the `undo` and `redo` menu items |
+| `open` | `path` | The new window |
+| `new` | `kind`: `plantuml`, `markdown` or `mermaid` | The new window |
+| `close` | `window`, `discard` | Closes the window. With `discard: true` it closes the document without saving and without asking |
+| `screenshot` | `window`, `path` | Captures the window also when it is in the background or covered. Writes a PNG to `path`, or returns it in `png` as base64 |
+| `quit` | | Quits the app |
+
+`Scripts/debug-client.sh` wraps curl. It reads the port from `DIAGRAMSTUDIO_DEBUG_PORT`, or from the port file. An example session:
+
+```sh
+./build-app.sh --debug
+export DIAGRAMSTUDIO_DEBUG_PORT=0 DIAGRAMSTUDIO_DEBUG_PORT_FILE=/tmp/diagramstudio-port
+"Diagram Studio Debug.app/Contents/MacOS/DiagramStudio" -ApplePersistenceIgnoreState YES &
+Scripts/debug-client.sh open '{"path": "/tmp/notes.md"}'      # {"id": 4711, "kind": "markdown", ...}
+Scripts/debug-client.sh focus '{"window": 4711, "editor": "markdown"}'
+Scripts/debug-client.sh type '{"window": 4711, "text": "Hello"}'
+Scripts/debug-client.sh perform-menu '{"window": 4711, "path": ["Edit", "Undo"]}'
+Scripts/debug-client.sh document '{"window": 4711}'
+Scripts/debug-client.sh eval '{"window": 4711, "editor": "markdown", "script": "return document.title"}'
+Scripts/debug-client.sh screenshot '{"window": 4711, "path": "/tmp/window.png"}'
+Scripts/debug-client.sh close '{"window": 4711, "discard": true}'
+Scripts/debug-client.sh quit
+```
+
+`-ApplePersistenceIgnoreState YES` keeps windows from earlier runs closed. `Scripts/check-debug-server.sh` runs a session like this and checks the results: it types into a Markdown document, undoes with Edit > Undo, checks the text and the edited state, and takes a screenshot. It also checks that the app never became active.
+
 ## Add another diagram engine
 
 Implement `DiagramRenderer` in `Sources/DiagramStudio/DiagramRenderer.swift` and register an instance in `RendererRegistry`. The protocol accepts source text and an appearance and returns SVG, keeping each engine isolated from the editor and preview. It also returns light PNG and PDF data for export. The Diagram > Render With menu lists the registered engines. `MermaidRenderer.swift` is an example of a JavaScript engine in a hidden web view. To render the engine's Markdown fences, add the fence language to `MarkdownDiagramParser.languages` and to `diagramLanguages` in `WebEditor/src/main.js`. For a file type, add a `DocumentKind` in `Sources/DiagramStudioCore/DocumentKind.swift`, its content type, and the type in `Resources/Info.plist` and in `QLSupportedContentTypes` in `Resources/QuickLook/Info.plist`. Render errors that start with `Line N:` mark that line in the source editor.

@@ -1,0 +1,526 @@
+#if DEBUG
+import AppKit
+import Network
+import WebKit
+
+/// A small HTTP server that lets scripts and agents drive a debug build. It
+/// lists windows, sends key events and menu commands, runs JavaScript in the
+/// editors, reads document state and takes screenshots. It starts only when
+/// `DIAGRAMSTUDIO_DEBUG_PORT` is set, and only listens on 127.0.0.1. Release
+/// builds do not contain it. README.md describes the commands.
+///
+/// Each request is `POST /<command>` with a JSON object as the body. The reply
+/// is a JSON object, with an `error` key and status 400 when the command fails.
+@MainActor
+final class DebugControlServer {
+    private static var server: DebugControlServer?
+    private static var windows: [DebugWindowEntry] = []
+
+    private let listener: NWListener
+
+    /// Starts the server when the environment asks for it. An empty port
+    /// means no server, and 0 lets the system choose the port.
+    static func startIfRequested() {
+        let environment = ProcessInfo.processInfo.environment
+        guard let value = environment["DIAGRAMSTUDIO_DEBUG_PORT"], !value.isEmpty else { return }
+        guard let number = UInt16(value), let port = NWEndpoint.Port(rawValue: number) else {
+            FileHandle.standardError.write(Data("Debug control: invalid port \(value)\n".utf8))
+            return
+        }
+        do {
+            server = try DebugControlServer(port: port, portFile: environment["DIAGRAMSTUDIO_DEBUG_PORT_FILE"])
+        } catch {
+            FileHandle.standardError.write(Data("Debug control: could not listen: \(error)\n".utf8))
+        }
+    }
+
+    /// Lets the server read the model and preview zoom of a document window.
+    /// Revert and reloads replace the model, so the view registers again.
+    static func register(_ hostWindow: WeakWindow, model: DiagramDocumentModel, previewZoom: @escaping @MainActor () -> CGFloat) {
+        windows.removeAll { $0.hostWindow == nil || $0.hostWindow === hostWindow }
+        windows.append(DebugWindowEntry(hostWindow: hostWindow, model: model, previewZoom: previewZoom))
+    }
+
+    private init(port: NWEndpoint.Port, portFile: String?) throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: port)
+        parameters.allowLocalEndpointReuse = true
+        listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .main)
+            Self.receive(on: connection, buffer: Data())
+        }
+        listener.stateUpdateHandler = { [listener] state in
+            switch state {
+            case .ready:
+                let bound = listener.port?.rawValue ?? 0
+                FileHandle.standardError.write(Data("Debug control listening on 127.0.0.1:\(bound)\n".utf8))
+                if let portFile, !portFile.isEmpty { try? "\(bound)\n".write(toFile: portFile, atomically: true, encoding: .utf8) }
+            case .failed(let error):
+                FileHandle.standardError.write(Data("Debug control failed: \(error)\n".utf8))
+            default:
+                break
+            }
+        }
+        listener.start(queue: .main)
+    }
+
+    // MARK: HTTP
+
+    /// Reads until the headers and the body of one request have arrived, then
+    /// answers it and closes the connection.
+    private nonisolated static func receive(on connection: NWConnection, buffer: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, isComplete, error in
+            var buffer = buffer
+            if let data { buffer.append(data) }
+            if let request = HTTPRequest(buffer) {
+                Task { @MainActor in
+                    let (status, body) = await respond(to: request)
+                    send(status: status, body: body, on: connection)
+                }
+            } else if isComplete || error != nil || buffer.count > 64 << 20 {
+                connection.cancel()
+            } else {
+                receive(on: connection, buffer: buffer)
+            }
+        }
+    }
+
+    private nonisolated static func send(status: Int, body: [String: Any], on connection: NWConnection) {
+        let json = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])) ?? Data("{}".utf8)
+        let reason = status == 200 ? "OK" : status == 404 ? "Not Found" : "Bad Request"
+        let head = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: application/json\r\nContent-Length: \(json.count)\r\nConnection: close\r\n\r\n"
+        connection.send(content: Data(head.utf8) + json, completion: .contentProcessed { _ in connection.cancel() })
+    }
+
+    private static func respond(to request: HTTPRequest) async -> (Int, [String: Any]) {
+        let command = request.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let handler = commands[command] else { return (404, ["error": "Unknown command \(command). Commands: \(commands.keys.sorted().joined(separator: ", "))"]) }
+        guard let arguments = (request.body.isEmpty ? [:] : try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any] else {
+            return (400, ["error": "The body must be a JSON object."])
+        }
+        do { return (200, try await handler(arguments)) }
+        catch { return (400, ["error": "\(error)"]) }
+    }
+
+    // MARK: Commands
+
+    // No command activates the app or orders a window front, so the user can
+    // keep typing in other apps while a script runs. Keys and menu commands go
+    // straight to the window, also while the app is in the background.
+    private static let commands: [String: @MainActor ([String: Any]) async throws -> [String: Any]] = [
+        "windows": { _ in ["active": NSApp.isActive, "windows": visibleWindows.map(describe)] },
+        "focus": { arguments in
+            let window = try targetWindow(arguments)
+            focusedWindow = window
+            window.makeKey()
+            if let editor = arguments["editor"] as? String {
+                guard let view = webViews(in: window).first(where: { editorName($0) == editor }) else { throw DebugError("No \(editor) editor in the window.") }
+                window.makeFirstResponder(view)
+            }
+            return describe(window)
+        },
+        "key": { arguments in
+            guard let key = arguments["key"] as? String else { throw DebugError("Give a key, such as \"z\" or \"return\".") }
+            let window = try targetWindow(arguments)
+            try sendKey(key, modifiers: arguments["modifiers"] as? [String] ?? [], characters: arguments["characters"] as? String, to: window)
+            return [:]
+        },
+        "type": { arguments in
+            guard let text = arguments["text"] as? String else { throw DebugError("Give the text to type.") }
+            let window = try targetWindow(arguments)
+            for character in text {
+                let key = ["\n": "return", "\t": "tab", " ": "space"][character] ?? String(character)
+                try sendKey(key, modifiers: [], characters: KeyCodes.named[key] == nil ? String(character) : nil, to: window)
+            }
+            return [:]
+        },
+        "menu": { arguments in
+            let item = try menuItem(arguments)
+            return describe(item, in: try? targetWindow(arguments))
+        },
+        "perform-menu": { arguments in
+            let item = try menuItem(arguments)
+            try perform(item, in: try? targetWindow(arguments))
+            return describe(item, in: try? targetWindow(arguments))
+        },
+        "eval": { arguments in
+            guard let script = arguments["script"] as? String else { throw DebugError("Give a script.") }
+            let window = try targetWindow(arguments)
+            let editor = arguments["editor"] as? String ?? "all"
+            var results: [[String: Any]] = []
+            for view in webViews(in: window) where editor == "all" || editorName(view) == editor {
+                do {
+                    let value = try await view.callAsyncJavaScript(script, contentWorld: .page)
+                    results.append(["editor": editorName(view), "value": jsonValue(value)])
+                } catch {
+                    results.append(["editor": editorName(view), "error": "\(error)"])
+                }
+            }
+            return ["results": results]
+        },
+        "document": { arguments in
+            let window = try targetWindow(arguments)
+            var state = describe(window)
+            if let entry = entry(for: window), let model = entry.model {
+                state["text"] = model.document.text
+                state["renderer"] = model.selectedRenderer
+                state["previewZoom"] = model.isMarkdownDocument ? NSNull() : entry.previewZoom()
+            }
+            for (key, title) in [("undo", "Undo"), ("redo", "Redo")] {
+                if let item = try? menuItem(["path": ["Edit", title]]) { state[key] = describe(item, in: window) }
+            }
+            return state
+        },
+        "open": { arguments in
+            guard let path = arguments["path"] as? String else { throw DebugError("Give a path.") }
+            let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+            let document = try await NSDocumentController.shared.openDocument(withContentsOf: url, display: true).0
+            return describe(try await documentWindow(document))
+        },
+        "new": { arguments in
+            let titles = ["plantuml": "New", "markdown": "New Markdown Document", "mermaid": "New Mermaid Diagram"]
+            let kind = arguments["kind"] as? String ?? "plantuml"
+            guard let title = titles[kind] else { throw DebugError("The kind must be plantuml, markdown or mermaid.") }
+            let before = Set(NSDocumentController.shared.documents.map(ObjectIdentifier.init))
+            try perform(try menuItem(["path": ["File", title]]), in: nil)
+            for _ in 0..<100 {
+                if let document = NSDocumentController.shared.documents.first(where: { !before.contains(ObjectIdentifier($0)) }) {
+                    return describe(try await documentWindow(document))
+                }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            throw DebugError("No new document appeared.")
+        },
+        "close": { arguments in
+            let window = try targetWindow(arguments)
+            if arguments["discard"] as? Bool == true, let document = NSDocumentController.shared.document(for: window) {
+                // Closing the document directly skips autosave and the sheet
+                // about unsaved changes.
+                document.close()
+            } else {
+                window.performClose(nil)
+            }
+            return [:]
+        },
+        "screenshot": { arguments in
+            let png = try await screenshot(try targetWindow(arguments))
+            if let path = arguments["path"] as? String {
+                try png.write(to: URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
+                return ["path": path]
+            }
+            return ["png": png.base64EncodedString()]
+        },
+        "quit": { _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
+            return [:]
+        },
+    ]
+
+    // MARK: Windows
+
+    /// The window of the last `focus` command.
+    private static weak var focusedWindow: NSWindow?
+
+    private static var visibleWindows: [NSWindow] {
+        NSApp.orderedWindows.filter { $0.isVisible && $0.windowNumber > 0 }
+    }
+
+    /// The window that `window` names, or else the focused, key or front window.
+    private static func targetWindow(_ arguments: [String: Any]) throws -> NSWindow {
+        if let number = arguments["window"] as? Int {
+            guard let window = NSApp.window(withWindowNumber: number) else { throw DebugError("No window \(number).") }
+            return window
+        }
+        let focused = focusedWindow.flatMap { $0.isVisible ? $0 : nil }
+        guard let window = focused ?? NSApp.keyWindow ?? NSApp.mainWindow ?? visibleWindows.first else { throw DebugError("No window is open.") }
+        return window
+    }
+
+    private static func entry(for window: NSWindow) -> DebugWindowEntry? {
+        windows.last { $0.hostWindow?.window === window }
+    }
+
+    private static func describe(_ window: NSWindow) -> [String: Any] {
+        let document = NSDocumentController.shared.document(for: window)
+        let kind = entry(for: window)?.model.map { String(describing: $0.document.kind).lowercased() } ?? (document == nil ? "window" : "document")
+        return ["id": window.windowNumber, "title": window.title, "file": document?.fileURL?.path ?? NSNull(), "kind": kind,
+                "key": window.isKeyWindow, "main": window.isMainWindow, "edited": document?.isDocumentEdited ?? window.isDocumentEdited]
+    }
+
+    /// The window of a document that just opened, once its view has
+    /// registered the model. SwiftUI adds them a moment later.
+    private static func documentWindow(_ document: NSDocument) async throws -> NSWindow {
+        for _ in 0..<150 {
+            if let window = document.windowControllers.first?.window, window.isVisible, entry(for: window) != nil { return window }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        throw DebugError("The document has no window.")
+    }
+
+    // MARK: Keys
+
+    /// Sends a key down and key up to the window, as AppKit does for a typed
+    /// key: a key with ⌘ or ⌃ goes to the window's views, then to the menus,
+    /// and otherwise to the focused view. NSApp would send keys only to the
+    /// key window of the active app.
+    private static func sendKey(_ key: String, modifiers: [String], characters: String?, to window: NSWindow) throws {
+        var flags: NSEvent.ModifierFlags = []
+        for modifier in modifiers {
+            switch modifier.lowercased() {
+            case "cmd", "command": flags.insert(.command)
+            case "shift": flags.insert(.shift)
+            case "option", "alt", "opt": flags.insert(.option)
+            case "control", "ctrl": flags.insert(.control)
+            default: throw DebugError("Unknown modifier \(modifier). Use cmd, shift, option or control.")
+            }
+        }
+        guard let (keyCode, base, special) = KeyCodes.lookup(key) else { throw DebugError("Unknown key \(key).") }
+        if special.contains(.function) { flags.formUnion(special) }
+        let typed = characters ?? (flags.contains(.shift) ? base.uppercased() : base)
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard var event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: window.windowNumber, context: nil, characters: typed,
+                                               charactersIgnoringModifiers: flags.contains(.shift) ? typed : base, isARepeat: false, keyCode: keyCode)
+            else { throw DebugError("Could not create the key event.") }
+            // The app's event monitor, which this path skips, turns ⌘= into ⌘+.
+            event = PreviewZoom.zoomInEvent(for: event) ?? event
+            if type == .keyDown, !flags.isDisjoint(with: [.command, .control]) {
+                if window.performKeyEquivalent(with: event) { continue }
+                if let item = NSApp.mainMenu.flatMap({ menuItem(for: event, in: $0) }), isEnabled(item, in: window) {
+                    try perform(item, in: window)
+                    continue
+                }
+            }
+            window.sendEvent(event)
+        }
+    }
+
+    // MARK: Menus
+
+    /// The item at a path of titles, such as ["Edit", "Undo"]. A title that
+    /// ends in "…" may leave it out. Undo and Redo match their changing
+    /// titles, such as "Undo Typing".
+    private static func menuItem(_ arguments: [String: Any]) throws -> NSMenuItem {
+        guard let path = arguments["path"] as? [String], !path.isEmpty else { throw DebugError("Give a menu path, such as [\"Edit\", \"Undo\"].") }
+        guard var menu = NSApp.mainMenu else { throw DebugError("The app has no main menu.") }
+        for (depth, title) in path.enumerated() {
+            update(menu)
+            guard let item = menu.items.first(where: { matches($0.title, title) }) else {
+                throw DebugError("No menu item \(title) in \(menu.title.isEmpty ? "the menu bar" : menu.title). Items: \(menu.items.map(\.title).filter { !$0.isEmpty })")
+            }
+            if depth == path.count - 1 { return item }
+            guard let submenu = item.submenu else { throw DebugError("\(title) has no submenu.") }
+            menu = submenu
+        }
+        throw DebugError("No menu item.")
+    }
+
+    /// SwiftUI fills in its items when a menu is about to show.
+    private static func update(_ menu: NSMenu) {
+        menu.delegate?.menuNeedsUpdate?(menu)
+        menu.update()
+    }
+
+    private static func matches(_ itemTitle: String, _ title: String) -> Bool {
+        if itemTitle == title || itemTitle == title + "…" { return true }
+        return (title == "Undo" || title == "Redo") && itemTitle.hasPrefix(title)
+    }
+
+    /// The menu item whose key equivalent matches a key event.
+    private static func menuItem(for event: NSEvent, in menu: NSMenu) -> NSMenuItem? {
+        update(menu)
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        let key = (event.charactersIgnoringModifiers ?? "").lowercased()
+        for item in menu.items where !item.isHidden {
+            if let submenu = item.submenu {
+                if let found = menuItem(for: event, in: submenu) { return found }
+                continue
+            }
+            guard !item.keyEquivalent.isEmpty else { continue }
+            var mask = item.keyEquivalentModifierMask.intersection([.command, .shift, .option, .control])
+            if item.keyEquivalent != item.keyEquivalent.lowercased() { mask.insert(.shift) }
+            if item.keyEquivalent.lowercased() == key && mask == flags { return item }
+        }
+        return nil
+    }
+
+    /// The object that handles an action sent to the first responder of the
+    /// window, found the way AppKit finds it for the key window.
+    private static func target(for action: Selector, in window: NSWindow) -> AnyObject? {
+        var responder = window.firstResponder
+        while let current = responder {
+            if current.responds(to: action) { return current }
+            responder = current.nextResponder
+        }
+        let others: [AnyObject?] = [window.delegate, window.windowController, NSDocumentController.shared.document(for: window), NSApp, NSApp.delegate, NSDocumentController.shared]
+        return others.compactMap { $0 }.first { $0.responds(to: action) }
+    }
+
+    /// Whether the item is enabled for the window. AppKit checks items that
+    /// go to the first responder against the key window only, so this asks
+    /// the window's responders directly. Validation also updates titles,
+    /// such as "Undo Typing".
+    private static func isEnabled(_ item: NSMenuItem, in window: NSWindow?) -> Bool {
+        guard item.target == nil, let action = item.action, let window else { return item.isEnabled }
+        guard let target = target(for: action, in: window) else { return false }
+        if let validator = target as? NSMenuItemValidation { return validator.validateMenuItem(item) }
+        if let validator = target as? NSUserInterfaceValidations { return validator.validateUserInterfaceItem(item) }
+        return true
+    }
+
+    /// Chooses the item, as a click does. Items without a target go to the
+    /// window's responders. SwiftUI's items act on the window that SwiftUI
+    /// considers focused.
+    private static func perform(_ item: NSMenuItem, in window: NSWindow?) throws {
+        guard isEnabled(item, in: window) else { throw DebugError("The menu item \(item.title) is disabled.") }
+        if item.target == nil, let action = item.action, let window {
+            NSApp.sendAction(action, to: target(for: action, in: window), from: item)
+        } else if let menu = item.menu {
+            menu.performActionForItem(at: menu.index(of: item))
+        }
+    }
+
+    private static func describe(_ item: NSMenuItem, in window: NSWindow?) -> [String: Any] {
+        let enabled = isEnabled(item, in: window)
+        let state = item.state == .on ? "on" : item.state == .mixed ? "mixed" : "off"
+        return ["title": item.title, "enabled": enabled, "state": state, "keyEquivalent": item.keyEquivalent]
+    }
+
+    // MARK: Web views
+
+    private static func webViews(in window: NSWindow) -> [WKWebView] {
+        func collect(_ view: NSView) -> [WKWebView] {
+            if let webView = view as? WKWebView { return [webView] }
+            return view.subviews.flatMap(collect)
+        }
+        return window.contentView.map(collect) ?? []
+    }
+
+    /// "markdown" for Milkdown, "source" for CodeMirror and "preview" for a
+    /// diagram file's preview.
+    private static func editorName(_ view: WKWebView) -> String {
+        switch view {
+        case is SourceEditorWebView: "source"
+        case is EditorWebView: "markdown"
+        default: "preview"
+        }
+    }
+
+    private static func jsonValue(_ value: Any?) -> Any {
+        guard let value, !(value is NSNull) else { return NSNull() }
+        if JSONSerialization.isValidJSONObject([value]) { return value }
+        return "\(value)"
+    }
+
+    // MARK: Screenshots
+
+    /// The window as the window server shows it, also when other windows
+    /// cover it. Otherwise the window's own drawing, which can miss parts.
+    private static func screenshot(_ window: NSWindow) async throws -> Data {
+        if let image = windowServerImage(window), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+            return png
+        }
+        return try await drawnImage(window)
+    }
+
+    /// CGWindowListCreateImage is unavailable in the macOS 15 SDK but still
+    /// works, and needs no permission for the app's own windows. ScreenCaptureKit
+    /// would ask for screen recording permission.
+    private static func windowServerImage(_ window: NSWindow) -> CGImage? {
+        typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        let createImage = unsafeBitCast(symbol, to: CreateImage.self)
+        // The window only (kCGWindowListOptionIncludingWindow), without its
+        // shadow (kCGWindowImageBoundsIgnoreFraming).
+        return createImage(.null, 1 << 3, UInt32(window.windowNumber), 1 << 0)?.takeRetainedValue()
+    }
+
+    /// Draws the window's views, then the web views on top, because web views
+    /// draw in another process. SwiftUI content may not draw this way.
+    private static func drawnImage(_ window: NSWindow) async throws -> Data {
+        guard let frameView = window.contentView?.superview ?? window.contentView,
+              let bitmap = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds) else { throw DebugError("Could not draw the window.") }
+        frameView.cacheDisplay(in: frameView.bounds, to: bitmap)
+        for webView in webViews(in: window) where !webView.isHiddenOrHasHiddenAncestor && webView.visibleRect.width > 0 {
+            let configuration = WKSnapshotConfiguration()
+            configuration.rect = webView.visibleRect
+            let image = try await webView.takeSnapshot(configuration: configuration)
+            let rect = webView.convert(webView.visibleRect, to: frameView)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+            let flipped = frameView.isFlipped ? NSRect(x: rect.minX, y: frameView.bounds.height - rect.maxY, width: rect.width, height: rect.height) : rect
+            image.draw(in: flipped)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { throw DebugError("Could not encode the PNG.") }
+        return png
+    }
+}
+
+/// A document window's model, as the window's view registered it.
+private struct DebugWindowEntry {
+    weak var hostWindow: WeakWindow?
+    weak var model: DiagramDocumentModel?
+    let previewZoom: @MainActor () -> CGFloat
+}
+
+private struct DebugError: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+/// One HTTP/1.1 request with its body, once all of it has arrived.
+private struct HTTPRequest {
+    let path: String
+    let body: Data
+
+    init?(_ data: Data) {
+        guard let end = data.range(of: Data("\r\n\r\n".utf8)),
+              let head = String(data: data[..<end.lowerBound], encoding: .utf8) else { return nil }
+        let lines = head.components(separatedBy: "\r\n")
+        let requestLine = lines[0].split(separator: " ")
+        guard requestLine.count >= 2 else { return nil }
+        let length = lines.dropFirst().compactMap { line -> Int? in
+            let parts = line.split(separator: ":", maxSplits: 1)
+            guard parts.count == 2, parts[0].lowercased() == "content-length" else { return nil }
+            return Int(parts[1].trimmingCharacters(in: .whitespaces))
+        }.first ?? 0
+        guard data.count - end.upperBound >= length else { return nil }
+        path = String(requestLine[1])
+        body = data.subdata(in: end.upperBound..<end.upperBound + length)
+    }
+}
+
+/// Virtual key codes of a US keyboard, and the characters of special keys.
+private enum KeyCodes {
+    static let characters: [Character: UInt16] = [
+        "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14,
+        "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26, "-": 27,
+        "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41,
+        "\\": 42, ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "`": 50,
+    ]
+
+    static let named: [String: (UInt16, Int)] = [
+        "return": (36, 0x0D), "tab": (48, 0x09), "space": (49, 0x20), "delete": (51, 0x7F), "escape": (53, 0x1B),
+        "forwardDelete": (117, NSDeleteFunctionKey), "home": (115, NSHomeFunctionKey), "end": (119, NSEndFunctionKey),
+        "pageUp": (116, NSPageUpFunctionKey), "pageDown": (121, NSPageDownFunctionKey),
+        "left": (123, NSLeftArrowFunctionKey), "right": (124, NSRightArrowFunctionKey),
+        "down": (125, NSDownArrowFunctionKey), "up": (126, NSUpArrowFunctionKey),
+    ]
+
+    /// The key code, the unshifted characters and the flags that the system
+    /// adds for the key, such as `.function` for arrow keys.
+    static func lookup(_ key: String) -> (UInt16, String, NSEvent.ModifierFlags)? {
+        if let (code, scalar) = named[key], let unicode = Unicode.Scalar(scalar) {
+            var flags: NSEvent.ModifierFlags = scalar >= 0xF700 ? .function : []
+            if (123...126).contains(code) { flags.insert(.numericPad) }
+            return (code, String(Character(unicode)), flags)
+        }
+        guard key.count == 1, let character = key.first else { return nil }
+        // Other characters, such as "é", keep key code 0; the focused view
+        // reads the characters.
+        return (characters[Character(character.lowercased())] ?? 0, key.lowercased() == key ? key : key.lowercased(), [])
+    }
+}
+#endif

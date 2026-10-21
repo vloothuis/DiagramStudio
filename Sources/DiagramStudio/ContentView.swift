@@ -323,6 +323,9 @@ struct ContentView: View {
         }
         adoptUntitledFileType()
         watchFile()
+        #if DEBUG
+        DebugControlServer.register(hostWindow, model: model, previewZoom: { previewZoom })
+        #endif
         await model.prepareRenderer()
     }
 
