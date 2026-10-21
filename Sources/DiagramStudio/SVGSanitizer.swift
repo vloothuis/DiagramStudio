@@ -89,7 +89,7 @@ enum SVGSanitizer {
         let local = qualified.split(separator: ":").last.map(String.init) ?? qualified
         if local.hasPrefix("on") || removedAttributes.contains(local) || qualified == "xml:base" { return nil }
         if local == "href" || local == "src" { return isAllowedReference(value, element: element) ? value : nil }
-        if value.range(of: #"(?i)url\(|image-set\(|@import|\\[0-9a-f]"#, options: .regularExpression) != nil { return cleanCSS(value) }
+        if value.range(of: #"(?i)url\(|image-set\(|@import|\\"#, options: .regularExpression) != nil { return cleanCSS(value) }
         return value
     }
 
@@ -109,10 +109,10 @@ enum SVGSanitizer {
     }
 
     /// Removes stylesheet imports and every `url()` that does not point
-    /// inside the SVG. CSS with escaped characters, which could hide a URL,
-    /// is removed entirely; diagram engines do not write it.
+    /// inside the SVG. CSS with any escape, which could hide a URL as in
+    /// `u\rl(`, is removed entirely; diagram engines do not write it.
     static func cleanCSS(_ css: String) -> String {
-        if css.range(of: #"\\[0-9A-Fa-f]"#, options: .regularExpression) != nil { return "" }
+        if css.contains("\\") { return "" }
         return css
             .replacingOccurrences(of: #"(?i)@import[^;]*;?"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)url\(\s*+(?!['"]?\s*#)(?:"[^"]*"|'[^']*'|[^)]*)\s*\)"#, with: "none", options: .regularExpression)

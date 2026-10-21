@@ -99,5 +99,7 @@ struct SVGSanitizerTests {
         #expect(SVGSanitizer.cleanCSS("background:url( \"https://x\" )") == "background:none")
         #expect(SVGSanitizer.cleanCSS("@import 'x.css'; a{}") == " a{}")
         #expect(SVGSanitizer.cleanCSS("a{background:\\75rl(x)}") == "")
+        #expect(SVGSanitizer.cleanCSS("a{background:u\\rl(https://x)}") == "")
+        #expect(SVGSanitizer.cleanAttribute("style", value: "fill:u\\rl(https://x)", element: "rect") == "")
     }
 }
