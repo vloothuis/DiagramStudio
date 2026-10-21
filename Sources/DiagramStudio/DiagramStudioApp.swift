@@ -222,6 +222,7 @@ struct DiagramStudioApp: App {
             // Edit > Find, Spelling and Grammar, Substitutions, Transformations
             // and Speech. The editors' web views handle these commands.
             TextEditingCommands()
+            CommandGroup(after: .appInfo) { AcknowledgementsButton() }
             CommandGroup(after: .newItem) {
                 NewMarkdownDocumentButton()
                 NewMermaidDiagramButton()
@@ -246,5 +247,13 @@ struct DiagramStudioApp: App {
         Settings {
             SettingsView().frame(width: 520, height: 520)
         }
+        // The app menu opens it, so the Window menu does not list it. The
+        // link in the About panel opens it through its URL; see Credits.rtf.
+        Window("Acknowledgements", id: AcknowledgementsView.windowID) {
+            AcknowledgementsView()
+        }
+        .defaultSize(width: 820, height: 560)
+        .commandsRemoved()
+        .handlesExternalEvents(matching: [AcknowledgementsView.urlHost])
     }
 }
