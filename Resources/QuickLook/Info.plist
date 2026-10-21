@@ -5,7 +5,7 @@
 	<key>CFBundleExecutable</key>
 	<string>DiagramStudioQuickLook</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.codex.diagramstudio.quicklook</string>
+	<string>com.adaptiveconstant.diagramstudio.quicklook</string>
 	<key>CFBundleName</key>
 	<string>Diagram Studio Quick Look</string>
 	<key>CFBundleDisplayName</key>
@@ -15,9 +15,9 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0</string>
+	<string>0.1.0</string>
 	<key>CFBundleVersion</key>
-	<string>0</string>
+	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSExtension</key>

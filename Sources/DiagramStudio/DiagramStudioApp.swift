@@ -158,6 +158,8 @@ struct DiagramStudioApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
 
     init() {
+        // A development build from `swift run` has no bundle identifier.
+        if Bundle.main.bundleIdentifier != nil { LegacyIdentifier.migrate() }
         PlantUMLServerProcesses.terminateOrphans()
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
             PlantUMLServerProcesses.shared.terminate()
