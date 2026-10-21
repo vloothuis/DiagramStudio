@@ -126,6 +126,23 @@ private struct ExportMenu: View {
     }
 }
 
+/// File > Share shares the document's file, or the diagram that Copy
+/// Diagram copies as a PNG or PDF file. Untitled documents have no file
+/// to share.
+private struct ShareMenu: View {
+    @FocusedValue(\.documentActions) private var actions
+
+    var body: some View {
+        Menu("Share") {
+            ForEach(DiagramShare.Item.allCases, id: \.self) { item in
+                Button(item.menuTitle) { actions?.share(item) }
+                    .disabled(actions?.canShare(item) != true)
+            }
+        }
+        .disabled(actions == nil)
+    }
+}
+
 /// Diagram > Return to Markdown Document closes the inspector of the active
 /// window. ⌥⌘I is the shortcut that hides the inspector in Apple's apps.
 private struct ReturnToDocumentButton: View {
@@ -207,7 +224,10 @@ struct DiagramStudioApp: App {
                 Divider()
                 ZoomButtons()
             }
-            CommandGroup(replacing: .importExport) { ExportMenu() }
+            CommandGroup(replacing: .importExport) {
+                ExportMenu()
+                ShareMenu()
+            }
             CommandMenu("Diagram") {
                 RendererMenu()
                 Divider()

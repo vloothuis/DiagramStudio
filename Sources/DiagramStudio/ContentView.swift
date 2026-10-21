@@ -42,6 +42,8 @@ struct ContentView: View {
     @StateObject private var copier = DiagramCopier()
     @State private var printer = DocumentPrinter()
     @State private var printError: String?
+    @State private var sharer = DiagramSharer()
+    @State private var shareError: String?
     /// The window's appearance. Diagrams render dark in a dark window.
     @Environment(\.colorScheme) private var colorScheme
 
@@ -58,7 +60,10 @@ struct ContentView: View {
             selectionInspector
                 .inspectorColumnWidth(min: 280, ideal: 360, max: 560)
         }
-        .toolbar { markdownToolbar }
+        .toolbar {
+            markdownToolbar
+            shareToolbarItem
+        }
         .toolbarRole(.editor)
         // Dropped documents open in their own windows. The web views handle
         // drops on the editors and the preview themselves.
@@ -259,6 +264,7 @@ struct ContentView: View {
             selectedRenderer: model.selectedRenderer,
             canCopyDiagram: model.copyableDiagram != nil,
             canPrint: model.printContent != nil,
+            canShareDocument: model.fileURL != nil,
             canReturnToDocument: isSelectionInspectorPresented,
             previewZoom: showsPreview ? CGFloat(previewZoom) : nil,
             export: { exporter.export($0) },
@@ -267,7 +273,14 @@ struct ContentView: View {
             print: { printDocument() },
             selectRenderer: { model.selectRenderer($0) },
             returnToDocument: { isSelectionInspectorPresented = false },
-            setPreviewZoom: { previewZoom = $0 })
+            setPreviewZoom: { previewZoom = $0 },
+            share: { share($0) })
+    }
+
+    /// Shows the share picker for the document's file or for the diagram
+    /// that Copy Diagram copies.
+    private func share(_ item: DiagramShare.Item) {
+        sharer.share(item, content: DiagramShare(model: model), registry: model.registry, document: hostWindow.document, window: hostWindow.window) { shareError = $0 }
     }
 
     /// Whether a diagram file's preview shows a diagram that can zoom.
@@ -287,6 +300,9 @@ struct ContentView: View {
             .alert("Print", isPresented: Binding(get: { printError != nil }, set: { if !$0 { printError = nil } })) {
                 Button("OK") { printError = nil }
             } message: { Text(printError ?? "") }
+            .alert("Share", isPresented: Binding(get: { shareError != nil }, set: { if !$0 { shareError = nil } })) {
+                Button("OK") { shareError = nil }
+            } message: { Text(shareError ?? "") }
             .alert("Download pandoc?", isPresented: Binding(get: { pandocPrompt != nil }, set: { if !$0 { pandocPrompt = nil } }), presenting: pandocPrompt) { format in
                 Button("Download") { pandocDownloadExport = format }
                 Button("Cancel", role: .cancel) {}
@@ -433,6 +449,23 @@ struct ContentView: View {
                 }
                 .help("Insert a ready-to-render Mermaid diagram")
             }
+        }
+    }
+
+    /// Share offers the document's file and the diagram that Copy Diagram
+    /// copies, in every window. See `DiagramSharer` for where the picker opens.
+    private var shareToolbarItem: some ToolbarContent {
+        let actions = documentActions
+        return ToolbarItem(placement: .primaryAction) {
+            Menu {
+                ForEach(DiagramShare.Item.allCases, id: \.self) { item in
+                    Button(item.menuTitle) { share(item) }.disabled(!actions.canShare(item))
+                }
+            } label: {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
+            .help("Share the document or the diagram")
+            .disabled(!DiagramShare.Item.allCases.contains(where: actions.canShare))
         }
     }
 

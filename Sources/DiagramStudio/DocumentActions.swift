@@ -10,6 +10,8 @@ struct DocumentActions {
     var selectedRenderer: String
     var canCopyDiagram: Bool
     var canPrint: Bool
+    /// Whether the document has a file to share. Untitled documents have none.
+    var canShareDocument: Bool
     /// Whether the inspector is open, for example with a selected diagram.
     var canReturnToDocument: Bool
     /// The zoom of a diagram file's preview, or nil when no diagram shows.
@@ -25,6 +27,13 @@ struct DocumentActions {
     /// Closes the inspector, which ends the diagram selection.
     var returnToDocument: @MainActor () -> Void
     var setPreviewZoom: @MainActor (CGFloat) -> Void
+    /// Shows the share picker for the document or the diagram that Copy
+    /// Diagram copies.
+    var share: @MainActor (DiagramShare.Item) -> Void
+
+    func canShare(_ item: DiagramShare.Item) -> Bool {
+        item == .document ? canShareDocument : canCopyDiagram
+    }
 }
 
 private struct DocumentActionsKey: FocusedValueKey {
