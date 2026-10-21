@@ -3,7 +3,7 @@ import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/classic.css'
 import { SchemaReady, commandsCtx, editorViewCtx, editorViewOptionsCtx, parserCtx, prosePluginsCtx } from '@milkdown/kit/core'
-import { isHistoryTransaction, redo as proseRedo, redoDepth as proseRedoDepth, undo as proseUndo, undoDepth as proseUndoDepth } from '@milkdown/kit/prose/history'
+import { closeHistory, isHistoryTransaction, redo as proseRedo, redoDepth as proseRedoDepth, undo as proseUndo, undoDepth as proseUndoDepth } from '@milkdown/kit/prose/history'
 import { keymap as proseKeymap } from '@milkdown/kit/prose/keymap'
 import { NodeSelection, Plugin, TextSelection } from '@milkdown/kit/prose/state'
 import { $view, replaceAll } from '@milkdown/kit/utils'
@@ -39,7 +39,7 @@ import {
 } from '@milkdown/kit/preset/gfm'
 import { wrapInHeadingCommand } from '@milkdown/kit/preset/commonmark'
 import './style.css'
-import { Compartment, EditorSelection, EditorState, StateEffect, StateField } from '@codemirror/state'
+import { Annotation, Compartment, EditorSelection, EditorState, StateEffect, StateField } from '@codemirror/state'
 import { EditorView, Decoration, keymap, lineNumbers, highlightActiveLine, highlightSpecialChars, placeholder, drawSelection } from '@codemirror/view'
 import { autocompletion } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands'
@@ -51,7 +51,7 @@ import { plantUMLCompletions, snippetText, templates } from './plantuml-completi
 import { mermaidCompletions, mermaidTemplates, mermaidTokenizer } from './mermaid-language.js'
 import { matchHeading, sectionAt } from './outline.js'
 import { codeMirrorKillKeymap, createKillRing, proseMirrorKillBindings } from './kill-ring.js'
-import { codeMirrorChangeName, createDiagramChanges, createUndoNames, proseMirrorChangeName } from './undo-history.js'
+import { codeMirrorChangeName, commandChangeName, createDiagramChanges, createPendingName, createUndoNames, inputChangeName, keyChangeName, proseMirrorChangeName } from './undo-history.js'
 import { createViewStateReporter, holdScrollPosition, normalizeViewState } from './view-state.js'
 import { createFindQuery, createFinder } from './find-bar.js'
 import { findInMarkdown, markdownFindStatus, markdownQuery, markdownSearch, replaceAllInMarkdown, replaceInMarkdown, setMarkdownQuery } from './markdown-find.js'
@@ -159,7 +159,7 @@ function sourceEditorState(source, selection) {
       // automatic substitutions such as smart quotes in its text.
       // Edit > Find shows the shared find bar as CodeMirror's search panel.
       // The menu has the Find keys, so the page leaves them to it.
-      lineNumbers(), history(), sourceSearch, keymap.of([...codeMirrorKillKeymap(killRing), ...sourceSearchKeymap, ...defaultKeymap, ...historyKeymap]),
+      lineNumbers(), history(), sourceSearch, sourceNamedChanges, keymap.of([...codeMirrorKillKeymap(killRing), ...sourceSearchKeymap, ...defaultKeymap, ...historyKeymap]),
       highlightSpecialChars(), highlightActiveLine(), diagnosticLineField, lintGutter(),
       // The standard completion keys: Ctrl-Space opens the list, Return
       // accepts, Escape closes, and Tab moves between snippet fields. Snippet
@@ -175,7 +175,7 @@ function sourceEditorState(source, selection) {
         const isUserEvent = event => update.transactions.some(transaction => transaction.isUserEvent(event))
         const kind = isUserEvent('undo') ? 'undo' : isUserEvent('redo') ? 'redo' : 'edit'
         const change = update.transactions.find(transaction => transaction.docChanged)
-        undoNames.record(kind, codeMirrorChangeName(change), { undoDepth: undoDepth(update.state), redoDepth: redoDepth(update.state), previousUndoDepth: undoDepth(update.startState) })
+        undoNames.record(kind, change.annotation(sourceChangeName) ?? codeMirrorChangeName(change), { undoDepth: undoDepth(update.state), redoDepth: redoDepth(update.state), previousUndoDepth: undoDepth(update.startState) })
         notify('diagramSourceChanged', { index: sourceEditorIndex, source: update.state.sliceDoc(), isUndoOrRedo: kind !== 'edit' })
         reportUndoState(undoNames.state(undoDepth(update.state), redoDepth(update.state)))
       }),
@@ -258,6 +258,24 @@ const sourceSearch = [
     }),
   }),
   EditorState.transactionExtender.of(transaction => transaction.isUserEvent('input.replace') ? { annotations: isolateHistory.of('full') } : null),
+]
+
+// Edit > Delete in the source editor. WebKit deletes the selection with a
+// `deleteContent` input event, which CodeMirror reads as an ordinary
+// deletion. The change gets the name Delete. It is its own undo step, as
+// Paste and Cut are, so typing just before or after it is not undone with it.
+const sourceDeleteName = createPendingName()
+const sourceChangeName = Annotation.define()
+const sourceNamedChanges = [
+  EditorView.domEventHandlers({
+    beforeinput(event) { if (inputChangeName(event.inputType) === 'Delete') sourceDeleteName.set('Delete') },
+  }),
+  EditorState.transactionExtender.of((transaction) => {
+    if (!transaction.docChanged || transaction.isUserEvent('undo') || transaction.isUserEvent('redo')) return null
+    const name = sourceDeleteName.take()
+    if (name) return { annotations: [isolateHistory.of('full'), sourceChangeName.of(name)] }
+    return transaction.isUserEvent('input.paste') || transaction.isUserEvent('delete.cut') ? { annotations: isolateHistory.of('full') } : null
+  }),
 ]
 // The Edit menu has ⌘F, ⌘G and ⇧⌘G, and the find bar handles Escape.
 const sourceSearchKeymap = [
@@ -349,15 +367,38 @@ let commandKeyDown = false
 // Prepares the changes that the diagram inspector makes.
 const diagramChange = createDiagramChanges()
 
+// The name that the next change of the Markdown editor gets, such as Paste.
+const pendingChangeName = createPendingName()
+
+// Gives the next change a name and its own undo step: the step before it
+// ends now, and markdownUndoPlugin ends the named step after the change.
+function nameNextChange(view, name) {
+  pendingChangeName.set(name)
+  view.dispatch(closeHistory(view.state.tr))
+}
+
 // Names the Markdown editor's undo steps and reports them to the app. It
-// comes before the key maps, so it sees a key before they handle it.
+// comes before the key maps, so it sees a key before they handle it. Paste,
+// Cut, Edit > Delete and the formatting commands are steps of their own, as
+// in TextEdit, so a paste right after typing is not undone with the typing.
 function markdownUndoPlugin() {
   return new Plugin({
     props: {
-      handleKeyDown(_view, event) {
+      handleKeyDown(view, event) {
         commandKeyDown = event.metaKey || event.ctrlKey
         queueMicrotask(() => { commandKeyDown = false })
+        const name = keyChangeName(event)
+        if (name) nameNextChange(view, name)
         return false
+      },
+      handleDOMEvents: {
+        paste(view) { nameNextChange(view, 'Paste'); return false },
+        cut(view) { nameNextChange(view, 'Cut'); return false },
+        beforeinput(view, event) {
+          const name = inputChangeName(event.inputType)
+          if (name) nameNextChange(view, name)
+          return false
+        },
       },
     },
     appendTransaction(transactions, oldState, newState) {
@@ -368,8 +409,12 @@ function markdownUndoPlugin() {
       const isHistory = transactions.some(isHistoryTransaction)
       const kind = !isHistory ? 'edit' : undoDepth < proseUndoDepth(oldState) ? 'undo' : 'redo'
       changedByHistory ||= isHistory
-      undoNames.record(kind, proseMirrorChangeName(change, !commandKeyDown), { undoDepth, redoDepth, previousUndoDepth: proseUndoDepth(oldState) })
+      const name = proseMirrorChangeName(change, !commandKeyDown, isHistory ? '' : pendingChangeName.take())
+      undoNames.record(kind, name, { undoDepth, redoDepth, previousUndoDepth: proseUndoDepth(oldState) })
       reportUndoState(undoNames.state(undoDepth, redoDepth))
+      // Typing after a named change starts a new step. The changes of one
+      // visit to a diagram stay one step.
+      if (!isHistory && name && name !== 'Typing' && name !== 'Diagram Change') return closeHistory(newState.tr)
     },
   })
 }
@@ -1046,6 +1091,8 @@ async function initialize() {
         const commands = ctx.get(commandsCtx)
         const view = ctx.get(editorViewCtx)
         const node = (schema) => schema.type(ctx)
+        const changeName = commandChangeName(name)
+        if (changeName) nameNextChange(view, changeName)
         switch (name) {
           case 'bold': commands.call(toggleStrongCommand.key); break
           case 'italic': commands.call(toggleEmphasisCommand.key); break

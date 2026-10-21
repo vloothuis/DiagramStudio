@@ -50,10 +50,12 @@ export function codeMirrorChangeName(transaction) {
 export const changeNameMeta = 'diagramStudioChangeName'
 
 // The name of a ProseMirror change. `typing` tells whether the change came
-// from typing rather than a command key or a toolbar command.
-export function proseMirrorChangeName(transaction, typing) {
+// from typing rather than a command key or a toolbar command. `pending` is
+// the name that the event or command that made the change gave it.
+export function proseMirrorChangeName(transaction, typing, pending = '') {
   const name = transaction.getMeta(changeNameMeta)
   if (typeof name === 'string') return name
+  if (pending) return pending
   const event = transaction.getMeta('uiEvent')
   if (event === 'paste') return 'Paste'
   if (event === 'cut') return 'Cut'
@@ -74,5 +76,53 @@ export function createDiagramChanges() {
       transaction = closeHistory(transaction)
     }
     return transaction.setTime(time).setMeta(changeNameMeta, 'Diagram Change')
+  }
+}
+
+// The names of the Markdown editor's formatting commands, from the toolbar
+// and the keys, as in Pages: "Undo Bold".
+const commandNames = {
+  bold: 'Bold', italic: 'Italic', strikethrough: 'Strikethrough', inlineCode: 'Code', link: 'Link',
+  heading: 'Paragraph Style', paragraph: 'Paragraph Style', codeBlock: 'Paragraph Style',
+  bulletList: 'List', orderedList: 'List', taskList: 'List', quote: 'Block Quote',
+  horizontalRule: 'Horizontal Line', insertTable: 'Insert Table', insertPlantUML: 'Insert Diagram', insertMermaid: 'Insert Diagram',
+  addRowBefore: 'Add Row', addRowAfter: 'Add Row', addColBefore: 'Add Column', addColAfter: 'Add Column', deleteCells: 'Delete Cells',
+}
+
+// The name of a change that a command of the Markdown editor makes.
+export function commandChangeName(command) {
+  return commandNames[command] ?? ''
+}
+
+// The name of a change that a key with ⌘ makes, such as Bold for ⌘B.
+export function keyChangeName(event) {
+  if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return ''
+  return { b: 'Bold', i: 'Italic' }[String(event.key).toLowerCase()] ?? ''
+}
+
+// The name of a change from one of WebKit's input events. Edit > Delete
+// deletes the selection with `deleteContent`; the Delete key deletes in a
+// direction and counts as typing, as in TextEdit.
+export function inputChangeName(inputType) {
+  return { insertFromPaste: 'Paste', deleteByCut: 'Cut', deleteContent: 'Delete' }[inputType] ?? ''
+}
+
+// The name for the next change, which an event or a command gives before
+// the change happens. It lasts until the change or, when there is none,
+// for a moment.
+export function createPendingName(later = action => setTimeout(action, 100)) {
+  let name = ''
+  let generation = 0
+  return {
+    set(value) {
+      name = value
+      const current = generation += 1
+      later(() => { if (generation === current) name = '' })
+    },
+    take() {
+      const value = name
+      name = ''
+      return value
+    },
   }
 }
