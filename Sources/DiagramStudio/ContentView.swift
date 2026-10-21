@@ -51,10 +51,7 @@ struct ContentView: View {
         }
         .toolbar { markdownToolbar }
         .toolbarRole(.editor)
-        .focusedSceneValue(\.isMarkdownDocument, model.isMarkdownDocument)
-        .focusedSceneValue(\.selectedRenderer, model.selectedRenderer)
-        .focusedSceneValue(\.canCopyDiagram, model.copyableDiagram != nil)
-        .focusedSceneValue(\.canPrint, model.printContent != nil)
+        .focusedSceneValue(\.documentActions, documentActions)
         // Revert To replaces the document object, so prepare each one it shows.
         .task(id: ObjectIdentifier(model)) { await prepareDocument() }
         .onChange(of: colorScheme) { _, scheme in model.setSystemAppearance(DiagramAppearance(scheme)) }
@@ -62,14 +59,9 @@ struct ContentView: View {
             model.fileURLChanged(url)
             watchFile()
         }
-        .background { exportCommandReceivers }
-        .onReceive(menuCommand(.diagramReturnToDocumentRequested)) { _ in isSelectionInspectorPresented = false }
+        .background { windowAlerts }
         // The inspector shows the focused diagram, so closing it ends the focus.
         .onChange(of: isSelectionInspectorPresented) { _, presented in if !presented { model.clearDiagramFocus() } }
-        .onReceive(menuCommand(.diagramSelectRendererRequested)) { notification in
-            guard let id = notification.object as? String else { return }
-            model.selectRenderer(id)
-        }
         .alert("Export", isPresented: Binding(get: { !alertMessage.isEmpty }, set: { if !$0 { alertMessage = "" } })) {
             Button("OK") { alertMessage = "" }
         } message: { Text(alertMessage) }
@@ -236,14 +228,25 @@ struct ContentView: View {
         }
     }
 
-    /// Menu commands are broadcast to every window; only the main window acts on them.
-    private func menuCommand(_ name: Notification.Name) -> Publishers.Filter<NotificationCenter.Publisher> {
-        let hostWindow = hostWindow
-        return NotificationCenter.default.publisher(for: name).filter { _ in hostWindow.window?.isMainWindow == true }
+    /// This window's commands. The menus call them through the focused scene
+    /// value, so they only reach the key window.
+    private var documentActions: DocumentActions {
+        DocumentActions(
+            isMarkdownDocument: model.isMarkdownDocument,
+            selectedRenderer: model.selectedRenderer,
+            canCopyDiagram: model.copyableDiagram != nil,
+            canPrint: model.printContent != nil,
+            canReturnToDocument: isSelectionInspectorPresented,
+            export: { exporter.export($0) },
+            copyDiagram: { copyDiagram(model.copyableDiagram, as: .image) },
+            pageSetup: { if let window = hostWindow.window { printer.runPageLayout(on: window) } },
+            print: { printDocument() },
+            selectRenderer: { model.selectRenderer($0) },
+            returnToDocument: { isSelectionInspectorPresented = false })
     }
 
     /// Kept apart from `body` so its modifier chain stays small enough to type-check.
-    private var exportCommandReceivers: some View {
+    private var windowAlerts: some View {
         HostingWindowReader { window in
             hostWindow.window = window
             DispatchQueue.main.async {
@@ -251,18 +254,6 @@ struct ContentView: View {
                 watchFile()
             }
         }
-            .onReceive(menuCommand(.diagramExportSVGRequested)) { _ in exporter.exportSVG() }
-            .onReceive(menuCommand(.diagramExportPNGRequested)) { _ in exporter.exportPNG() }
-            .onReceive(menuCommand(.diagramExportPDFRequested)) { _ in exporter.exportPDF() }
-            .onReceive(menuCommand(.diagramExportDOCXRequested)) { _ in exporter.exportDocument(.docx) }
-            .onReceive(menuCommand(.diagramExportODTRequested)) { _ in exporter.exportDocument(.odt) }
-            .onReceive(menuCommand(.diagramExportHTMLDocumentRequested)) { _ in exporter.exportWebDocument(asPDF: false) }
-            .onReceive(menuCommand(.diagramExportPDFDocumentRequested)) { _ in exporter.exportWebDocument(asPDF: true) }
-            .onReceive(menuCommand(.diagramCopyRequested)) { _ in copyDiagram(model.copyableDiagram, as: .image) }
-            .onReceive(menuCommand(.diagramPageSetupRequested)) { _ in
-                if let window = hostWindow.window { printer.runPageLayout(on: window) }
-            }
-            .onReceive(menuCommand(.diagramPrintRequested)) { _ in printDocument() }
             .alert("Print", isPresented: Binding(get: { printError != nil }, set: { if !$0 { printError = nil } })) {
                 Button("OK") { printError = nil }
             } message: { Text(printError ?? "") }

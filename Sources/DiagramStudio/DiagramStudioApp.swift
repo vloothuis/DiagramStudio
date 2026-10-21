@@ -1,21 +1,6 @@
 import SwiftUI
 import AppKit
 
-extension Notification.Name {
-    static let diagramExportSVGRequested = Notification.Name("DiagramStudio.exportSVG")
-    static let diagramExportPNGRequested = Notification.Name("DiagramStudio.exportPNG")
-    static let diagramExportPDFRequested = Notification.Name("DiagramStudio.exportPDF")
-    static let diagramExportDOCXRequested = Notification.Name("DiagramStudio.exportDOCX")
-    static let diagramExportODTRequested = Notification.Name("DiagramStudio.exportODT")
-    static let diagramExportHTMLDocumentRequested = Notification.Name("DiagramStudio.exportHTMLDocument")
-    static let diagramExportPDFDocumentRequested = Notification.Name("DiagramStudio.exportPDFDocument")
-    static let diagramReturnToDocumentRequested = Notification.Name("DiagramStudio.returnToDocument")
-    static let diagramSelectRendererRequested = Notification.Name("DiagramStudio.selectRenderer")
-    static let diagramCopyRequested = Notification.Name("DiagramStudio.copyDiagram")
-    static let diagramPrintRequested = Notification.Name("DiagramStudio.print")
-    static let diagramPageSetupRequested = Notification.Name("DiagramStudio.pageSetup")
-}
-
 /// Creates an untitled Markdown document in a new window.
 private struct NewMarkdownDocumentButton: View {
     @Environment(\.newDocument) private var newDocument
@@ -39,103 +24,85 @@ private struct NewMermaidDiagramButton: View {
     }
 }
 
-/// Whether the active window shows a Markdown document, which has an outline.
-private struct IsMarkdownDocumentKey: FocusedValueKey {
-    typealias Value = Bool
-}
-
-/// The renderer of the active window's preview.
-private struct SelectedRendererKey: FocusedValueKey {
-    typealias Value = String
-}
-
-/// Whether the active window has a diagram to copy.
-private struct CanCopyDiagramKey: FocusedValueKey {
-    typealias Value = Bool
-}
-
-/// Whether the active window has a document to print.
-private struct CanPrintKey: FocusedValueKey {
-    typealias Value = Bool
-}
-
-extension FocusedValues {
-    var canPrint: Bool? {
-        get { self[CanPrintKey.self] }
-        set { self[CanPrintKey.self] = newValue }
-    }
-
-    var canCopyDiagram: Bool? {
-        get { self[CanCopyDiagramKey.self] }
-        set { self[CanCopyDiagramKey.self] = newValue }
-    }
-
-    var isMarkdownDocument: Bool? {
-        get { self[IsMarkdownDocumentKey.self] }
-        set { self[IsMarkdownDocumentKey.self] = newValue }
-    }
-
-    var selectedRenderer: String? {
-        get { self[SelectedRendererKey.self] }
-        set { self[SelectedRendererKey.self] = newValue }
-    }
-}
-
 /// Diagram > Render with. It marks the renderer of the active diagram file.
 /// In a Markdown document each fence names its renderer, so it is disabled.
 private struct RendererMenu: View {
-    @FocusedValue(\.selectedRenderer) private var selectedRenderer
-    @FocusedValue(\.isMarkdownDocument) private var isMarkdownDocument
+    @FocusedValue(\.documentActions) private var actions
     private let registry = RendererRegistry()
 
     var body: some View {
-        Picker("Render with", selection: Binding(get: { selectedRenderer ?? "" }, set: { id in
-            NotificationCenter.default.post(name: .diagramSelectRendererRequested, object: id)
+        Picker("Render with", selection: Binding(get: { actions?.selectedRenderer ?? "" }, set: { id in
+            actions?.selectRenderer(id)
         })) {
             ForEach(registry.ids, id: \.self) { id in
                 Text(registry.displayName(for: id)).tag(id)
             }
         }
-        .disabled(selectedRenderer == nil || isMarkdownDocument == true)
+        .disabled(actions == nil || actions?.isMarkdownDocument == true)
     }
 }
 
 /// View > Show Outline. The setting applies to all Markdown windows.
 private struct ShowOutlineButton: View {
     @AppStorage(ContentView.showsOutlineKey) private var showsOutline = true
-    @FocusedValue(\.isMarkdownDocument) private var isMarkdownDocument
+    @FocusedValue(\.documentActions) private var actions
 
     var body: some View {
         Button(showsOutline ? "Hide Outline" : "Show Outline") { showsOutline.toggle() }
             .keyboardShortcut("s", modifiers: [.control, .command])
-            .disabled(isMarkdownDocument != true)
+            .disabled(actions?.isMarkdownDocument != true)
     }
 }
 
 /// Edit > Copy Diagram copies the diagram file, or the focused diagram of a
 /// Markdown document, as an image. ⌘C still copies text in the editors.
 private struct CopyDiagramButton: View {
-    @FocusedValue(\.canCopyDiagram) private var canCopyDiagram
+    @FocusedValue(\.documentActions) private var actions
 
     var body: some View {
-        Button("Copy Diagram") { NotificationCenter.default.post(name: .diagramCopyRequested, object: nil) }
+        Button("Copy Diagram") { actions?.copyDiagram() }
             .keyboardShortcut("c", modifiers: [.command, .option])
-            .disabled(canCopyDiagram != true)
+            .disabled(actions?.canCopyDiagram != true)
     }
 }
 
 /// File > Page Setup and Print for the active document window. Page Setup
 /// needs a document window; Print also needs something to print.
 private struct PrintButtons: View {
-    @FocusedValue(\.canPrint) private var canPrint
+    @FocusedValue(\.documentActions) private var actions
 
     var body: some View {
-        Button("Page Setup…") { NotificationCenter.default.post(name: .diagramPageSetupRequested, object: nil) }
+        Button("Page Setup…") { actions?.pageSetup() }
             .keyboardShortcut("p", modifiers: [.command, .shift])
-            .disabled(canPrint == nil)
-        Button("Print…") { NotificationCenter.default.post(name: .diagramPrintRequested, object: nil) }
+            .disabled(actions == nil)
+        Button("Print…") { actions?.print() }
             .keyboardShortcut("p", modifiers: .command)
-            .disabled(canPrint != true)
+            .disabled(actions?.canPrint != true)
+    }
+}
+
+/// File > Export for the active document window.
+private struct ExportMenu: View {
+    @FocusedValue(\.documentActions) private var actions
+
+    var body: some View {
+        Menu("Export") {
+            ForEach(DiagramExporter.Kind.allCases, id: \.self) { kind in
+                if kind == .docx { Divider() }
+                Button(kind.menuTitle) { actions?.export(kind) }
+            }
+        }
+        .disabled(actions == nil)
+    }
+}
+
+/// Diagram > Return to Markdown Document closes the inspector of the active window.
+private struct ReturnToDocumentButton: View {
+    @FocusedValue(\.documentActions) private var actions
+
+    var body: some View {
+        Button("Return to Markdown Document") { actions?.returnToDocument() }
+            .disabled(actions?.canReturnToDocument != true)
     }
 }
 
@@ -182,24 +149,11 @@ struct DiagramStudioApp: App {
             CommandGroup(after: .pasteboard) { CopyDiagramButton() }
             CommandGroup(replacing: .printItem) { PrintButtons() }
             CommandGroup(before: .sidebar) { ShowOutlineButton() }
-            CommandGroup(replacing: .importExport) {
-                Menu("Export") {
-                    Button("SVG…") { NotificationCenter.default.post(name: .diagramExportSVGRequested, object: nil) }
-                    Button("PNG…") { NotificationCenter.default.post(name: .diagramExportPNGRequested, object: nil) }
-                    Button("PDF…") { NotificationCenter.default.post(name: .diagramExportPDFRequested, object: nil) }
-                    Divider()
-                    Button("Word Document…") { NotificationCenter.default.post(name: .diagramExportDOCXRequested, object: nil) }
-                    Button("OpenDocument Text…") { NotificationCenter.default.post(name: .diagramExportODTRequested, object: nil) }
-                    Button("HTML Document…") { NotificationCenter.default.post(name: .diagramExportHTMLDocumentRequested, object: nil) }
-                    Button("PDF Document…") { NotificationCenter.default.post(name: .diagramExportPDFDocumentRequested, object: nil) }
-                }
-            }
+            CommandGroup(replacing: .importExport) { ExportMenu() }
             CommandMenu("Diagram") {
                 RendererMenu()
                 Divider()
-                Button("Return to Markdown Document") {
-                    NotificationCenter.default.post(name: .diagramReturnToDocumentRequested, object: nil)
-                }
+                ReturnToDocumentButton()
             }
         }
         Settings {
