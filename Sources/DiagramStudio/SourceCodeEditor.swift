@@ -47,6 +47,7 @@ struct SourceCodeEditor: NSViewRepresentable {
         configuration.userContentController.add(context.coordinator, name: "milkdownReady")
         configuration.userContentController.add(context.coordinator, name: "undoState")
         configuration.userContentController.add(context.coordinator, name: "viewState")
+        configuration.userContentController.add(context.coordinator, name: "findString")
         let webView = SourceEditorWebView(frame: .zero, configuration: configuration)
         webView.setValue(false, forKey: "drawsBackground")
         webView.navigationDelegate = context.coordinator
@@ -130,6 +131,10 @@ struct SourceCodeEditor: NSViewRepresentable {
                 onViewState?(json)
                 return
             }
+            if message.name == "findString", let search = message.body as? String {
+                EditorWebView.shareSearchString(search)
+                return
+            }
             guard message.name == "diagramSourceChanged", let value = message.body as? [String: Any],
                   let index = value["index"] as? Int, let source = value["source"] as? String,
                   index == shown?.id else { return }
@@ -178,7 +183,8 @@ struct EditorUndoState: Equatable {
 /// or Milkdown. The Edit menu's Undo and Redo go to the page, and their
 /// titles and enabling follow the page's reports. WebKit records its own undo
 /// steps for the page in a separate undo manager, so they never reach the
-/// document's undo manager.
+/// document's undo manager. The Edit menu's Find commands go to the page's
+/// find bar.
 class EditorWebView: DiagramMenuWebView {
     var undoState = EditorUndoState()
     private let pageUndoManager = UndoManager()
@@ -193,6 +199,52 @@ class EditorWebView: DiagramMenuWebView {
         evaluateJavaScript("window.diagramStudio?.redo()")
     }
 
+    // MARK: Find
+
+    /// Sends the Edit menu's Find commands to the page's find bar.
+    override func performTextFinderAction(_ sender: Any?) {
+        find(NSTextFinder.Action(rawValue: (sender as? NSValidatedUserInterfaceItem)?.tag ?? 0) ?? .showFindInterface)
+    }
+
+    @objc func performFindPanelAction(_ sender: Any?) {
+        find(NSTextFinder.Action(rawValue: (sender as? NSValidatedUserInterfaceItem)?.tag ?? 0) ?? .showFindInterface)
+    }
+
+    /// Edit > Find > Jump to Selection.
+    override func centerSelectionInVisibleArea(_ sender: Any?) {
+        find("jumpToSelection")
+    }
+
+    private func find(_ action: NSTextFinder.Action) {
+        switch action {
+        case .nextMatch: find("next")
+        case .previousMatch: find("previous")
+        case .setSearchString: find("useSelection")
+        case .showReplaceInterface: find("showReplace")
+        case .hideFindInterface: find("hide")
+        default: find("show")
+        }
+    }
+
+    /// Runs a Find command in the page. The page gets the search string that
+    /// Mac apps share, and Use Selection for Find shares the selection.
+    private func find(_ action: String) {
+        let shared = NSPasteboard(name: .find).string(forType: .string)
+        guard let arguments = try? JSONSerialization.data(withJSONObject: [action, shared ?? NSNull()] as [Any]),
+              let json = String(data: arguments, encoding: .utf8) else { return }
+        evaluateJavaScript("window.diagramStudio?.find(...\(json))") { result, _ in
+            if let search = result as? String { Self.shareSearchString(search) }
+        }
+    }
+
+    /// Puts a search string on the find pasteboard, where Find in other apps reads it.
+    static func shareSearchString(_ search: String) {
+        let pasteboard = NSPasteboard(name: .find)
+        guard pasteboard.string(forType: .string) != search else { return }
+        pasteboard.clearContents()
+        pasteboard.setString(search, forType: .string)
+    }
+
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         // Without a name the system titles end in a space.
         switch item.action {
@@ -202,37 +254,13 @@ class EditorWebView: DiagramMenuWebView {
         case #selector(redo(_:)):
             (item as? NSMenuItem)?.title = pageUndoManager.redoMenuTitle(forUndoActionName: undoState.redoName).trimmingCharacters(in: .whitespaces)
             return undoState.canRedo
-        default:
-            return super.validateUserInterfaceItem(item)
-        }
-    }
-}
-
-/// Sends the Edit menu's Find commands to CodeMirror.
-final class SourceEditorWebView: EditorWebView {
-    override func performTextFinderAction(_ sender: Any?) {
-        find(NSTextFinder.Action(rawValue: (sender as? NSValidatedUserInterfaceItem)?.tag ?? 0) ?? .showFindInterface)
-    }
-
-    @objc func performFindPanelAction(_ sender: Any?) {
-        find(NSTextFinder.Action(rawValue: (sender as? NSValidatedUserInterfaceItem)?.tag ?? 0) ?? .showFindInterface)
-    }
-
-    private func find(_ action: NSTextFinder.Action) {
-        let name = switch action {
-        case .nextMatch: "next"
-        case .previousMatch: "previous"
-        default: "show"
-        }
-        evaluateJavaScript("window.diagramStudio?.find('\(name)')")
-    }
-
-    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
-        switch item.action {
-        case #selector(performTextFinderAction(_:)), #selector(performFindPanelAction(_:)):
+        case #selector(performTextFinderAction(_:)), #selector(performFindPanelAction(_:)), #selector(centerSelectionInVisibleArea(_:)):
             return true
         default:
             return super.validateUserInterfaceItem(item)
         }
     }
 }
+
+/// The web view of the diagram source editor, CodeMirror.
+final class SourceEditorWebView: EditorWebView {}

@@ -38,6 +38,7 @@ final class DebugControlServer {
         }
         do {
             server = try DebugControlServer(port: port, portFile: portFile)
+            sendUnhandledKeysToMenus()
         } catch {
             FileHandle.standardError.write(Data("Debug control: could not listen: \(error)\n".utf8))
         }
@@ -331,6 +332,22 @@ final class DebugControlServer {
         }
     }
 
+    /// A web view takes every key with ⌘ and gives the keys that its page
+    /// does not handle, such as ⌘F, back to NSApp. NSApp gives them to the
+    /// menus for the key window only, and a window in the background is not
+    /// key. While the app is in the background, this sends them to the menu
+    /// item for their window instead.
+    private static func sendUnhandledKeysToMenus() {
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard !NSApp.isActive, !event.modifierFlags.isDisjoint(with: [.command, .control]),
+                  let window = NSApp.window(withWindowNumber: event.windowNumber),
+                  let item = NSApp.mainMenu.flatMap({ menuItem(for: event, in: $0) }), isEnabled(item, in: window)
+            else { return event }
+            try? perform(item, in: window)
+            return nil
+        }
+    }
+
     // MARK: Menus
 
     /// The item at a path of titles, such as ["Edit", "Undo"]. A title that
@@ -419,7 +436,8 @@ final class DebugControlServer {
     private static func describe(_ item: NSMenuItem, in window: NSWindow?) -> [String: Any] {
         let enabled = isEnabled(item, in: window)
         let state = item.state == .on ? "on" : item.state == .mixed ? "mixed" : "off"
-        return ["title": item.title, "enabled": enabled, "state": state, "keyEquivalent": item.keyEquivalent]
+        return ["title": item.title, "enabled": enabled, "state": state, "keyEquivalent": item.keyEquivalent,
+                "action": item.action.map(NSStringFromSelector) ?? NSNull(), "tag": item.tag]
     }
 
     // MARK: Web views

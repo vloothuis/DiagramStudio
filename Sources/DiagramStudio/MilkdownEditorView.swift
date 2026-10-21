@@ -47,7 +47,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.imageHandler = imageHandler
         configuration.setURLSchemeHandler(imageHandler, forURLScheme: "diagramstudio")
         let controller = configuration.userContentController
-        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "outlineSection", "diagramContextMenu", "viewState"] {
+        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "outlineSection", "diagramContextMenu", "viewState", "findString"] {
             controller.add(context.coordinator, name: name)
         }
         let webView = EditorWebView(frame: .zero, configuration: configuration)
@@ -209,6 +209,8 @@ struct MilkdownEditorView: NSViewRepresentable {
                 if let number = message.body as? NSNumber { onOutlineSection(number.intValue) }
             case "viewState":
                 if let json = message.body as? String { onViewState(json) }
+            case "findString":
+                if let search = message.body as? String { EditorWebView.shareSearchString(search) }
             case "diagramBlur":
                 onDiagramBlur()
             case "diagramContextMenu":

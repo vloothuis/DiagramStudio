@@ -54,4 +54,20 @@ body { color: CanvasText; background: Canvas; }
   .cm-source-editor .cm-activeLine { background: color-mix(in srgb, #3478f6 16%, transparent); }
   .cm-source-editor .cm-diagnostic-line { background: color-mix(in srgb, #ff6b6b 16%, transparent); }
 }
+/* The find bar of both editors, with WebKit's standard controls. */
+.find-bar { display: flex; flex-direction: column; gap: 5px; padding: 6px 10px; background: color-mix(in srgb, CanvasText 4%, Canvas); border-bottom: 1px solid color-mix(in srgb, CanvasText 15%, transparent); color: CanvasText; font: 12px -apple-system, sans-serif; }
+body > .find-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 20; }
+body.find-bar-open #editor { padding-top: calc(28px + var(--find-bar-height, 0px)); }
+.find-bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
+.find-bar-row[hidden] { display: none; }
+.find-bar input[type=search], .find-bar input[type=text] { flex: 1; min-width: 120px; max-width: 420px; font: 12px -apple-system, sans-serif; }
+.find-bar label { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
+.find-bar button { font: 12px -apple-system, sans-serif; }
+.find-bar-arrows { display: flex; }
+.find-bar-arrows button { min-width: 26px; }
+.find-bar-status { min-width: 70px; color: GrayText; white-space: nowrap; }
+.cm-source-editor .cm-editor .cm-panels { background: transparent; color: inherit; border: 0; }
+/* Matches, and the selected match, as in other Mac apps. */
+.ProseMirror-search-match, .cm-source-editor .cm-editor .cm-searchMatch { background: color-mix(in srgb, #ffd60a 40%, transparent); outline: none; border-radius: 2px; }
+.ProseMirror-active-search-match, .cm-source-editor .cm-editor .cm-searchMatch.cm-searchMatch-selected { background: #ffd60a; color: #000; }
 .plantuml-hint { margin-top: 12px; color: GrayText; text-align: right; font: 11px -apple-system, sans-serif; }

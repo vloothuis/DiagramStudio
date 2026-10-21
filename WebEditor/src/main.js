@@ -14,6 +14,7 @@ import {
   codeBlockSchema,
   hrSchema,
   inlineCodeAttr,
+  inlineCodeKeymap,
   inlineCodeSchema,
   linkSchema,
   listItemSchema,
@@ -41,10 +42,10 @@ import './style.css'
 import { Compartment, EditorSelection, EditorState, StateEffect, StateField } from '@codemirror/state'
 import { EditorView, Decoration, keymap, lineNumbers, highlightActiveLine, highlightSpecialChars, placeholder, drawSelection } from '@codemirror/view'
 import { autocompletion } from '@codemirror/autocomplete'
-import { defaultKeymap, history, historyKeymap, redo, redoDepth, undo, undoDepth } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands'
 import { syntaxHighlighting, HighlightStyle, StreamLanguage } from '@codemirror/language'
 import { lintGutter, setDiagnostics } from '@codemirror/lint'
-import { findNext, findPrevious, openSearchPanel, search, searchKeymap } from '@codemirror/search'
+import { SearchQuery as SourceSearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, openSearchPanel, replaceAll as replaceAllInSource, replaceNext as replaceInSource, search, searchKeymap, setSearchQuery } from '@codemirror/search'
 import { tags } from '@lezer/highlight'
 import { plantUMLCompletions, snippetText, templates } from './plantuml-completions.js'
 import { mermaidCompletions, mermaidTemplates, mermaidTokenizer } from './mermaid-language.js'
@@ -52,6 +53,8 @@ import { matchHeading, sectionAt } from './outline.js'
 import { codeMirrorKillKeymap, createKillRing, proseMirrorKillBindings } from './kill-ring.js'
 import { codeMirrorChangeName, createDiagramChanges, createUndoNames, proseMirrorChangeName } from './undo-history.js'
 import { createViewStateReporter, holdScrollPosition, normalizeViewState } from './view-state.js'
+import { createFindQuery, createFinder } from './find-bar.js'
+import { findInMarkdown, markdownFindStatus, markdownQuery, markdownSearch, replaceAllInMarkdown, replaceInMarkdown, setMarkdownQuery } from './markdown-find.js'
 
 let crepe
 let markdown = ''
@@ -151,7 +154,9 @@ function sourceEditorState(source, selection) {
       // The default keymap has the other Emacs-style keys of Cocoa text, such
       // as ⌃A, ⌃E, ⌃T and ⌃O. CodeMirror turns off spelling checks and
       // automatic substitutions such as smart quotes in its text.
-      lineNumbers(), history(), search({ top: true }), keymap.of([...codeMirrorKillKeymap(killRing), ...searchKeymap, ...defaultKeymap, ...historyKeymap]),
+      // Edit > Find shows the shared find bar as CodeMirror's search panel.
+      // The menu has the Find keys, so the page leaves them to it.
+      lineNumbers(), history(), sourceSearch, keymap.of([...codeMirrorKillKeymap(killRing), ...sourceSearchKeymap, ...defaultKeymap, ...historyKeymap]),
       highlightSpecialChars(), highlightActiveLine(), diagnosticLineField, lintGutter(),
       // The standard completion keys: Ctrl-Space opens the list, Return
       // accepts, Escape closes, and Tab moves between snippet fields. Snippet
@@ -184,6 +189,74 @@ function sourceViewState() {
 
 // Tells the app the source editor's view state.
 const reportSourceViewState = createViewStateReporter(sourceViewState, json => notify('viewState', json))
+
+// Edit > Find in the source editor, with CodeMirror's search.
+const sourceQuery = query => new SourceSearchQuery({ ...query, literal: true })
+let sourceFindQuery = sourceQuery(createFindQuery())
+let sourceFindBar = null
+const sourceFinder = createFinder({
+  showBar(dom) {
+    sourceFindBar = dom
+    openSearchPanel(sourceEditor)
+  },
+  hideBar() { closeSearchPanel(sourceEditor) },
+  setQuery(query) {
+    sourceFindQuery = sourceQuery(query)
+    sourceEditor.dispatch({ effects: setSearchQuery.of(sourceFindQuery) })
+  },
+  find(direction, from) {
+    // Text from the app replaces the editor state, and with it the query.
+    if (!getSearchQuery(sourceEditor.state).eq(sourceFindQuery)) sourceEditor.dispatch({ effects: setSearchQuery.of(sourceFindQuery) })
+    if (from !== 'start') return (direction > 0 ? findNext : findPrevious)(sourceEditor)
+    const { state } = sourceEditor
+    let match = sourceFindQuery.getCursor(state, state.selection.main.from).next()
+    if (match.done) match = sourceFindQuery.getCursor(state).next()
+    if (match.done) return false
+    const { from: start, to: end } = match.value
+    sourceEditor.dispatch({ selection: EditorSelection.single(start, end), effects: EditorView.scrollIntoView(start, { y: 'center' }), userEvent: 'select.search' })
+    return true
+  },
+  replace() { replaceInSource(sourceEditor) },
+  replaceAll() { replaceAllInSource(sourceEditor) },
+  status() {
+    const { state } = sourceEditor
+    const { from, to } = state.selection.main
+    let count = 0
+    let current = 0
+    if (!sourceFindQuery.valid) return { count, current }
+    for (const match of { [Symbol.iterator]: () => sourceFindQuery.getCursor(state) }) {
+      count += 1
+      if (match.from === from && match.to === to) current = count
+      if (count >= 10000) break
+    }
+    return { count, current }
+  },
+  selectedText() {
+    const { from, to } = sourceEditor.state.selection.main
+    return sourceEditor.state.sliceDoc(from, to)
+  },
+  revealSelection() { sourceEditor.dispatch({ effects: EditorView.scrollIntoView(sourceEditor.state.selection.main, { y: 'center' }) }) },
+  focus() { sourceEditor.focus() },
+}, { onSearchString: search => notify('findString', search) })
+
+// CodeMirror's search with the find bar as its panel. Each replace is its
+// own undo step.
+const sourceSearch = [
+  search({
+    top: true,
+    literal: true,
+    createPanel: () => ({
+      dom: sourceFindBar,
+      top: true,
+      update(update) { if (update.docChanged || update.selectionSet) sourceFinder.update() },
+      // Text from the app replaces the state and closes the panel.
+      destroy() { sourceFinder.detach() },
+    }),
+  }),
+  EditorState.transactionExtender.of(transaction => transaction.isUserEvent('input.replace') ? { annotations: isolateHistory.of('full') } : null),
+]
+// The Edit menu has ⌘F, ⌘G and ⇧⌘G, and the find bar handles Escape.
+const sourceSearchKeymap = searchKeymap.filter(binding => !['Mod-f', 'Mod-g', 'F3', 'Escape'].includes(binding.key))
 
 function initializeSourceEditor() {
   window.diagramStudio = {
@@ -226,11 +299,9 @@ function initializeSourceEditor() {
     viewState: sourceViewState,
     undo() { if (sourceEditor) undo(sourceEditor) },
     redo() { if (sourceEditor) redo(sourceEditor) },
-    find(action) {
-      if (!sourceEditor) return
-      if (action === 'next') findNext(sourceEditor)
-      else if (action === 'previous') findPrevious(sourceEditor)
-      else openSearchPanel(sourceEditor)
+    // Runs a command of Edit > Find. See createFinder.
+    find(action, sharedSearch = null) {
+      return sourceEditor ? sourceFinder.perform(action, sharedSearch) : null
     },
   }
   window.diagramStudioPageReady = true
@@ -452,6 +523,61 @@ function markdownViewState() {
 // Tells the app the Markdown editor's view state.
 const reportMarkdownViewState = createViewStateReporter(markdownViewState, json => notify('viewState', json))
 
+// Edit > Find in the Markdown editor, with prosemirror-search. The find bar
+// stays at the top of the window, so the editor keeps matches below it.
+let markdownFinder = null
+function createMarkdownFinder() {
+  const isDiagram = node => node.type.name === 'code_block' && diagramLanguage(node) !== null
+  const withView = action => crepe.editor.action(ctx => action(ctx.get(editorViewCtx)))
+  let query = markdownQuery(createFindQuery(), isDiagram)
+  let bar = null
+  // ProseMirror scrolls only to a selection that has the focus, and the
+  // focus is in the find bar. This scrolls a selection outside the window,
+  // or always, to the middle of the window below the bar.
+  const reveal = (view, always = false) => {
+    const { top, bottom } = view.coordsAtPos(view.state.selection.head)
+    const barHeight = bar?.isConnected ? bar.offsetHeight : 0
+    if (always || top < barHeight + 10 || bottom > window.innerHeight - 10) {
+      document.scrollingElement.scrollTop += top - (barHeight + window.innerHeight) / 2
+    }
+    return true
+  }
+  const barSize = new ResizeObserver(() => {
+    const height = bar?.isConnected ? bar.offsetHeight : 0
+    document.body.style.setProperty('--find-bar-height', `${height}px`)
+    withView(view => view.setProps({ scrollMargin: { top: height + 10, bottom: 10, left: 5, right: 5 } }))
+  })
+  return createFinder({
+    showBar(dom) {
+      bar = dom
+      document.body.prepend(dom)
+      document.body.classList.add('find-bar-open')
+      barSize.observe(dom)
+    },
+    hideBar() {
+      barSize.disconnect()
+      bar.remove()
+      document.body.classList.remove('find-bar-open')
+      document.body.style.removeProperty('--find-bar-height')
+      withView(view => view.setProps({ scrollMargin: 5 }))
+    },
+    setQuery(value, open) {
+      query = markdownQuery(value, isDiagram)
+      withView(view => setMarkdownQuery(view, open ? query : markdownQuery(createFindQuery())))
+    },
+    find: (direction, from) => withView(view => findInMarkdown(view, query, direction, from) && reveal(view)),
+    replace: () => withView(view => replaceInMarkdown(view) && reveal(view)),
+    replaceAll: () => withView(view => replaceAllInMarkdown(view)),
+    status: () => withView(view => markdownFindStatus(view.state, query)),
+    selectedText: () => withView((view) => {
+      const { selection, doc } = view.state
+      return selection instanceof TextSelection ? doc.textBetween(selection.from, selection.to, '\n') : ''
+    }),
+    revealSelection: () => withView(view => reveal(view, true)),
+    focus: () => withView(view => view.focus()),
+  }, { onSearchString: search => notify('findString', search) })
+}
+
 function reportViewportSection(view) {
   const line = Math.max(80, window.innerHeight * 0.25)
   const tops = outlineHeadings(view.state.doc).map(heading => view.nodeDOM(heading.position)?.getBoundingClientRect().top ?? Infinity)
@@ -475,6 +601,9 @@ async function initialize() {
   crepe.editor.use(nodeView)
   // Like code blocks, inline code gets no spelling checks or substitutions.
   crepe.editor.config(ctx => ctx.set(inlineCodeAttr.key, () => ({ spellcheck: 'false' })))
+  // ⌘E is Use Selection for Find on the Mac, so it no longer makes inline
+  // code. The toolbar button and backticks still do.
+  crepe.editor.config(ctx => ctx.set(inlineCodeKeymap.key, { ToggleInlineCode: { shortcuts: [] } }))
   const reportFormattingState = (ctx) => {
     const { state } = ctx.get(editorViewCtx)
     const { selection } = state
@@ -533,7 +662,7 @@ async function initialize() {
   crepe.editor.use((ctx) => async () => {
     await ctx.wait(SchemaReady)
     // WebKit handles the other Emacs-style keys of Cocoa text, such as ⌃T and ⌃O.
-    ctx.update(prosePluginsCtx, plugins => [markdownUndoPlugin(), proseKeymap(proseMirrorKillBindings(killRing)), ...plugins, new Plugin({
+    ctx.update(prosePluginsCtx, plugins => [markdownUndoPlugin(), proseKeymap(proseMirrorKillBindings(killRing)), markdownSearch(), ...plugins, new Plugin({
       view: () => ({
         update: (view, previous) => {
           reportFormattingState(ctx)
@@ -541,6 +670,7 @@ async function initialize() {
           // where the user looks, so the top of the window counts instead.
           if (!previous.doc.eq(view.state.doc) || !previous.selection.eq(view.state.selection)) {
             reportMarkdownViewState()
+            markdownFinder?.update()
             if (view.hasFocus()) reportCursorSection(view)
             else reportViewportSection(view)
           }
@@ -575,8 +705,13 @@ async function initialize() {
       crepe.editor.action(ctx => reportViewportSection(ctx.get(editorViewCtx)))
     })
   }, { passive: true })
+  markdownFinder = createMarkdownFinder()
   window.diagramStudio = {
     ready: true,
+    // Runs a command of Edit > Find. See createFinder.
+    find(action, sharedSearch = null) {
+      return markdownFinder.perform(action, sharedSearch)
+    },
     // Scrolls to an item of the app's outline. A heading gets the cursor at
     // its start; a diagram opens in the inspector, as a click on it does.
     revealOutlineItem(target) {
@@ -682,6 +817,7 @@ async function initialize() {
         crepe.editor.action((ctx) => {
           if (!resetsHistory && ctx.get(parserCtx)(value)?.eq(ctx.get(editorViewCtx).state.doc)) return
           replaceAll(value, true)(ctx)
+          markdownFinder.restore()
           undoNames.reset()
           reportUndoState(undoNames.state(0, 0))
         })
