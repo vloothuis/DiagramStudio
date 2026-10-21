@@ -110,10 +110,13 @@ package enum SVGSanitizer {
 
     /// Removes stylesheet imports and every `url()` that does not point
     /// inside the SVG. CSS with any escape, which could hide a URL as in
-    /// `u\rl(`, is removed entirely; diagram engines do not write it.
+    /// `u\rl(`, is removed entirely; diagram engines do not write it. So is
+    /// CSS that still has an import after removal, as in `@im@import;port`.
     static func cleanCSS(_ css: String) -> String {
         if css.utf8.contains(UInt8(ascii: "\\")) { return "" }
-        return cssImageSet.replacing(in: cssURL.replacing(in: cssImport.replacing(in: css, with: ""), with: "none"), with: "none")
+        let withoutImports = cssImport.replacing(in: css, with: "")
+        if withoutImports.range(of: "@import", options: .caseInsensitive) != nil { return "" }
+        return cssImageSet.replacing(in: cssURL.replacing(in: withoutImports, with: "none"), with: "none")
     }
 
     // A `url(` or `image-set(` without its `)` is removed up to the end, as
