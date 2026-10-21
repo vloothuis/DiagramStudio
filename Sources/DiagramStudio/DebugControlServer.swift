@@ -34,11 +34,13 @@ final class DebugControlServer {
         }
     }
 
-    /// Lets the server read the model and preview zoom of a document window.
-    /// Revert and reloads replace the model, so the view registers again.
-    static func register(_ hostWindow: WeakWindow, model: DiagramDocumentModel, previewZoom: @escaping @MainActor () -> CGFloat) {
+    /// Lets the server read the model and the preview zoom of a document
+    /// window, and change the zoom. Revert and reloads replace the model, so
+    /// the view registers again.
+    static func register(_ hostWindow: WeakWindow, model: DiagramDocumentModel, previewZoom: @escaping @MainActor () -> CGFloat,
+                         setPreviewZoom: @escaping @MainActor (CGFloat) -> Void) {
         windows.removeAll { $0.hostWindow == nil || $0.hostWindow === hostWindow }
-        windows.append(DebugWindowEntry(hostWindow: hostWindow, model: model, previewZoom: previewZoom))
+        windows.append(DebugWindowEntry(hostWindow: hostWindow, model: model, previewZoom: previewZoom, setPreviewZoom: setPreviewZoom))
     }
 
     private init(port: NWEndpoint.Port, portFile: String?) throws {
@@ -166,11 +168,19 @@ final class DebugControlServer {
                 state["text"] = model.document.text
                 state["renderer"] = model.selectedRenderer
                 state["previewZoom"] = model.isMarkdownDocument ? NSNull() : entry.previewZoom()
+                state["inspectedDiagram"] = model.focusedDiagramID ?? NSNull()
             }
             for (key, title) in [("undo", "Undo"), ("redo", "Redo")] {
                 if let item = try? menuItem(["path": ["Edit", title]]) { state[key] = describe(item, in: window) }
             }
             return state
+        },
+        "zoom": { arguments in
+            guard let zoom = arguments["zoom"] as? Double else { throw DebugError("Give a zoom, such as 1.5, or 0 for Fit.") }
+            let window = try targetWindow(arguments)
+            guard let entry = entry(for: window), entry.model?.isMarkdownDocument == false else { throw DebugError("The window has no preview.") }
+            entry.setPreviewZoom(CGFloat(zoom))
+            return ["previewZoom": entry.previewZoom()]
         },
         "open": { arguments in
             guard let path = arguments["path"] as? String else { throw DebugError("Give a path.") }
@@ -244,8 +254,10 @@ final class DebugControlServer {
     private static func describe(_ window: NSWindow) -> [String: Any] {
         let document = NSDocumentController.shared.document(for: window)
         let kind = entry(for: window)?.model.map { String(describing: $0.document.kind).lowercased() } ?? (document == nil ? "window" : "document")
+        let frame = window.frame
         return ["id": window.windowNumber, "title": window.title, "file": document?.fileURL?.path ?? NSNull(), "kind": kind,
-                "key": window.isKeyWindow, "main": window.isMainWindow, "edited": document?.isDocumentEdited ?? window.isDocumentEdited]
+                "key": window.isKeyWindow, "main": window.isMainWindow, "edited": document?.isDocumentEdited ?? window.isDocumentEdited,
+                "frame": [frame.minX, frame.minY, frame.width, frame.height]]
     }
 
     /// The window of a document that just opened, once its view has
@@ -463,6 +475,7 @@ private struct DebugWindowEntry {
     weak var hostWindow: WeakWindow?
     weak var model: DiagramDocumentModel?
     let previewZoom: @MainActor () -> CGFloat
+    let setPreviewZoom: @MainActor (CGFloat) -> Void
 }
 
 private struct DebugError: Error, CustomStringConvertible {

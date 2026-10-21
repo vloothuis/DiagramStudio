@@ -64,13 +64,24 @@ for plist in "$app/Contents/Info.plist" "$appex/Contents/Info.plist"; do
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build" "$plist"
 done
 
+# The debug build has its own bundle identifier, so its settings, caches and
+# restored windows stay apart from those of the installed app.
+entitlements=Resources/QuickLook/QuickLook.entitlements
+if [[ "$configuration" == debug ]]; then
+  identifier="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist")"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $identifier.debug" "$app/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $identifier.debug.quicklook" "$appex/Contents/Info.plist"
+  entitlements="$(dirname "$iconset")/QuickLook.entitlements"
+  sed "s/$identifier/$identifier.debug/g" Resources/QuickLook/QuickLook.entitlements >"$entitlements"
+fi
+
 # Quick Look runs only extensions in the App Sandbox, which an ad-hoc
 # signature allows. The app is signed last, so its signature covers the
 # extension. codesign rejects Finder info and other extended attributes,
 # which Finder and file providers can leave on the bundle.
 /usr/bin/xattr -cr "$app"
 codesign --force --sign - "$bundle"
-codesign --force --sign - --entitlements Resources/QuickLook/QuickLook.entitlements "$appex"
+codesign --force --sign - --entitlements "$entitlements" "$appex"
 codesign --force --sign - "$app"
 Scripts/check-quicklook-extension.sh "$app"
 echo "Built $app $version ($build)"

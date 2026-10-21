@@ -10,8 +10,16 @@ struct ContentView: View {
     /// The document's file, or nil while it is untitled.
     let fileURL: URL?
     @State private var hostWindow = WeakWindow()
+    // The window keeps its scene storage when the app quits and gets it back
+    // when the app restores the window.
     /// The preview's zoom for this window. See `PreviewZoom`.
-    @State private var previewZoom = PreviewZoom.fit
+    @SceneStorage("previewZoom") private var previewZoom: Double = PreviewZoom.fit
+    /// The editor's scroll position and selection. See `EditorViewState`.
+    @SceneStorage("editorViewState") private var editorViewState = ""
+    /// The Markdown diagram that the inspector shows, or -1.
+    @SceneStorage("inspectedDiagram") private var inspectedDiagram = -1
+    /// The diagram to show in the inspector once the document's diagrams are known.
+    @State private var restoredDiagram: Int?
     @State private var alertMessage = ""
     /// The export that waits for the user to download pandoc.
     @State private var pandocPrompt: DocumentExporter.Format?
@@ -63,6 +71,8 @@ struct ContentView: View {
         .background { windowAlerts }
         // The inspector shows the focused diagram, so closing it ends the focus.
         .onChange(of: isSelectionInspectorPresented) { _, presented in if !presented { model.clearDiagramFocus() } }
+        .onChange(of: model.focusedDiagramID) { _, id in if restoredDiagram == nil { inspectedDiagram = id ?? -1 } }
+        .onChange(of: model.markdownDiagrams.count) { restoreInspectedDiagram() }
         .alert("Export", isPresented: Binding(get: { !alertMessage.isEmpty }, set: { if !$0 { alertMessage = "" } })) {
             Button("OK") { alertMessage = "" }
         } message: { Text(alertMessage) }
@@ -90,15 +100,15 @@ struct ContentView: View {
                 if let markdownEditorError {
                     ContentUnavailableView("Markdown editor couldn't start", systemImage: "exclamationmark.triangle", description: Text(markdownEditorError))
                 } else {
-                    MilkdownEditorView(markdown: model.source, historyID: model.historyID, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, diagramRevision: model.diagramRevision, outlineReveal: outlineReveal, onFormattingState: { markdownFormatState = $0 }, onChange: { value, isUndoOrRedo in
+                    MilkdownEditorView(markdown: model.source, historyID: model.historyID, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, diagramRevision: model.diagramRevision, outlineReveal: outlineReveal, viewState: editorViewState, onFormattingState: { markdownFormatState = $0 }, onChange: { value, isUndoOrRedo in
                         model.markdownChanged(value, isUndoOrRedo: isUndoOrRedo)
-                    }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onOutlineSection: { outlineSection = $0 }, onDiagramCopy: { diagram, format in copyDiagram(diagram, as: format) }, onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
+                    }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onOutlineSection: { outlineSection = $0 }, onDiagramCopy: { diagram, format in copyDiagram(diagram, as: format) }, onViewState: { editorViewState = $0 }, onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
                 }
             } else {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     paneHeader("SOURCE", detail: model.fileURL?.lastPathComponent ?? (model.document.kind == .mermaid ? "Untitled.mmd" : "Untitled.puml"))
-                    SourceCodeEditor(text: model.source, historyID: model.historyID, language: model.selectedRenderer, diagnostic: model.sourceDiagnostic) { text, isUndoOrRedo in
+                    SourceCodeEditor(text: model.source, historyID: model.historyID, language: model.selectedRenderer, diagnostic: model.sourceDiagnostic, viewState: editorViewState, onViewState: { editorViewState = $0 }) { text, isUndoOrRedo in
                         model.editSource(text, isUndoOrRedo: isUndoOrRedo)
                     }
                     .onChange(of: model.source) { _, value in model.scheduleRender(value) }
@@ -110,7 +120,7 @@ struct ContentView: View {
                     if let error = model.error {
                         ContentUnavailableView("Preview unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
                     } else if !model.svg.isEmpty {
-                        SVGPreview(svg: model.svg, zoom: $previewZoom) { format in copyDiagram(model.copyableDiagram, as: format) }
+                        SVGPreview(svg: model.svg, zoom: Binding(get: { CGFloat(previewZoom) }, set: { previewZoom = $0 })) { format in copyDiagram(model.copyableDiagram, as: format) }
                     } else {
                         ContentUnavailableView("Waiting for preview", systemImage: "arrow.triangle.2.circlepath")
                     }
@@ -238,7 +248,7 @@ struct ContentView: View {
             canCopyDiagram: model.copyableDiagram != nil,
             canPrint: model.printContent != nil,
             canReturnToDocument: isSelectionInspectorPresented,
-            previewZoom: showsPreview ? previewZoom : nil,
+            previewZoom: showsPreview ? CGFloat(previewZoom) : nil,
             export: { exporter.export($0) },
             copyDiagram: { copyDiagram(model.copyableDiagram, as: .image) },
             pageSetup: { if let window = hostWindow.window { printer.runPageLayout(on: window) } },
@@ -306,7 +316,9 @@ struct ContentView: View {
     }
 
     private func prepareDocument() async {
-        // A reload starts without a selection but keeps the zoom, renderer and preview.
+        // A restored window shows its diagram again. A reload starts without a
+        // selection but keeps the zoom, renderer and preview.
+        restoredDiagram = preparedModel == nil && inspectedDiagram >= 0 ? inspectedDiagram : nil
         isSelectionInspectorPresented = false
         markdownEditorError = nil
         outlineSection = -1
@@ -324,9 +336,18 @@ struct ContentView: View {
         adoptUntitledFileType()
         watchFile()
         #if DEBUG
-        DebugControlServer.register(hostWindow, model: model, previewZoom: { previewZoom })
+        DebugControlServer.register(hostWindow, model: model, previewZoom: { CGFloat(previewZoom) }, setPreviewZoom: { previewZoom = $0 })
         #endif
+        restoreInspectedDiagram()
         await model.prepareRenderer()
+    }
+
+    /// Opens the inspector on the diagram it showed before the app quit, once
+    /// the document's diagrams are known.
+    private func restoreInspectedDiagram() {
+        guard let id = restoredDiagram, !model.markdownDiagrams.isEmpty else { return }
+        restoredDiagram = nil
+        focusDiagram(id)
     }
 
     /// Reloads or asks when another app changes, moves or deletes the file.

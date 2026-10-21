@@ -31,6 +31,11 @@ struct SourceCodeEditor: NSViewRepresentable {
     /// The renderer ID, such as `plantuml` or `mermaid`, which chooses the highlighting.
     var language = "plantuml"
     let diagnostic: SourceDiagnostic?
+    /// The scroll position and selection to show with the first text, as
+    /// `onViewState` reported them before the app quit.
+    var viewState = ""
+    /// Called with the scroll position and selection when they change. See `EditorViewState`.
+    var onViewState: ((String) -> Void)? = nil
     /// Called with the edited text, and whether the edit was an undo or redo.
     let onChange: (_ text: String, _ isUndoOrRedo: Bool) -> Void
 
@@ -41,6 +46,7 @@ struct SourceCodeEditor: NSViewRepresentable {
         configuration.userContentController.add(context.coordinator, name: "diagramSourceChanged")
         configuration.userContentController.add(context.coordinator, name: "milkdownReady")
         configuration.userContentController.add(context.coordinator, name: "undoState")
+        configuration.userContentController.add(context.coordinator, name: "viewState")
         let webView = SourceEditorWebView(frame: .zero, configuration: configuration)
         webView.setValue(false, forKey: "drawsBackground")
         webView.navigationDelegate = context.coordinator
@@ -57,6 +63,8 @@ struct SourceCodeEditor: NSViewRepresentable {
 
     func updateNSView(_ webView: SourceEditorWebView, context: Context) {
         context.coordinator.onChange = onChange
+        context.coordinator.onViewState = onViewState
+        context.coordinator.offerViewState(viewState)
         context.coordinator.update(text: text, id: textID, historyID: historyID, language: language, diagnostic: diagnostic)
     }
 
@@ -65,10 +73,23 @@ struct SourceCodeEditor: NSViewRepresentable {
         /// The editor page, the only page the web view may show.
         var page: URL?
         var onChange: (String, Bool) -> Void = { _, _ in }
+        var onViewState: ((String) -> Void)?
+        /// The view state that goes with the first text.
+        private var restoredViewState: [String: Any]?
         private var ready = false
         private var desired: (text: String, id: Int, historyID: Int, language: String, diagnostic: SourceDiagnostic?) = ("", 0, 0, "plantuml", nil)
         /// What the editor shows, so the text it reported is not sent back to it.
         private var shown: (text: String, id: Int, historyID: Int, language: String, diagnostic: SourceDiagnostic?)?
+
+        /// Whether the editor got its first text, which comes with the view state.
+        private var hasShownText = false
+
+        /// Keeps the view state to show with the first text. SwiftUI fills in
+        /// the scene storage of a restored window only after the view first appears.
+        func offerViewState(_ json: String) {
+            guard !hasShownText else { return }
+            restoredViewState = EditorViewState.object(from: json)
+        }
 
         /// Sends the text when it changed, and the diagnostic when it changed or
         /// the text or language was replaced. CodeMirror moves a diagnostic with the edits
@@ -89,6 +110,8 @@ struct SourceCodeEditor: NSViewRepresentable {
                 payload["language"] = language
                 webView?.undoState = EditorUndoState()
             }
+            if !hasShownText, let restoredViewState { payload["viewState"] = restoredViewState }
+            hasShownText = true
             guard let data = try? JSONSerialization.data(withJSONObject: payload), let json = String(data: data, encoding: .utf8) else { return }
             webView?.evaluateJavaScript("window.diagramStudio?.setSourceEditor(\(json))")
         }
@@ -103,6 +126,10 @@ struct SourceCodeEditor: NSViewRepresentable {
                 webView?.undoState = EditorUndoState(value)
                 return
             }
+            if message.name == "viewState", let json = message.body as? String {
+                onViewState?(json)
+                return
+            }
             guard message.name == "diagramSourceChanged", let value = message.body as? [String: Any],
                   let index = value["index"] as? Int, let source = value["source"] as? String,
                   index == shown?.id else { return }
@@ -113,6 +140,18 @@ struct SourceCodeEditor: NSViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             WebPagePolicy.decide(navigationAction, page: page, decisionHandler: decisionHandler)
         }
+    }
+}
+
+/// Where an editor page is scrolled to and what it selects, as the JSON
+/// object that the page reports in a `viewState` message: `scrollTop`,
+/// `anchor` and `head`. A window keeps it in its scene storage, so after a
+/// relaunch the editor shows the same place. The page checks the values.
+enum EditorViewState {
+    /// The reported object, or nil when `json` is not a JSON object.
+    static func object(from json: String) -> [String: Any]? {
+        guard let data = json.data(using: .utf8) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 }
 

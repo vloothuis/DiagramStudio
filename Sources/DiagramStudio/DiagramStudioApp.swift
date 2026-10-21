@@ -139,8 +139,9 @@ private struct ReturnToDocumentButton: View {
 }
 
 /// SwiftUI creates an untitled document at launch before it opens the files
-/// the app was launched with from Finder or `open`. This closes that document
-/// again when files opened and it is still untouched.
+/// the app was launched with from Finder or `open`, and before the system
+/// restores the windows of the last run. This closes that document again when
+/// other documents opened and it is still untouched.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // ⌘= reaches View > Zoom In as ⌘+.
@@ -151,9 +152,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         let launchDocuments = NSDocumentController.shared.documents.filter { $0.fileURL == nil }
         guard !launchDocuments.isEmpty else { return }
-        DispatchQueue.main.async {
-            guard NSDocumentController.shared.documents.contains(where: { $0.fileURL != nil }) else { return }
-            for document in launchDocuments where !document.isDocumentEdited { document.close() }
+        let closeLaunchDocuments = {
+            let documents = NSDocumentController.shared.documents
+            guard documents.contains(where: { document in !launchDocuments.contains { $0 === document } }) else { return }
+            for document in launchDocuments where !document.isDocumentEdited && documents.contains(where: { $0 === document }) {
+                document.close()
+            }
+        }
+        DispatchQueue.main.async(execute: closeLaunchDocuments)
+        NotificationCenter.default.addObserver(forName: NSApplication.didFinishRestoringWindowsNotification, object: nil, queue: .main) { _ in
+            closeLaunchDocuments()
         }
     }
 }

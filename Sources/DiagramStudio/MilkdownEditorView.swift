@@ -17,6 +17,9 @@ struct MilkdownEditorView: NSViewRepresentable {
     let diagramRevision: Int
     /// The latest outline item to scroll to.
     var outlineReveal: OutlineReveal? = nil
+    /// The scroll position and selection to show once the editor has loaded
+    /// the text, as `onViewState` reported them before the app quit.
+    var viewState = ""
     let onFormattingState: (MarkdownFormattingState) -> Void
     /// Called with the edited text, and whether the edit was an undo or redo.
     let onChange: (_ text: String, _ isUndoOrRedo: Bool) -> Void
@@ -27,6 +30,8 @@ struct MilkdownEditorView: NSViewRepresentable {
     var onOutlineSection: (Int) -> Void = { _ in }
     /// Copies a diagram with a command from its context menu.
     var onDiagramCopy: (DiagramSource, DiagramClipboard.Format) -> Void = { _, _ in }
+    /// Called with the scroll position and selection when they change. See `EditorViewState`.
+    var onViewState: (String) -> Void = { _ in }
     let onError: (String) -> Void
     let onReady: () -> Void
     /// Renders the diagram images that the editor requests.
@@ -42,7 +47,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.imageHandler = imageHandler
         configuration.setURLSchemeHandler(imageHandler, forURLScheme: "diagramstudio")
         let controller = configuration.userContentController
-        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "outlineSection", "diagramContextMenu"] {
+        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "outlineSection", "diagramContextMenu", "viewState"] {
             controller.add(context.coordinator, name: name)
         }
         let webView = EditorWebView(frame: .zero, configuration: configuration)
@@ -73,6 +78,8 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.onDiagramRenderFailure = onDiagramRenderFailure
         context.coordinator.onOutlineSection = onOutlineSection
         context.coordinator.onDiagramCopy = onDiagramCopy
+        context.coordinator.onViewState = onViewState
+        context.coordinator.offerViewState(viewState)
         context.coordinator.onError = onError
         context.coordinator.onReady = onReady
         context.coordinator.imageHandler?.render = renderDiagram
@@ -90,6 +97,9 @@ struct MilkdownEditorView: NSViewRepresentable {
         var onDiagramRenderFailure: (Int, String, Int?) -> Void
         var onOutlineSection: (Int) -> Void
         var onDiagramCopy: (DiagramSource, DiagramClipboard.Format) -> Void = { _, _ in }
+        var onViewState: (String) -> Void = { _ in }
+        /// The view state to show once the editor is ready.
+        private var restoredViewState: [String: Any]?
         /// The diagram that was right-clicked, for the context menu that opens next.
         var contextDiagram: DiagramSource?
         var onError: (String) -> Void
@@ -125,6 +135,14 @@ struct MilkdownEditorView: NSViewRepresentable {
             self.onReady = onReady
         }
 
+        /// Keeps the view state to show until the editor is ready. SwiftUI
+        /// fills in the scene storage of a restored window only after the view
+        /// first appears.
+        func offerViewState(_ json: String) {
+            guard !editorReady else { return }
+            restoredViewState = EditorViewState.object(from: json)
+        }
+
         func update(markdown: String, historyID: Int, command: String, payload: String, sequence: Int, applyMarkdown: Bool, focusedDiagramUpdate: FocusedDiagramUpdate?, diagramRevision: Int, outlineReveal: OutlineReveal?) {
             desiredMarkdown = markdown
             // An editor that is not ready yet loads its diagrams and its text when it is.
@@ -157,6 +175,11 @@ struct MilkdownEditorView: NSViewRepresentable {
             case "milkdownReady":
                 editorReady = true
                 if let desiredMarkdown { setMarkdown(desiredMarkdown) }
+                if let restoredViewState, let data = try? JSONSerialization.data(withJSONObject: restoredViewState),
+                   let json = String(data: data, encoding: .utf8) {
+                    webView?.evaluateJavaScript("window.diagramStudio?.restoreViewState(\(json))")
+                }
+                restoredViewState = nil
                 onReady()
             case "milkdownFailed":
                 onError(String(describing: message.body))
@@ -184,6 +207,8 @@ struct MilkdownEditorView: NSViewRepresentable {
                 if let number = message.body as? NSNumber { onDiagramFocus(number.intValue) }
             case "outlineSection":
                 if let number = message.body as? NSNumber { onOutlineSection(number.intValue) }
+            case "viewState":
+                if let json = message.body as? String { onViewState(json) }
             case "diagramBlur":
                 onDiagramBlur()
             case "diagramContextMenu":

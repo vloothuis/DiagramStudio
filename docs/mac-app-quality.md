@@ -126,6 +126,10 @@ Each task is small enough for one branch. The order puts quick wins and foundati
 
    Known limits. When neither editor has the focus, such as in the outline, Undo is disabled. A Markdown step changed with a ⌘ or ⌃ key, such as ⌘B, has no name.
 6. **Restore state.** Save and restore each window's editor scroll position, selection, outline visibility, preview zoom and split position. *Done when* quitting and relaunching shows each window as it was, untitled documents included.
+
+   The rule. Each window keeps its editor's scroll position and selection, its preview zoom and the diagram in its inspector in SwiftUI scene storage. The editor pages report their place after a short pause, and the app sends it back with the first text after a relaunch. macOS restores the frames and the documents; autosave brings back untitled documents. The untitled diagram that SwiftUI opens at launch closes again when windows come back. Show Outline stays a setting for all windows. `Scripts/check-restore-state.sh` checks this.
+
+   Known limits. macOS keeps the windows only when "Close windows when quitting an application" is off, or after ⌥⌘Q. The source and preview panes have a fixed split, so there is no split position to save. The widths of the outline and the inspector are not saved per window.
 7. **Add Find and Replace in the Markdown editor.** Use the standard Find bar (⌘F, ⌘G, ⌘E) if the Milkdown editor lacks it. *Done when* the Find commands work in every editor.
 
 ### Phase 3: System integration

@@ -40,7 +40,7 @@ Diagram Studio is a standard macOS document app. Each document opens in its own 
 
 ## Debugging
 
-A debug build has a control server, so scripts and agents can drive the app without System Events. Release builds do not contain it. `./build-app.sh --debug` builds `Diagram Studio Debug.app` from a debug build. The server starts only when `DIAGRAMSTUDIO_DEBUG_PORT` is set; 0 lets the system choose the port. It listens on 127.0.0.1 only and prints the port to standard error. When `DIAGRAMSTUDIO_DEBUG_PORT_FILE` is set, it also writes the port to that file. The code is in `Sources/DiagramStudio/DebugControlServer.swift`.
+A debug build has a control server, so scripts and agents can drive the app without System Events. Release builds do not contain it. `./build-app.sh --debug` builds `Diagram Studio Debug.app` from a debug build. It has its own bundle identifier, `com.adaptiveconstant.diagramstudio.debug`, so its settings, caches and restored windows stay apart from those of the installed app. The server starts only when `DIAGRAMSTUDIO_DEBUG_PORT` is set; 0 lets the system choose the port. It listens on 127.0.0.1 only and prints the port to standard error. When `DIAGRAMSTUDIO_DEBUG_PORT_FILE` is set, it also writes the port to that file. The code is in `Sources/DiagramStudio/DebugControlServer.swift`.
 
 Each command is an HTTP `POST /<command>` with a JSON object as the body. The reply is a JSON object; a failed command has status 400 and an `error` key. Most commands take `window`, the window's `id`; without it they use the window of the last `focus` command, the key window, or else the front window.
 
@@ -48,14 +48,15 @@ The app stays in the background while a script drives it, so you can keep typing
 
 | Command | Body | Reply |
 |---|---|---|
-| `windows` | | `active`, whether the app is active, and `windows`: each with `id`, `title`, `file`, `kind` (`plantuml`, `mermaid`, `markdown` or `window`), `key`, `main` and `edited` |
+| `windows` | | `active`, whether the app is active, and `windows`: each with `id`, `title`, `file`, `kind` (`plantuml`, `mermaid`, `markdown` or `window`), `key`, `main`, `edited` and `frame` (x, y, width and height) |
 | `focus` | `window`, `editor` | Makes the window the default for later commands, without activating the app. With `editor` (`markdown`, `source` or `preview`), that web view becomes the window's first responder, so keys go to it |
 | `key` | `window`, `key`, `modifiers`, `characters` | Sends a key down and up through the app, as typing does, so menu key equivalents and the web views get it. `key` is a character, such as `"z"`, or `return`, `tab`, `space`, `delete`, `forwardDelete`, `escape`, `left`, `right`, `up`, `down`, `home`, `end`, `pageUp` or `pageDown`. `modifiers` holds `cmd`, `shift`, `option` and `control`. `characters` overrides the typed characters |
 | `type` | `window`, `text` | Types each character as a key |
 | `menu` | `window`, `path` | The item's `title`, `enabled`, `state` and `keyEquivalent`. `path` is a list of titles, such as `["Edit", "Undo"]`. A trailing "…" may be left out, and Undo and Redo match "Undo Typing" and so on |
 | `perform-menu` | `window`, `path` | Chooses the item, as a click does; fails when it is disabled |
 | `eval` | `window`, `script`, `editor` | `results`: one per web view, with `editor` (`markdown`, `source` or `preview`) and `value` or `error`. The script is a function body, so use `return`; it may use `await`. `editor` limits the web views; the default is `all` |
-| `document` | `window` | The window, plus `text`, `renderer`, `previewZoom` (0 is Fit, null in a Markdown document), and the `undo` and `redo` menu items |
+| `document` | `window` | The window, plus `text`, `renderer`, `previewZoom` (0 is Fit, null in a Markdown document), `inspectedDiagram` (the index of the diagram in the inspector, or null), and the `undo` and `redo` menu items |
+| `zoom` | `window`, `zoom` | Sets the preview zoom of a diagram file, as the View menu does; 0 is Fit. Replies with `previewZoom` |
 | `open` | `path` | The new window |
 | `new` | `kind`: `plantuml`, `markdown` or `mermaid` | The new window |
 | `close` | `window`, `discard` | Closes the window. With `discard: true` it closes the document without saving and without asking |
@@ -81,6 +82,8 @@ Scripts/debug-client.sh quit
 
 `-ApplePersistenceIgnoreState YES` keeps windows from earlier runs closed. `Scripts/check-debug-server.sh` runs a session like this and checks the results: it types into a Markdown document, undoes with Edit > Undo, checks the text and the edited state, and takes a screenshot. It also checks that the app never became active.
 
+`Scripts/check-restore-state.sh` checks that windows come back after a quit and relaunch. It opens a Markdown file, a Markdown file with a diagram in the inspector, a Mermaid file and an untitled document, scrolls, selects and zooms, quits through the server and launches the app again. It passes `-NSQuitAlwaysKeepsWindows YES`, so macOS keeps the windows whatever the system setting is. The editors report their place to the app; `window.diagramStudio.viewState()` in an editor returns it.
+
 ## Add another diagram engine
 
 Implement `DiagramRenderer` in `Sources/DiagramStudio/DiagramRenderer.swift` and register an instance in `RendererRegistry`. The protocol accepts source text and an appearance and returns SVG, keeping each engine isolated from the editor and preview. It also returns light PNG and PDF data for export. The Diagram > Render With menu lists the registered engines. `MermaidRenderer.swift` is an example of a JavaScript engine in a hidden web view. To render the engine's Markdown fences, add the fence language to `MarkdownDiagramParser.languages` and to `diagramLanguages` in `WebEditor/src/main.js`. For a file type, add a `DocumentKind` in `Sources/DiagramStudioCore/DocumentKind.swift`, its content type, and the type in `Resources/Info.plist` and in `QLSupportedContentTypes` in `Resources/QuickLook/Info.plist`. Render errors that start with `Line N:` mark that line in the source editor.
@@ -88,7 +91,7 @@ Implement `DiagramRenderer` in `Sources/DiagramStudio/DiagramRenderer.swift` and
 ## Current scope
 
 - Split source editor and debounced live SVG preview
-- Fit-to-pane default, actual-size and incremental zoom controls, trackpad panning and ⌘-scroll zoom. View > Actual Size (⌘0), Zoom to Fit (⌘9), Zoom In (⌘+ or ⌘=) and Zoom Out (⌘-) zoom the preview of the active diagram file, as in Preview. Each window keeps its own zoom until it closes
+- Fit-to-pane default, actual-size and incremental zoom controls, trackpad panning and ⌘-scroll zoom. View > Actual Size (⌘0), Zoom to Fit (⌘9), Zoom In (⌘+ or ⌘=) and Zoom Out (⌘-) zoom the preview of the active diagram file, as in Preview. Each window keeps its own zoom until it closes, also across a relaunch
 - Export diagrams as SVG, PNG or PDF, and source as `.puml` or `.mmd`. File > Export > PNG (⇧⌘E) exports a diagram file as PNG, the format that slides, wikis and chat apps all accept. A Markdown document has no preview, so its diagram exports are disabled
 - Export a whole document as a Word document, OpenDocument text, HTML document or PDF document. In a Markdown document, ⇧⌘E runs File > Export > PDF Document, which looks the same everywhere
 - Copy a diagram to paste it into another app. Edit > Copy Diagram (⌥⌘C) copies the diagram file, or the selected diagram of a Markdown document, as an image. Right-click the preview, a diagram in a Markdown document or a diagram in the outline for Copy Image, Copy as SVG, Copy as PNG and Copy Source. Copy Image puts a PNG at twice the diagram's size, the PDF and a TIFF on the clipboard. Each app takes the one it prefers, and apps that take the PDF keep the diagram as vectors. It adds no text, so a text field pastes the image. Copy as SVG also adds the SVG as text. Copies are light, like exports. The status bar confirms the copy or shows why it failed
@@ -99,6 +102,7 @@ Implement `DiagramRenderer` in `Sources/DiagramStudio/DiagramRenderer.swift` and
 - Render errors at the code: the editor underlines the failing line and marks it in the gutter, and the PlantUML message shows on hover. The mark moves with your edits and clears when the diagram renders again. The preview, the inspector and the diagram card in a Markdown document show the full message, and the status bar shows the line
 - Native Markdown formatting controls for paragraph styles, all heading levels, bold, italic, strikethrough, inline code, links, bullet/numbered/task lists, quotes, tables, and horizontal rules; active controls follow the current selection
 - Open, save and autosave PlantUML, Mermaid and Markdown documents with the standard macOS document commands
+- Windows come back as they were after a quit and relaunch, untitled documents included: the scroll position and selection of the editor, the preview zoom and the diagram in the inspector. macOS keeps the windows of an app that quits when System Settings > Desktop & Dock > Close windows when quitting an application is off, or when you quit with ⌥⌘Q. Show Outline applies to all windows and stays as you left it
 - Edit and render Markdown documents with Milkdown, embedded PlantUML and Mermaid diagrams, and focus/edit for each diagram
 - A document outline for Markdown documents. The sidebar lists the headings, indented by level, and the diagrams, with their title or "Diagram N". A PlantUML title comes from its `title` line; a Mermaid title comes from `title:` in the front matter or from a `title` line. Click an item to scroll the editor to it; a heading gets the cursor and a diagram opens in the inspector. The outline marks the section with the cursor, or the section at the top of the window after you scroll, and updates shortly after you type. Show or hide it with View > Show Outline (⌃⌘S) or the sidebar button; the choice applies to all windows. PlantUML files have no outline. `npm test` in `WebEditor` also tests how the editor finds outline items
 - Local PlantUML execution; one-click download of the official engine with SHA-256 verification
