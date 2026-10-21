@@ -322,11 +322,13 @@ function initializeSourceEditor() {
           holdScrollPosition(sourceEditor.scrollDOM, restored.scrollTop)
         }
       } else if (typeof payload.source === 'string') {
-        const scrollTop = sourceEditor.scrollDOM.scrollTop
+        // The snapshot keeps the top line in place. A new state starts with
+        // estimated line heights, so a scroll offset alone would move it.
+        const scroll = sourceEditor.scrollSnapshot()
         const head = Math.min(sourceEditor.state.selection.main.head, payload.source.length)
         sourceEditor.setState(sourceEditorState(payload.source, switched ? undefined : EditorSelection.cursor(head)))
         if (switched) sourceEditor.focus()
-        else sourceEditor.scrollDOM.scrollTop = scrollTop
+        else sourceEditor.dispatch({ effects: scroll })
       }
       if (typeof payload.source === 'string') {
         undoNames.reset()
