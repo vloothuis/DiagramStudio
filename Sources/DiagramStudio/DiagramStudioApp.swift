@@ -202,10 +202,11 @@ struct DiagramStudioApp: App {
         // dashes and text replacement follow the system settings until the user
         // changes them in Edit > Substitutions.
         UserDefaults.standard.register(defaults: ["WebContinuousSpellCheckingEnabled": true])
-        PlantUMLServerProcesses.terminateOrphans()
-        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
-            PlantUMLServerProcesses.shared.terminate()
-        }
+        // The debug build shares Application Support with an installed
+        // release, which can be an earlier version that still uses the engine.
+        #if !DEBUG
+        if Bundle.main.bundleIdentifier != nil { LegacyPlantUMLEngine.remove() }
+        #endif
     }
 
     var body: some Scene {

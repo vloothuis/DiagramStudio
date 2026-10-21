@@ -30,8 +30,8 @@ mkdir -p "$app/Contents/Resources"
 rm -rf "$app/Contents/Resources/DiagramStudio_DiagramStudio.bundle" "$app/Contents/Resources/DiagramStudio_DiagramStudioCore.bundle"
 cp -R .build/$configuration/DiagramStudio_DiagramStudioCore.bundle "$app/Contents/Resources/"
 
-# The Quick Look extension, with the resources it uses: the Mermaid renderer
-# and the Markdown renderer.
+# The Quick Look extension, with the resources it uses: the Mermaid and
+# PlantUML renderers and the Markdown renderer.
 appex="$app/Contents/PlugIns/DiagramStudioQuickLook.appex"
 rm -rf "$appex"
 mkdir -p "$appex/Contents/MacOS" "$appex/Contents/Resources"

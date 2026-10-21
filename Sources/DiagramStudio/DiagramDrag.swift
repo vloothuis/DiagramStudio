@@ -17,7 +17,7 @@ extension DiagramClipboard {
     /// draw those labels without their text.
     static func dragContents(for diagram: DiagramSource, renderer: any DiagramRenderer) async throws -> DiagramDragContents {
         let image = try await imageData(for: diagram, renderer: renderer)
-        let svg = try? await renderer.render(diagram.source, appearance: .light)
+        let svg = try? await renderer.render(diagram.source, appearance: .light, folder: diagram.folder)
         return DiagramDragContents(png: image.png, pdf: image.pdf, tiff: image.tiff,
                                    svg: svg.flatMap { $0.contains("<foreignObject") ? nil : Data($0.utf8) })
     }

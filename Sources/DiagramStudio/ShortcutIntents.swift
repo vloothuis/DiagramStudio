@@ -75,34 +75,42 @@ struct ShortcutError: LocalizedError, CustomLocalizedStringResourceConvertible {
 }
 
 /// What the actions do once their input is read. Output is light and
-/// sanitised, the same as File > Export.
+/// sanitised, the same as File > Export. Shortcuts and the other apps of
+/// Services get short, general error messages. The render error itself can
+/// name files and quote the source, so it stays in Diagram Studio, which
+/// shows it when the diagram is opened there.
 struct ShortcutActions {
+    static let renderFailed = ShortcutError("Could not render the diagram. Open it in Diagram Studio to see the problem.")
+    static let exportFailed = ShortcutError("Could not export the document. Open it in Diagram Studio to see the problem.")
+
     var registry = RendererRegistry()
 
-    /// A diagram rendered as a PNG, a PDF or an SVG.
-    func image(source: String, renderer id: String, format: ShortcutImageFormat, name: String) async throws -> IntentFile {
+    /// A diagram rendered as a PNG, a PDF or an SVG. PlantUML includes files
+    /// only from `folder`, the folder of the diagram file, when Shortcuts
+    /// passes its location.
+    func image(source: String, renderer id: String, format: ShortcutImageFormat, name: String, folder: URL? = nil) async throws -> IntentFile {
         let renderer = try renderer(id, for: source)
         let data: Data
         do {
             switch format {
-            case .png: data = try await renderer.renderPNG(source)
-            case .pdf: data = try await renderer.renderPDF(source)
-            case .svg: data = Data(try await renderer.render(source, appearance: .light).utf8)
+            case .png: data = try await renderer.renderPNG(source, folder: folder)
+            case .pdf: data = try await renderer.renderPDF(source, folder: folder)
+            case .svg: data = Data(try await renderer.render(source, appearance: .light, folder: folder).utf8)
             }
         } catch {
-            throw ShortcutError("Could not render the diagram: \(error.localizedDescription)")
+            throw Self.renderFailed
         }
         return Self.file(data, name: name, extension: format.rawValue)
     }
 
     /// A diagram as the light PNG, PDF and TIFF of Copy Image, for the
-    /// Services menu.
+    /// Services menu. The selected text has no folder, so it includes no files.
     func imageItem(source: String, renderer id: String) async throws -> NSPasteboardItem {
         let renderer = try renderer(id, for: source)
         do {
             return try await DiagramClipboard.item(for: DiagramSource(source, renderer: id)!, as: .image, renderer: renderer)
         } catch {
-            throw ShortcutError("Could not render the diagram: \(error.localizedDescription)")
+            throw Self.renderFailed
         }
     }
 
@@ -137,7 +145,7 @@ struct ShortcutActions {
             case .odt: try await DocumentExporter(registry: registry).export(markdown: markdown, baseDirectory: baseDirectory, format: .odt, to: output)
             }
         } catch {
-            throw ShortcutError("Could not export the document: \(error.localizedDescription)")
+            throw Self.exportFailed
         }
         return Self.file(try Data(contentsOf: output), name: title, extension: format.rawValue)
     }
@@ -193,6 +201,8 @@ struct RenderDiagramIntent: AppIntent {
     func image(actions: ShortcutActions = ShortcutActions()) async throws -> IntentFile {
         let source: String
         var rendererID = renderer?.rawValue
+        // Includes are read next to the file only when Shortcuts passes its location.
+        let folder = file?.fileURL?.deletingLastPathComponent()
         if let file {
             let kind = DocumentKind(url: URL(fileURLWithPath: file.filename))
             guard kind != .markdown else { throw ShortcutError("“\(file.filename)” is a Markdown document. Use Export Document for Markdown.") }
@@ -201,7 +211,7 @@ struct RenderDiagramIntent: AppIntent {
         } else {
             source = text ?? ""
         }
-        return try await actions.image(source: source, renderer: rendererID ?? "plantuml", format: format, name: ShortcutActions.name(of: file, fallback: "Diagram"))
+        return try await actions.image(source: source, renderer: rendererID ?? "plantuml", format: format, name: ShortcutActions.name(of: file, fallback: "Diagram"), folder: folder)
     }
 }
 

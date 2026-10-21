@@ -2,4 +2,7 @@
 Sources/DiagramStudioCore/Resources/Milkdown/milkdown.js linguist-generated -diff
 Sources/DiagramStudioCore/Resources/Milkdown/milkdown.css linguist-generated -diff
 Sources/DiagramStudioCore/Resources/Mermaid/mermaid.min.js linguist-vendored -diff
+# The engine files keep their line endings, so they match the npm package byte for byte.
+Sources/DiagramStudioCore/Resources/PlantUML/*.js linguist-vendored -diff -text
+Sources/DiagramStudioCore/Resources/PlantUML/renderer.js -linguist-vendored diff
 Sources/DiagramStudioCore/Resources/Document/document-html.js linguist-generated -diff

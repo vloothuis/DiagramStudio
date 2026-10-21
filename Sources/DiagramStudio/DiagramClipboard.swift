@@ -7,12 +7,23 @@ import WebKit
 struct DiagramSource: Equatable {
     let source: String
     let renderer: String
+    /// The folder of the diagram's document, which PlantUML reads included
+    /// files from, or nil.
+    var folder: URL?
 
     /// Nil when the source is blank, so there is nothing to copy.
-    init?(_ source: String, renderer: String) {
+    init?(_ source: String, renderer: String, folder: URL? = nil) {
         guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         self.source = source
         self.renderer = renderer
+        self.folder = folder
+    }
+
+    /// The same diagram, in the document with that folder.
+    func `in`(_ folder: URL?) -> DiagramSource {
+        var diagram = self
+        diagram.folder = folder
+        return diagram
     }
 }
 
@@ -80,12 +91,12 @@ struct DiagramClipboard {
             item.setData(image.pdf, forType: .pdf)
             item.setData(image.tiff, forType: .tiff)
         case .png:
-            let pdf = try await renderer.renderPDF(diagram.source)
+            let pdf = try await renderer.renderPDF(diagram.source, folder: diagram.folder)
             let bitmap = try PDFRasterizer.bitmap(fromPDF: pdf, scale: imageScale, keepsPointSize: true)
             guard let png = bitmap.representation(using: .png, properties: [:]) else { throw PDFRasterizer.conversionFailed }
             item.setData(png, forType: .png)
         case .svg:
-            let svg = try await renderer.render(diagram.source, appearance: .light)
+            let svg = try await renderer.render(diagram.source, appearance: .light, folder: diagram.folder)
             item.setData(Data(svg.utf8), forType: svgType)
             item.setString(svg, forType: .string)
         case .source:
@@ -97,7 +108,7 @@ struct DiagramClipboard {
     /// The light PNG at two pixels per point, the PDF and a TIFF of the PNG,
     /// for Copy Image and drags.
     static func imageData(for diagram: DiagramSource, renderer: any DiagramRenderer) async throws -> (png: Data, pdf: Data, tiff: Data) {
-        let pdf = try await renderer.renderPDF(diagram.source)
+        let pdf = try await renderer.renderPDF(diagram.source, folder: diagram.folder)
         let bitmap = try PDFRasterizer.bitmap(fromPDF: pdf, scale: imageScale, keepsPointSize: true)
         guard let png = bitmap.representation(using: .png, properties: [:]),
               let tiff = bitmap.tiffRepresentation(using: .lzw, factor: 0) else { throw PDFRasterizer.conversionFailed }
@@ -340,5 +351,11 @@ enum PDFRasterizer {
         let bitmap = NSBitmapImageRep(cgImage: image)
         if keepsPointSize { bitmap.size = NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale) }
         return bitmap
+    }
+
+    /// Draws the first page of a PDF on white at a scale, as a PNG.
+    static func png(fromPDF data: Data, scale: CGFloat) throws -> Data {
+        guard let png = try bitmap(fromPDF: data, scale: scale).representation(using: .png, properties: [:]) else { throw conversionFailed }
+        return png
     }
 }

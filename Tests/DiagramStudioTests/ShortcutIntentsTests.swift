@@ -11,13 +11,13 @@ private struct IntentStubRenderer: DiagramRenderer {
     let id: String
     let displayName = "Stub"
 
-    func render(_ source: String, appearance: DiagramAppearance) async throws -> String {
+    func render(_ source: String, appearance: DiagramAppearance, folder: URL?) async throws -> String {
         if source.contains("fail") { throw RendererError.renderFailed("Line 2: Syntax error.") }
         return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"60\"><text>\(id) \(appearance == .light ? "light" : "dark")</text></svg>"
     }
 
-    func renderPNG(_ source: String) async throws -> Data { Data("png \(id)".utf8) }
-    func renderPDF(_ source: String) async throws -> Data { Data("pdf \(id)".utf8) }
+    func renderPNG(_ source: String, folder: URL?) async throws -> Data { Data("png \(id)".utf8) }
+    func renderPDF(_ source: String, folder: URL?) async throws -> Data { Data("pdf \(id)".utf8) }
 }
 
 @MainActor
@@ -82,7 +82,7 @@ struct ShortcutIntentsTests {
             _ = try await intent.image(actions: actions)
             Issue.record("A failed render must throw.")
         } catch {
-            #expect(error.localizedDescription == "Could not render the diagram: Line 2: Syntax error.")
+            #expect(error.localizedDescription == ShortcutActions.renderFailed.localizedDescription)
         }
     }
 

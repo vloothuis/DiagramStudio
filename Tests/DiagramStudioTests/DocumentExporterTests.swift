@@ -23,31 +23,6 @@ struct DocumentExporterTests {
         #expect(result == "😀\n\(String(repeating: "A", count: 20))\nx\nB\ny")
     }
 
-    @Test func insertsDPIAfterStartLine() {
-        let (source, dpi) = DocumentExporter.sourceWithDPI("@startuml\nA -> B\n@enduml")
-        #expect(source == "@startuml\nskinparam dpi 192\nA -> B\n@enduml")
-        #expect(dpi == 192)
-    }
-
-    @Test func insertsDPIAfterIndentedNamedStartLine() {
-        let (source, dpi) = DocumentExporter.sourceWithDPI("' comment\n  @startmindmap name\n* root\n@endmindmap")
-        #expect(source == "' comment\n  @startmindmap name\nskinparam dpi 192\n* root\n@endmindmap")
-        #expect(dpi == 192)
-    }
-
-    @Test func keepsExistingDPI() {
-        let code = "@startuml\n  SkinParam  DPI 300\nA -> B\n@enduml"
-        let (source, dpi) = DocumentExporter.sourceWithDPI(code)
-        #expect(source == code)
-        #expect(dpi == nil)
-    }
-
-    @Test func leavesSourceWithoutStartLineUnchanged() {
-        let (source, dpi) = DocumentExporter.sourceWithDPI("A -> B")
-        #expect(source == "A -> B")
-        #expect(dpi == nil)
-    }
-
     @Test func formatsWidthAttribute() {
         #expect(DocumentExporter.widthAttribute(inches: 2.5) == "{width=2.50in}")
         #expect(DocumentExporter.widthAttribute(inches: 6) == "{width=6.00in}")

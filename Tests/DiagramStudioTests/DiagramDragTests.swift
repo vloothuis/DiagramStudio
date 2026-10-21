@@ -13,13 +13,13 @@ private final class DragStubRenderer: DiagramRenderer {
 
     init(id: String = "plantuml") { self.id = id }
 
-    func render(_ source: String, appearance: DiagramAppearance) async throws -> String {
+    func render(_ source: String, appearance: DiagramAppearance, folder: URL?) async throws -> String {
         if source.contains("fail") { throw RendererError.renderFailed("Line 2: Syntax error.") }
         let label = source.contains("html") ? "<foreignObject width=\"10\" height=\"10\"><div>A</div></foreignObject>" : ""
         return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"60\">\(label)</svg>"
     }
 
-    func renderPDF(_ source: String) async throws -> Data {
+    func renderPDF(_ source: String, folder: URL?) async throws -> Data {
         if source.contains("fail") { throw RendererError.renderFailed("Line 2: Syntax error.") }
         let data = NSMutableData()
         var box = CGRect(x: 0, y: 0, width: 120, height: 60)

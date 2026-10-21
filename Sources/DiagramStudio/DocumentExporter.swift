@@ -24,9 +24,8 @@ struct DocumentExporter {
         var displayName: String { self == .docx ? "Word document" : "OpenDocument text" }
     }
 
-    /// Diagrams render at twice PlantUML's default resolution and are sized back
-    /// down, so they stay sharp when zoomed or printed. Mermaid PNGs have the
-    /// same resolution.
+    /// Diagram PNGs have two pixels per CSS pixel and are sized back down,
+    /// so they stay sharp when zoomed or printed.
     static let diagramDPI = 192
     var registry = RendererRegistry()
 
@@ -39,17 +38,9 @@ struct DocumentExporter {
 
         let document = await MarkdownDiagramParser().replacingDiagrams(in: markdown) { block in
             do {
-                let png: Data, dpi: Int?
-                if block.renderer == "plantuml" {
-                    let source: String
-                    (source, dpi) = Self.sourceWithDPI(block.code)
-                    png = try await PlantUMLRenderer().renderPNG(source)
-                } else {
-                    guard let renderer = registry.renderer(for: block.renderer) else { throw RendererError.renderFailed("The \(block.renderer) renderer is not available.") }
-                    png = try await renderer.renderPNG(block.code)
-                    dpi = Self.diagramDPI
-                }
-                let size = dpi.flatMap { dpi in Self.pngWidth(png).map { Self.widthAttribute(inches: Double($0) / Double(dpi)) } } ?? ""
+                guard let renderer = registry.renderer(for: block.renderer) else { throw RendererError.renderFailed("The \(block.renderer) renderer is not available.") }
+                let png = try await renderer.renderPNG(block.code, folder: baseDirectory)
+                let size = Self.pngWidth(png).map { Self.widthAttribute(inches: Double($0) / Double(Self.diagramDPI)) } ?? ""
                 return "![](data:image/png;base64,\(png.base64EncodedString()))\(size)"
             } catch {
                 let message = error.localizedDescription.replacingOccurrences(of: "\n", with: " ")
@@ -98,16 +89,6 @@ struct DocumentExporter {
             return object.mapValues(rewrite)
         }
         return try JSONSerialization.data(withJSONObject: rewrite(try JSONSerialization.jsonObject(with: data)))
-    }
-
-    /// Adds a dpi setting after the @start line. A diagram that sets its own dpi
-    /// keeps it, and is then embedded at its natural size.
-    static func sourceWithDPI(_ code: String) -> (String, Int?) {
-        if code.range(of: #"(?im)^\s*skinparam\s+dpi\b"#, options: .regularExpression) != nil { return (code, nil) }
-        guard let start = code.range(of: #"(?m)^\s*@start\w*.*$"#, options: .regularExpression) else { return (code, nil) }
-        var source = code
-        source.insert(contentsOf: "\nskinparam dpi \(diagramDPI)", at: start.upperBound)
-        return (source, diagramDPI)
     }
 
     /// Diagrams wider than the text column of a default A4 or Letter page are

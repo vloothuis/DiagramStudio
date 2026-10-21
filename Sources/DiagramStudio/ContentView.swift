@@ -114,8 +114,8 @@ struct ContentView: View {
                 } else {
                     MilkdownEditorView(markdown: model.source, historyID: model.historyID, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, diagramRevision: model.diagramRevision, outlineReveal: outlineReveal, viewState: editorViewState, onFormattingState: { markdownFormatState = $0 }, onChange: { value, isUndoOrRedo in
                         model.markdownChanged(value, isUndoOrRedo: isUndoOrRedo)
-                    }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onOutlineSection: { outlineSection = $0 }, onDiagramCopy: { diagram, format in copyDiagram(diagram, as: format) }, makeDrag: { [model] diagram, index, current in
-                        DiagramDrag.make(diagram, fileName: DiagramDragName.forMarkdownDiagram(diagram, index: index, fileURL: model.fileURL), registry: model.registry, reusing: current)
+                    }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onOutlineSection: { outlineSection = $0 }, onDiagramCopy: { [model] diagram, format in copyDiagram(diagram.in(model.includeFolder), as: format) }, makeDrag: { [model] diagram, index, current in
+                        DiagramDrag.make(diagram.in(model.includeFolder), fileName: DiagramDragName.forMarkdownDiagram(diagram, index: index, fileURL: model.fileURL), registry: model.registry, reusing: current)
                     }, onViewState: { editorViewState = $0 }, onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
                 }
             } else {
@@ -367,7 +367,7 @@ struct ContentView: View {
         DebugControlServer.register(hostWindow, model: model, previewZoom: { CGFloat(previewZoom) }, setPreviewZoom: { previewZoom = $0 })
         #endif
         restoreInspectedDiagram()
-        await model.prepareRenderer()
+        model.renderDocument()
     }
 
     /// Opens the inspector on the diagram it showed before the app quit, once
@@ -712,52 +712,10 @@ private struct PandocSettings: View {
 }
 
 struct SettingsView: View {
-    @AppStorage(PlantUMLEngine.jarPathKey) private var jarPath = ""
-    @AppStorage(PlantUMLEngine.nativePathKey) private var nativePath = ""
     @AppStorage(DiagramAppearanceSetting.key) private var appearance = DiagramAppearanceSetting.system
-    @State private var installing = false
-    @State private var status = ""
     @State private var cacheSize = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Renderer setup").font(.title2.bold())
-            Text("Install PlantUML's official Apple Silicon native build for offline rendering. Source stays on your Mac.")
-                .foregroundStyle(.secondary)
-            HStack {
-                Button(installing ? "Downloading…" : (nativePath.isEmpty ? "Download PlantUML" : "Update PlantUML")) {
-                    installing = true; status = "Downloading latest stable release from GitHub…"
-                    Task {
-                        do {
-                            let version = try await PlantUMLInstaller.installLatest()
-                            await MainActor.run { status = "PlantUML \(version) installed and ready."; installing = false }
-                        } catch {
-                            await MainActor.run { status = error.localizedDescription; installing = false }
-                        }
-                    }
-                }.disabled(installing)
-                if !nativePath.isEmpty {
-                    if FileManager.default.isExecutableFile(atPath: nativePath) {
-                        Text("Native engine installed").foregroundStyle(.secondary)
-                    } else {
-                        Text("The native engine is missing. Click Update PlantUML.").foregroundStyle(.red)
-                    }
-                }
-            }
-            if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
-            Divider()
-            Text("Advanced: use a local PlantUML JAR with Java").font(.subheadline.weight(.medium))
-            HStack {
-                TextField("Path to plantuml.jar", text: $jarPath)
-                Button("Choose…") {
-                    let panel = NSOpenPanel(); panel.allowedContentTypes = [.item]; panel.allowsOtherFileTypes = true
-                    if panel.runModal() == .OK { jarPath = panel.url?.path ?? jarPath }
-                }
-            }
-            if !jarPath.isEmpty, !FileManager.default.fileExists(atPath: jarPath) {
-                Text("There is no file at this path. Choose the PlantUML JAR again.").font(.caption).foregroundStyle(.red)
-            }
-            Link("PlantUML releases and checksum details", destination: URL(string: "https://github.com/plantuml/plantuml/releases")!)
-            Divider()
             Picker("Diagram appearance:", selection: $appearance) {
                 ForEach(DiagramAppearanceSetting.allCases) { Text($0.displayName).tag($0) }
             }

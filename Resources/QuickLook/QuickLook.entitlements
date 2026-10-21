@@ -4,21 +4,14 @@
 <dict>
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
-	<!-- WebKit, which renders Mermaid diagrams, does not start in the sandbox
-	     without it. The Mermaid page's content security policy blocks every
+	<!-- WebKit, which renders the diagrams, does not start in the sandbox
+	     without it. The renderer pages' content security policies block every
 	     network request. -->
 	<key>com.apple.security.network.client</key>
 	<true/>
-	<!-- The app's settings name its PlantUML engine, which is part of the key
-	     of a cached render. -->
-	<key>com.apple.security.temporary-exception.shared-preference.read-only</key>
-	<array>
-		<string>com.adaptiveconstant.diagramstudio</string>
-	</array>
 	<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
 	<array>
 		<string>/Library/Caches/com.adaptiveconstant.diagramstudio/renders/</string>
-		<string>/Library/Application Support/DiagramStudio/engines/</string>
 	</array>
 </dict>
 </plist>

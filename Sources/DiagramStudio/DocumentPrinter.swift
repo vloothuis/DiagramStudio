@@ -58,7 +58,7 @@ final class DocumentPrinter {
             return try await HTMLPrinter().print(html, info: info, window: window, configure: configure)
         case .diagram(let diagram):
             guard let renderer = registry.renderer(for: diagram.renderer) else { throw RendererError.renderFailed("The \(diagram.renderer) renderer is not available.") }
-            let view = try DiagramPrintView(pdf: try await renderer.renderPDF(diagram.source), info: info)
+            let view = try DiagramPrintView(pdf: try await renderer.renderPDF(diagram.source, folder: diagram.folder), info: info)
             let operation = NSPrintOperation(view: view, printInfo: info)
             configure(operation)
             let options = DiagramPrintOptions()

@@ -11,13 +11,13 @@ private final class ClipboardStubRenderer: DiagramRenderer {
     let displayName = "Stub"
     private(set) var appearances: [DiagramAppearance] = []
 
-    func render(_ source: String, appearance: DiagramAppearance) async throws -> String {
+    func render(_ source: String, appearance: DiagramAppearance, folder: URL?) async throws -> String {
         appearances.append(appearance)
         if source.contains("fail") { throw RendererError.renderFailed("Line 2: Syntax error.") }
         return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"60\"/>"
     }
 
-    func renderPDF(_ source: String) async throws -> Data {
+    func renderPDF(_ source: String, folder: URL?) async throws -> Data {
         if source.contains("fail") { throw RendererError.renderFailed("Line 2: Syntax error.") }
         let data = NSMutableData()
         var box = CGRect(x: 0, y: 0, width: 120, height: 60)
@@ -84,7 +84,7 @@ struct DiagramClipboardTests {
         let renderer = MermaidRenderer(cache: RenderCache(directory: nil))
         let source = try #require(DiagramSource("graph TD\nA --> B", renderer: "mermaid"))
         let svg: String
-        do { svg = try await renderer.render(source.source, appearance: .light) } catch RendererError.mermaidUnavailable { return }
+        do { svg = try await renderer.render(source.source, appearance: .light, folder: nil) } catch RendererError.engineUnavailable { return }
         let width = try #require(svg.firstMatch(of: #/width="(\d+)"/#).flatMap { Int($0.output.1) })
         #expect(try await DiagramClipboard(pasteboard: pasteboard).copy(source, as: .image, renderer: renderer))
         let png = try #require(pasteboard.data(forType: .png).flatMap(NSBitmapImageRep.init(data:)))
@@ -123,12 +123,12 @@ struct DiagramClipboardTests {
         let registry = RendererRegistry(renderers: [ClipboardStubRenderer()])
         let delays = DiagramDocumentModel.Delays(render: .zero, markdownRender: .zero, focusedDiagramRender: .zero)
 
-        let file = DiagramDocumentModel(document: DiagramDocument(text: "A -> B"), registry: registry, delays: delays, engineSettings: { "" }, appearanceSetting: { .light })
+        let file = DiagramDocumentModel(document: DiagramDocument(text: "A -> B"), registry: registry, delays: delays, appearanceSetting: { .light })
         #expect(file.copyableDiagram == diagram)
         file.editSource("")
         #expect(file.copyableDiagram == nil)
 
-        let markdown = DiagramDocumentModel(document: DiagramDocument(text: "x\n```plantuml\nA\n```\n```mermaid\ngraph TD\n```", kind: .markdown), registry: registry, delays: delays, engineSettings: { "" }, appearanceSetting: { .light })
+        let markdown = DiagramDocumentModel(document: DiagramDocument(text: "x\n```plantuml\nA\n```\n```mermaid\ngraph TD\n```", kind: .markdown), registry: registry, delays: delays, appearanceSetting: { .light })
         markdown.renderDocument()
         await markdown.waitForRender()
         // Edit > Copy Diagram needs a focused diagram in a Markdown document.

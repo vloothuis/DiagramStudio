@@ -67,7 +67,7 @@ struct DiagramShare {
             if item == .diagramPNG {
                 (data, fileExtension) = (try await DiagramClipboard.imageData(for: diagram, renderer: renderer).png, "png")
             } else {
-                (data, fileExtension) = (try await renderer.renderPDF(diagram.source), "pdf")
+                (data, fileExtension) = (try await renderer.renderPDF(diagram.source, folder: diagram.folder), "pdf")
             }
             // Each share gets its own folder, so the file keeps the
             // diagram's name while an earlier share may still read its file.
