@@ -53,15 +53,20 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
     /// `!include <C4/C4_Container>`, and bundled themes are part of the
     /// engine, so they are cached.
     package nonisolated static func isCacheable(_ source: String) -> Bool {
-        source.range(of: #"(?i)!include\w*[ \t]+(?!<)|!import\b|!theme\s+\S+\s+from\b|<img[:\s]|%(date|now|random|load_json|getenv|file_exists|dirpath|filename)\b"#, options: .regularExpression) == nil
+        !uncacheable.occurs(in: source)
     }
 
     /// Sources that include files, other than the bundled standard library
     /// and themes, or read a JSON file. The Quick Look preview cannot give
     /// them their files.
     package nonisolated static func readsFiles(_ source: String) -> Bool {
-        source.range(of: #"(?i)!include\w*[ \t]+(?!<)|!import\b|!theme\s+\S+\s+from\b|<img[:\s]|%load_json\b"#, options: .regularExpression) != nil
+        fileReading.occurs(in: source)
     }
+
+    // A compiled `Pattern` reads a long source many times faster than
+    // `String.range(of:options:)`.
+    private nonisolated static let uncacheable = Pattern(#"(?i)!include\w*[ \t]+(?!<)|!import\b|!theme\s+\S+\s+from\b|<img[:\s]|%(date|now|random|load_json|getenv|file_exists|dirpath|filename)\b"#)
+    private nonisolated static let fileReading = Pattern(#"(?i)!include\w*[ \t]+(?!<)|!import\b|!theme\s+\S+\s+from\b|<img[:\s]|%load_json\b"#)
 
     private var webView: WKWebView?
     private var isReady = false

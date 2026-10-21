@@ -362,8 +362,12 @@ private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
                 guard urlSchemeTask.request.url?.host == "render", components.count >= 3 else {
                     throw RendererError.renderFailed("The requested diagram renderer is not available.")
                 }
-                description = DiagramDescription(source: source, renderer: components[1])
-                image = Data(try await render(source, components[1]).utf8)
+                // A long source takes a while to read, so it is described off
+                // the main actor while the diagram renders.
+                let renderer = components[1]
+                let describing = Task.detached(priority: .utility) { DiagramDescription(source: source, renderer: renderer) }
+                image = Data(try await render(source, renderer).utf8)
+                description = await describing.value
             } catch {
                 image = Data(Self.errorSVG(error.localizedDescription, dark: webView.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua).utf8)
             }

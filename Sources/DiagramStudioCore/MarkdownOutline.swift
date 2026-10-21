@@ -93,8 +93,9 @@ package struct MarkdownOutlineParser {
             if !Self.startsParagraph(line) {
                 paragraph = nil
                 inOtherBlock = true
-            } else if let current = paragraph {
-                paragraph = (current.start, current.lines + [line])
+            } else if paragraph != nil {
+                // Appending in place keeps a long paragraph linear.
+                paragraph?.lines.append(line)
             } else if !inOtherBlock {
                 paragraph = (contentRange.location, [line])
             }
@@ -140,21 +141,54 @@ package struct MarkdownOutlineParser {
     }
 
     /// The `title` of a Mermaid diagram's front matter, or of a `title` line
-    /// as in Gantt charts, or after `pie`.
+    /// as in Gantt charts, or after `pie`. The lines are read with string
+    /// checks, not patterns, so long lines stay fast.
     package static func mermaidTitle(in code: String) -> String? {
         let lines = code.components(separatedBy: .newlines)
         if lines.first?.trimmingCharacters(in: .whitespaces) == "---" {
             for line in lines.dropFirst() {
                 if line.trimmingCharacters(in: .whitespaces) == "---" { break }
-                guard let match = line.firstMatch(of: #/^title:\s*(.*?)\s*$/#) else { continue }
-                let title = String(match.output.1).trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
-                if !title.isEmpty { return title }
+                if let title = frontMatterTitle(line) { return title }
             }
         }
         for line in lines {
-            if let match = line.firstMatch(of: #/^\s*(?:pie\b.*?\s)?title\s+(.*?)\s*$/#), !match.output.1.isEmpty { return String(match.output.1) }
+            if let title = titleLine(line) { return title }
         }
         return nil
+    }
+
+    /// The value of a `title:` line in front matter, without quotes, or nil when it is empty.
+    package static func frontMatterTitle(_ line: String) -> String? {
+        guard line.hasPrefix("title:") else { return nil }
+        let title = line.dropFirst("title:".count).trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+        return title.isEmpty ? nil : title
+    }
+
+    /// The text after `title` at the start of a line, or after `pie` and
+    /// other words, as in `pie showData title Pets`.
+    private static func titleLine(_ line: String) -> String? {
+        let text = line.drop { $0.isWhitespace }
+        // `title` and a space, and then the title.
+        let title = { (rest: Substring) -> Substring? in
+            guard rest.hasPrefix("title"), rest.dropFirst("title".count).first?.isWhitespace == true else { return nil }
+            return rest.dropFirst("title".count)
+        }
+        var value = title(text)
+        if value == nil, text.hasPrefix("pie"), !(text.dropFirst(3).first.map(isWordCharacter) ?? false) {
+            // The first `title` after a space.
+            var rest = text.dropFirst(3)
+            while value == nil, let space = rest.firstIndex(where: \.isWhitespace) {
+                rest = rest[rest.index(after: space)...]
+                value = title(rest)
+            }
+        }
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
+
+    private static func isWordCharacter(_ character: Character) -> Bool {
+        character.isLetter || character.isNumber || character == "_"
     }
 
     private static func leadingSpaces(_ line: String) -> Int {
@@ -228,8 +262,9 @@ package struct MarkdownOutlineParser {
     /// Removes the common inline Markdown markup, so the outline shows the text the editor shows.
     package static func plainText(_ markdown: String) -> String {
         var text = markdown
-        // Links and images show their text.
-        text = text.replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+        // Links and images show their text. Neither part holds a `[`, so a
+        // heading of many `[` or `[a](` does not take quadratic time.
+        text = text.replacingOccurrences(of: #"!?\[([^\[\]]*)\]\([^)\[]*\)"#, with: "$1", options: .regularExpression)
         // Escaped characters stay. Underscores inside words, as in snake_case, are not emphasis.
         text = text.replacingOccurrences(of: #"(?<!\\)(\*\*|~~|\*|`|(?<![A-Za-z0-9])__?|__?(?![A-Za-z0-9]))"#, with: "", options: .regularExpression)
         text = text.replacingOccurrences(of: #"\\([!-/:-@\[-`{-~])"#, with: "$1", options: .regularExpression)

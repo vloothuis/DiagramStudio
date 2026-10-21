@@ -24,15 +24,47 @@ package struct MarkdownDiagramParser {
 
     package init() {}
 
+    /// An opening fence line with its newline, such as "```plantuml\n". It
+    /// starts after a line break, so the info strings of two openings never
+    /// overlap.
+    private static let opening = Pattern(#"(?i)(?<![^\r\n])[\t ]*+(`{3,}|~{3,})[\t ]*+("# + languages.joined(separator: "|") + #")(?:[\t ][^\r\n]*)?\r?\n"#)
+    /// A line with only a fence, which can close a block.
+    private static let closing = Pattern(#"(?m)^[\t ]*+(`{3,}|~{3,})[\t ]*+$"#)
+
+    /// A block is an opening line, the code, a line break and a closing line
+    /// with the same fence. One pattern for the whole block takes quadratic
+    /// time when many fences are not closed. So the openings and closings are
+    /// found first, and each opening takes the first closing after its code
+    /// starts. Blocks do not overlap.
     package func parse(_ markdown: String) -> [MarkdownDiagramBlock] {
-        let pattern = #"(?im)^[\t ]*(`{3,}|~{3,})[\t ]*("# + Self.languages.joined(separator: "|") + #")(?:[\t ][^\r\n]*)?\r?\n([\s\S]*?)\r?\n[\t ]*\1[\t ]*$"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
-        let nsMarkdown = markdown as NSString
-        return regex.matches(in: markdown, range: NSRange(location: 0, length: nsMarkdown.length)).enumerated().compactMap { index, match in
-            guard match.numberOfRanges > 3 else { return nil }
-            let range = match.range(at: 3)
-            return MarkdownDiagramBlock(id: index, renderer: nsMarkdown.substring(with: match.range(at: 2)).lowercased(), code: nsMarkdown.substring(with: range), range: range, blockRange: match.range)
+        let text = markdown as NSString
+        // The closings of each fence, in order, after a newline.
+        var closings: [String: [NSRange]] = [:]
+        for match in Self.closing.matches(in: markdown) where match.range.location > 0 && text.character(at: match.range.location - 1) == 0x0A {
+            closings[text.substring(with: match.range(at: 1)), default: []].append(match.range)
         }
+        var next: [String: Int] = [:]
+        var blocks: [MarkdownDiagramBlock] = []
+        var end = 0
+        for match in Self.opening.matches(in: markdown) where match.range.location >= end {
+            let fence = text.substring(with: match.range(at: 1))
+            let codeStart = NSMaxRange(match.range)
+            let candidates = closings[fence] ?? []
+            var index = next[fence] ?? 0
+            // The code may be empty, but the newline before the closing comes after it.
+            while index < candidates.count, candidates[index].location - 1 < codeStart { index += 1 }
+            next[fence] = index
+            guard index < candidates.count else { continue }
+            let closing = candidates[index]
+            var codeEnd = closing.location - 1
+            if codeEnd > codeStart, text.character(at: codeEnd - 1) == 0x0D { codeEnd -= 1 }
+            let range = NSRange(location: codeStart, length: codeEnd - codeStart)
+            let blockRange = NSRange(location: match.range.location, length: NSMaxRange(closing) - match.range.location)
+            blocks.append(MarkdownDiagramBlock(id: blocks.count, renderer: text.substring(with: match.range(at: 2)).lowercased(),
+                                               code: text.substring(with: range), range: range, blockRange: blockRange))
+            end = NSMaxRange(blockRange)
+        }
+        return blocks
     }
 
     /// The Markdown with each diagram block, fences included, replaced by

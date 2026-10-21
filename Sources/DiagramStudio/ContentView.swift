@@ -221,7 +221,7 @@ struct ContentView: View {
     private func outlineRowValue(_ item: MarkdownOutlineItem) -> String {
         guard item.kind == .diagram else { return "Heading level \(item.level)" }
         guard let diagram = model.markdownDiagram(item.index) else { return "Diagram" }
-        return "Diagram, " + DiagramDescription(source: diagram.source, renderer: diagram.renderer).kind
+        return "Diagram, " + DiagramDescription.kind(source: diagram.source, renderer: diagram.renderer)
     }
 
     /// Asks VoiceOver to read a message about a subject of this window.

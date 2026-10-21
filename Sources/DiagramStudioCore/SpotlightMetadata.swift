@@ -53,9 +53,7 @@ package struct SpotlightMetadata: Equatable {
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return nil }
         for line in lines.dropFirst() {
             if line.trimmingCharacters(in: .whitespaces) == "---" { break }
-            guard let match = line.firstMatch(of: #/^title:\s*(.*?)\s*$/#) else { continue }
-            let title = String(match.output.1).trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
-            if !title.isEmpty { return title }
+            if let title = MarkdownOutlineParser.frontMatterTitle(line) { return title }
         }
         return nil
     }
@@ -115,21 +113,7 @@ struct DiagramText {
         var skipUntil: String?
         var inTextBlock = false
         for rawLine in source.components(separatedBy: .newlines) {
-            var line = rawLine
-            if inComment {
-                guard let end = line.range(of: "'/") else { continue }
-                line = String(line[end.upperBound...])
-                inComment = false
-            }
-            while let start = line.range(of: "/'") {
-                if let end = line.range(of: "'/", range: start.upperBound..<line.endIndex) {
-                    line.removeSubrange(start.lowerBound..<end.upperBound)
-                } else {
-                    line = String(line[..<start.lowerBound])
-                    inComment = true
-                }
-            }
-            line = line.trimmingCharacters(in: .whitespaces)
+            let line = removingComments(rawLine, inComment: &inComment).trimmingCharacters(in: .whitespaces)
             let lowered = line.lowercased()
             if let end = skipUntil {
                 if lowered.hasPrefix(end) { skipUntil = nil }
@@ -163,6 +147,27 @@ struct DiagramText {
         }
     }
 
+    /// The line without its `/' … '/` comments, in one pass. `inComment`
+    /// tells whether a comment is open before and after the line.
+    private static func removingComments(_ line: String, inComment: inout Bool) -> String {
+        var kept = ""
+        var previous: Character?
+        for character in line {
+            if inComment {
+                if previous == "'" && character == "/" { inComment = false; previous = nil; continue }
+            } else if previous == "/" && character == "'" {
+                kept.removeLast()
+                inComment = true
+                previous = nil
+                continue
+            } else {
+                kept.append(character)
+            }
+            previous = character
+        }
+        return kept
+    }
+
     /// The name and the alias after a declaration keyword, as in
     /// `"Payment Gateway" as PG`, `[API] as api` or `:User:`.
     private static func declaredNames(_ declaration: Substring) -> [String] {
@@ -188,8 +193,9 @@ struct DiagramText {
     }
 
     /// An arrow: an optional head, a body of `-`, `.`, `=` or `~` with an
-    /// optional `[#red]` or direction, and an optional head.
-    private static let arrow = Pattern(#"(<<|<\||<|\*|\+|\^|\})?(?:-+|\.+|=+|~+)(?:\[[^\]]*\])?(?:(?:up|down|left|right)(?=[-.]))?(?:-+|\.+|=+|~+)?(>>|\|>|>|\*|\+|\^|\{)?"#)
+    /// optional `[#red]` or direction, and an optional head. The colour has
+    /// no `[`, so a line of `-[` does not take quadratic time.
+    private static let arrow = Pattern(#"(<<|<\||<|\*|\+|\^|\})?(?:-+|\.+|=+|~+)(?:\[[^\[\]]*\])?(?:(?:up|down|left|right)(?=[-.]))?(?:-+|\.+|=+|~+)?(>>|\|>|>|\*|\+|\^|\{)?"#)
 
     /// The elements that an arrow connects, as in `Alice -> Bob : Hello`,
     /// `[API] --> [Database]` or `Order "1" *-- "many" Item`.
@@ -327,7 +333,10 @@ struct DiagramText {
     private static let quoted = Pattern(#""([^"]*)""#)
     /// `participant A as Alice`, and the two ends of a message such as `A->>+B: Hello`.
     private static let participant = Pattern(#"^(?:create\s+)?(?:participant|actor)\s+(\S+)(?:\s+as\s+(.+))?$"#)
-    private static let message = Pattern(#"^([^:]+?)\s*(?:<<)?--?(?:>>|>|x|\))\s*[+-]?\s*([^:]+?)\s*(?::|$)"#)
+    /// Each name ends with a character that is not a space, so the name and
+    /// the spaces after it cannot share spaces. The possessive `*+` keeps
+    /// the spaces it matches. Both keep the time linear.
+    private static let message = Pattern(#"^([^:]*?[^\s:])\s*+(?:<<)?--?(?:>>|>|x|\))\s*+[+-]?\s*+([^:]*?[^\s:])\s*+(?::|$)"#)
     /// `class Duck["Rubber Duck"]`, and the two ends of a relation such as `Zoo "1" *-- "many" Animal`.
     private static let classDeclaration = Pattern(#"^class\s+([\w`~-]+)(?:\["([^"]*)"\])?"#)
     private static let classRelation = Pattern(#"^([\w`~-]+)\s*(?:"[^"]*"\s*)?(?:<\||\*|o|<)?(?:--|\.\.)(?:\|>|>|\*|o)?\s*(?:"[^"]*"\s*)?([\w`~-]+)"#)
@@ -336,12 +345,16 @@ struct DiagramText {
     private static let transition = Pattern(#"^([^\s:]+)\s*-->\s*([^\s:]+)"#)
     /// `CUSTOMER ||--o{ ORDER`, and an entity's attribute block `ORDER {`.
     private static let relationship = Pattern(#"^("[^"]+"|[\w-]+)\s*[|}o][|o](?:--|\.\.)[o|][|{o]\s*("[^"]+"|[\w-]+)"#)
-    private static let entity = Pattern(#"^("[^"]+"|[\w-]+)\s*(?:\["[^"]*"\])?\s*\{"#)
+    private static let entity = Pattern(#"^("[^"]+"|[\w-]+)\s*+(?:\["[^"]*"\]\s*+)?\{"#)
     /// A node with its label, such as `A[Start]`, `B{Is it?}`, `C(("Round"))` or `D>Flag]`.
-    private static let node = Pattern(#"(\w[\w-]*)\s*(?:\(\(\(|\(\(|\(\[|\[\[|\[\(|\[/|\[\\|\{\{|\[|\(|\{|>)\s*("[^"]*"|[^\])}"|]*)"#)
+    /// A match starts only where a run of word characters and `-` starts,
+    /// so a long word is read once, not once from each of its characters.
+    private static let node = Pattern(#"(?<![\w-])-*+(\w[\w-]*+)\s*(?:\(\(\(|\(\(|\(\[|\[\[|\[\(|\[/|\[\\|\{\{|\[|\(|\{|>)\s*("[^"]*"|[^\])}"|]*)"#)
     /// What is left between the IDs: closing brackets, link texts such as
-    /// `|Yes|` and `-- Yes -->`, classes and node data.
-    private static let linkText = Pattern(#"\|[^|]*\||(?:--|==|-\.)\s[^>]*?\s(?:-->|==>|\.->|---|===)|[\])}>\\/]+|:::\S+|@\{[^}]*\}"#)
+    /// `|Yes|` and `-- Yes -->`, classes and node data. A link text has no
+    /// `--`, `-.` or `==`, so it cannot hold the start of another one, and
+    /// a line of `-- ` does not take quadratic time.
+    private static let linkText = Pattern(#"\|[^|]*\||(?:--|==|-\.)\s(?:[^>\-=]|-(?![-.>])|=(?!=))*?\s(?:-->|==>|\.->|---|===)|[\])}>\\/]+|:::\S+|@\{[^{}]*\}"#)
     private static let link = Pattern(#"\s*(?:[<ox]?(?:-{2,}|={2,}|-\.+-?|~{3,})[>ox]?|&)\s*|\s+"#)
     private static let identifier = Pattern(#"^\w[\w-]*$"#)
 
@@ -351,10 +364,16 @@ struct DiagramText {
         let shapes = node.matches(in: line)
         let labels = shapes.map { (text.substring(with: $0.range(at: 1)), text.substring(with: $0.range(at: 2))) }
         // Without the labels and the link texts, the rest is IDs and links.
-        let rest = NSMutableString(string: line)
-        for shape in shapes.reversed() { rest.replaceCharacters(in: shape.range, with: " \(text.substring(with: shape.range(at: 1))) ") }
-        linkText.expression.replaceMatches(in: rest, range: NSRange(location: 0, length: rest.length), withTemplate: " -- ")
-        let identifiers = link.expression.stringByReplacingMatches(in: rest as String, range: NSRange(location: 0, length: rest.length), withTemplate: "\n")
+        // It is built in one pass, so many nodes on a line stay fast.
+        var rest = ""
+        var location = 0
+        for shape in shapes {
+            rest += text.substring(with: NSRange(location: location, length: shape.range.location - location))
+            rest += " \(text.substring(with: shape.range(at: 1))) "
+            location = NSMaxRange(shape.range)
+        }
+        rest += text.substring(from: location)
+        let identifiers = link.replacing(in: linkText.replacing(in: rest, with: " -- "), with: "\n")
             .split(separator: "\n").map(String.init)
             .filter { identifier.groups(in: $0) != nil && !["subgraph", "end", "direction"].contains($0.lowercased()) }
         return (labels, identifiers)
@@ -376,7 +395,7 @@ struct DiagramText {
     private static let syntax = [
         #"\\n"#,
         #"(?<![\w&])#\w+(?:[/\\-]\w+)?"#,
-        #"</?[A-Za-z]+(?::[^>]*)?/?>"#,
+        #"</?[A-Za-z]+(?::[^<>]*)?/?>"#,
         #"[<>\-=.~|*+^{}\[\]()"';:,/\\&@$%`#]{2,}|[<>{}\[\]()"|;:`]|(?<=\s)&(?=\s)"#,
     ].map(Pattern.init)
 
@@ -384,11 +403,7 @@ struct DiagramText {
     /// arrows, brackets and quotes. Single hyphens, dots, commas and
     /// apostrophes stay.
     static func cleaned(_ line: String) -> String {
-        let text = NSMutableString(string: line)
-        for pattern in syntax {
-            pattern.expression.replaceMatches(in: text, range: NSRange(location: 0, length: text.length), withTemplate: " ")
-        }
-        return (text as String).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        syntax.reduce(line) { $1.replacing(in: $0, with: " ") }.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     /// A name without its quotes and breaks, or nil when it has no letters or digits.
@@ -411,6 +426,12 @@ struct Pattern {
 
     func matches(in text: String) -> [NSTextCheckingResult] {
         expression.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length))
+    }
+
+    /// The text with each match replaced. It builds a new string, which takes
+    /// linear time, unlike replacing in a mutable string one match at a time.
+    func replacing(in text: String, with template: String) -> String {
+        expression.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length), withTemplate: template)
     }
 
     /// Whether the text has a match.

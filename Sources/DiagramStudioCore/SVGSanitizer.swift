@@ -112,10 +112,14 @@ package enum SVGSanitizer {
     /// inside the SVG. CSS with any escape, which could hide a URL as in
     /// `u\rl(`, is removed entirely; diagram engines do not write it.
     static func cleanCSS(_ css: String) -> String {
-        if css.contains("\\") { return "" }
-        return css
-            .replacingOccurrences(of: #"(?i)@import[^;]*;?"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"(?i)url\(\s*+(?!['"]?\s*#)(?:"[^"]*"|'[^']*'|[^)]*)\s*\)"#, with: "none", options: .regularExpression)
-            .replacingOccurrences(of: #"(?i)(?:-webkit-)?image-set\((?:"[^"]*"|'[^']*'|[^)])*\)"#, with: "none", options: .regularExpression)
+        if css.utf8.contains(UInt8(ascii: "\\")) { return "" }
+        return cssImageSet.replacing(in: cssURL.replacing(in: cssImport.replacing(in: css, with: ""), with: "none"), with: "none")
     }
+
+    // A `url(` or `image-set(` without its `)` is removed up to the end, as
+    // browsers read it. The possessive `*+` and the parts that cannot
+    // overlap keep the time linear, also for many unclosed `url(`.
+    private static let cssImport = Pattern(#"(?i)@import[^;]*;?"#)
+    private static let cssURL = Pattern(#"(?i)url\(\s*+(?!['"]?\s*#)(?:"[^"]*+"?|'[^']*+'?|[^)]*+)\s*+\)?"#)
+    private static let cssImageSet = Pattern(#"(?i)(?:-webkit-)?image-set\((?:"[^"]*+"|'[^']*+'|[^)"'])*+\)?"#)
 }
