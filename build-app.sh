@@ -38,11 +38,14 @@ for size in 16 32 128 256 512; do
   sips -s format png -z "$double" "$double" "$icon" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
+# The About panel shows Credits.rtf from the app's resources.
+cp Resources/Credits.rtf "$app/Contents/Resources/Credits.rtf"
 
-# Calendar version: the release date, plus the build time for the build number.
-# The About panel shows them as "Version 2026.10.20 (2026.10.20.1432)".
-version="$(date +%Y.%m.%d)"
-build="$version.$(date +%H%M)"
+# The one source of the version. The app and the extension get the same
+# version and build number. Raise the build number for each release.
+# The About panel shows them as "Version 0.1.0 (1)".
+version="0.1.0"
+build="1"
 for plist in "$app/Contents/Info.plist" "$appex/Contents/Info.plist"; do
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build" "$plist"

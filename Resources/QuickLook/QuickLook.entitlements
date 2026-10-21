@@ -13,11 +13,11 @@
 	     of a cached render. -->
 	<key>com.apple.security.temporary-exception.shared-preference.read-only</key>
 	<array>
-		<string>com.codex.diagramstudio</string>
+		<string>com.adaptiveconstant.diagramstudio</string>
 	</array>
 	<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
 	<array>
-		<string>/Library/Caches/com.codex.diagramstudio/renders/</string>
+		<string>/Library/Caches/com.adaptiveconstant.diagramstudio/renders/</string>
 		<string>/Library/Application Support/DiagramStudio/engines/</string>
 	</array>
 </dict>
