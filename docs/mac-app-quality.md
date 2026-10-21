@@ -98,7 +98,7 @@ Each task is small enough for one branch. The order puts quick wins and foundati
 
 1. **Set the app identity.** Choose a real bundle identifier for the app and the Quick Look extension. Set a version scheme and fill in the About panel with credits. *Done when* About shows a version and credits, and Quick Look still registers.
 2. **Replace notification commands with focused actions.** Pass each window's actions through `FocusedValue` closures instead of `NotificationCenter` posts. *Done when* every menu command acts only on the key window, menu items disable correctly, and no `diagram*Requested` notifications remain.
-3. **Audit menus and shortcuts.** Check every menu against the Human Interface Guidelines. Add View > Zoom In, Zoom Out and Actual Size for the preview. Give Export a shortcut (⇧⌘E), and add shortcuts for Return to Markdown Document and renderer choice. *Done when* each command is in a menu and has a shortcut where one fits.
+3. **Audit menus and shortcuts.** Check every menu against the Human Interface Guidelines. Add View > Zoom In, Zoom Out and Actual Size for the preview. Zoom In and Zoom Out start from the scale that the preview shows. The preview page reports the scale that Fit shows, so from Fit at 300% Zoom In goes to 310%, not to 110%. Give Export a shortcut (⇧⌘E), and add shortcuts for Return to Markdown Document and renderer choice. *Done when* each command is in a menu and has a shortcut where one fits.
 
 ### Phase 2: Editing feels native
 

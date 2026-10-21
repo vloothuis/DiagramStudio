@@ -50,9 +50,10 @@ final class DebugControlServer {
     /// window, and change the zoom. Revert and reloads replace the model, so
     /// the view registers again.
     static func register(_ hostWindow: WeakWindow, model: DiagramDocumentModel, previewZoom: @escaping @MainActor () -> CGFloat,
-                         setPreviewZoom: @escaping @MainActor (CGFloat) -> Void) {
+                         previewFitScale: @escaping @MainActor () -> CGFloat, setPreviewZoom: @escaping @MainActor (CGFloat) -> Void) {
         windows.removeAll { $0.hostWindow == nil || $0.hostWindow === hostWindow }
-        windows.append(DebugWindowEntry(hostWindow: hostWindow, model: model, previewZoom: previewZoom, setPreviewZoom: setPreviewZoom))
+        windows.append(DebugWindowEntry(hostWindow: hostWindow, model: model, previewZoom: previewZoom, previewFitScale: previewFitScale,
+                                        setPreviewZoom: setPreviewZoom))
     }
 
     private init(port: NWEndpoint.Port, portFile: String) throws {
@@ -194,6 +195,7 @@ final class DebugControlServer {
                 state["text"] = model.document.text
                 state["renderer"] = model.selectedRenderer
                 state["previewZoom"] = model.isMarkdownDocument ? NSNull() : entry.previewZoom()
+                state["previewFitScale"] = model.isMarkdownDocument ? NSNull() : entry.previewFitScale()
                 state["inspectedDiagram"] = model.focusedDiagramID ?? NSNull()
                 state["error"] = model.error ?? NSNull()
                 state["svgLength"] = model.svg.utf8.count
@@ -204,11 +206,17 @@ final class DebugControlServer {
             return state
         },
         "zoom": { arguments in
-            guard let zoom = arguments["zoom"] as? Double else { throw DebugError("Give a zoom, such as 1.5, or 0 for Fit.") }
             let window = try targetWindow(arguments)
             guard let entry = entry(for: window), entry.model?.isMarkdownDocument == false else { throw DebugError("The window has no preview.") }
-            entry.setPreviewZoom(CGFloat(zoom))
-            return ["previewZoom": entry.previewZoom()]
+            // A step zooms in or out as View > Zoom In and Zoom Out do.
+            if let steps = arguments["step"] as? Int {
+                entry.setPreviewZoom(PreviewZoom.zoomed(entry.previewZoom(), by: steps, fitScale: entry.previewFitScale()))
+            } else if let zoom = arguments["zoom"] as? Double {
+                entry.setPreviewZoom(CGFloat(zoom))
+            } else {
+                throw DebugError("Give a zoom, such as 1.5, or 0 for Fit, or a step, such as 1 or -1.")
+            }
+            return ["previewZoom": entry.previewZoom(), "previewFitScale": entry.previewFitScale()]
         },
         "open": { arguments in
             guard let path = arguments["path"] as? String else { throw DebugError("Give a path.") }
@@ -718,6 +726,7 @@ private struct DebugWindowEntry {
     weak var hostWindow: WeakWindow?
     weak var model: DiagramDocumentModel?
     let previewZoom: @MainActor () -> CGFloat
+    let previewFitScale: @MainActor () -> CGFloat
     let setPreviewZoom: @MainActor (CGFloat) -> Void
 }
 

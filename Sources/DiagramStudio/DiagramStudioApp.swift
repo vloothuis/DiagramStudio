@@ -52,18 +52,19 @@ private struct ZoomButtons: View {
 
     var body: some View {
         let zoom = actions?.previewZoom
+        let fitScale = actions?.previewFitScale ?? PreviewZoom.actualSize
         Button("Actual Size") { actions?.setPreviewZoom(PreviewZoom.actualSize) }
             .keyboardShortcut("0", modifiers: .command)
             .disabled(zoom == nil)
         Button("Zoom to Fit") { actions?.setPreviewZoom(PreviewZoom.fit) }
             .keyboardShortcut("9", modifiers: .command)
             .disabled(zoom == nil)
-        Button("Zoom In") { if let zoom { actions?.setPreviewZoom(PreviewZoom.zoomed(zoom, by: 1)) } }
+        Button("Zoom In") { if let zoom { actions?.setPreviewZoom(PreviewZoom.zoomed(zoom, by: 1, fitScale: fitScale)) } }
             .keyboardShortcut("+", modifiers: .command)
-            .disabled(zoom.map(PreviewZoom.canZoomIn) != true)
-        Button("Zoom Out") { if let zoom { actions?.setPreviewZoom(PreviewZoom.zoomed(zoom, by: -1)) } }
+            .disabled(zoom.map { PreviewZoom.canZoomIn($0, fitScale: fitScale) } != true)
+        Button("Zoom Out") { if let zoom { actions?.setPreviewZoom(PreviewZoom.zoomed(zoom, by: -1, fitScale: fitScale)) } }
             .keyboardShortcut("-", modifiers: .command)
-            .disabled(zoom.map(PreviewZoom.canZoomOut) != true)
+            .disabled(zoom.map { PreviewZoom.canZoomOut($0, fitScale: fitScale) } != true)
     }
 }
 

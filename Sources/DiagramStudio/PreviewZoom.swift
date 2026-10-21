@@ -8,17 +8,33 @@ enum PreviewZoom {
     static let range: ClosedRange<CGFloat> = 0.1...4
     static let step: CGFloat = 0.1
 
-    /// The zoom one step in (positive) or out (negative). Zooming from Fit
-    /// starts at actual size, because only the page knows the fitted scale.
-    static func zoomed(_ zoom: CGFloat, by steps: Int) -> CGFloat {
-        let current = zoom <= fit ? actualSize : zoom
+    /// The scale that the preview shows. For Fit it is `fitScale`, the scale
+    /// that the preview page fitted the diagram to.
+    static func shownScale(_ zoom: CGFloat, fitScale: CGFloat) -> CGFloat {
+        zoom <= fit ? fitScale : zoom
+    }
+
+    /// The zoom `steps` steps in (positive) or out (negative) from the scale
+    /// that the preview shows. The steps are whole tens of percent, so from
+    /// Fit at 300% Zoom In goes to 310% and Zoom Out to 290%, and from 237%
+    /// they go to 240% and 230%.
+    static func zoomed(_ zoom: CGFloat, by steps: Int, fitScale: CGFloat = actualSize) -> CGFloat {
+        let units = shownScale(zoom, fitScale: fitScale) / step
+        // The margin keeps a scale that is on a step, such as 1.1, from
+        // counting as just below or above it.
+        let start = steps > 0 ? (units + 0.001).rounded(.down) : (units - 0.001).rounded(.up)
         // Rounding keeps repeated steps on whole percentages.
-        let next = ((current + CGFloat(steps) * step) * 100).rounded() / 100
+        let next = ((start + CGFloat(steps)) * step * 100).rounded() / 100
         return min(range.upperBound, max(range.lowerBound, next))
     }
 
-    static func canZoomIn(_ zoom: CGFloat) -> Bool { zoom <= fit || zoom < range.upperBound }
-    static func canZoomOut(_ zoom: CGFloat) -> Bool { zoom <= fit || zoom > range.lowerBound }
+    static func canZoomIn(_ zoom: CGFloat, fitScale: CGFloat = actualSize) -> Bool {
+        shownScale(zoom, fitScale: fitScale) < range.upperBound - 0.001
+    }
+
+    static func canZoomOut(_ zoom: CGFloat, fitScale: CGFloat = actualSize) -> Bool {
+        shownScale(zoom, fitScale: fitScale) > range.lowerBound + 0.001
+    }
 
     /// View > Zoom In shows ⌘+, which on many layouts, US English among them,
     /// needs Shift. Like other Mac apps, ⌘= also zooms in: this returns the

@@ -17,6 +17,9 @@ struct DocumentActions {
     /// The zoom of a diagram file's preview, or nil when no diagram shows.
     /// See `PreviewZoom`.
     var previewZoom: CGFloat?
+    /// The scale that Fit shows in the preview. Zoom In and Zoom Out start
+    /// from it.
+    var previewFitScale: CGFloat = PreviewZoom.actualSize
 
     var export: @MainActor (DiagramExporter.Kind) -> Void
     /// Copies the diagram file, or the selected diagram, as an image.
