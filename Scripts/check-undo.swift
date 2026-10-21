@@ -5,7 +5,8 @@
 // of the Edit menu's Undo and Redo items.
 //
 // Run it from the repository root with `swift Scripts/check-undo.swift`.
-// It opens a small window for a few seconds; keep the keyboard still.
+// It opens a window off the screen for a few seconds and does not take the
+// keyboard focus from other apps.
 import AppKit
 import WebKit
 
@@ -33,9 +34,15 @@ let configuration = WKWebViewConfiguration()
 for name in ["undoState", "markdownChanged", "diagramSourceChanged"] {
     configuration.userContentController.add(reports, name: name)
 }
-let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
+/// A borderless window that can still become key, so it gets the key events.
+/// It sits far off the screen, so it never covers the user's apps.
+final class OffscreenWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+}
+let window = OffscreenWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: 700, height: 500), styleMask: [.borderless], backing: .buffered, defer: false)
 let webView = WKWebView(frame: window.contentView!.bounds, configuration: configuration)
 window.contentView!.addSubview(webView)
+// The app never activates, and the window is ordered in off the screen.
 window.orderFrontRegardless()
 window.makeKey()
 
