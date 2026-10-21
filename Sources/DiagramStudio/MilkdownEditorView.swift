@@ -5,6 +5,9 @@ import WebKit
 
 struct MilkdownEditorView: NSViewRepresentable {
     let markdown: String
+    /// Changes when Revert or a reload replaced the document. A new value
+    /// loads the text again and starts a new undo history.
+    var historyID = 0
     let command: String
     let commandPayload: String
     let commandSequence: Int
@@ -15,7 +18,8 @@ struct MilkdownEditorView: NSViewRepresentable {
     /// The latest outline item to scroll to.
     var outlineReveal: OutlineReveal? = nil
     let onFormattingState: (MarkdownFormattingState) -> Void
-    let onChange: (String) -> Void
+    /// Called with the edited text, and whether the edit was an undo or redo.
+    let onChange: (_ text: String, _ isUndoOrRedo: Bool) -> Void
     let onDiagramFocus: (Int) -> Void
     let onDiagramBlur: () -> Void
     let onDiagramRenderFailure: (Int, String, Int?) -> Void
@@ -38,10 +42,10 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.imageHandler = imageHandler
         configuration.setURLSchemeHandler(imageHandler, forURLScheme: "diagramstudio")
         let controller = configuration.userContentController
-        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "outlineSection", "diagramContextMenu"] {
+        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "outlineSection", "diagramContextMenu"] {
             controller.add(context.coordinator, name: name)
         }
-        let webView = DiagramMenuWebView(frame: .zero, configuration: configuration)
+        let webView = EditorWebView(frame: .zero, configuration: configuration)
         // The page reports the right-clicked diagram before WebKit opens its menu.
         webView.copyAction = { [weak coordinator = context.coordinator] in
             guard let coordinator, let diagram = coordinator.contextDiagram else { return nil }
@@ -72,15 +76,15 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.onError = onError
         context.coordinator.onReady = onReady
         context.coordinator.imageHandler?.render = renderDiagram
-        context.coordinator.update(markdown: markdown, command: command, payload: commandPayload, sequence: commandSequence, applyMarkdown: !deferDocumentUpdate, focusedDiagramUpdate: focusedDiagramUpdate, diagramRevision: diagramRevision, outlineReveal: outlineReveal)
+        context.coordinator.update(markdown: markdown, historyID: historyID, command: command, payload: commandPayload, sequence: commandSequence, applyMarkdown: !deferDocumentUpdate, focusedDiagramUpdate: focusedDiagramUpdate, diagramRevision: diagramRevision, outlineReveal: outlineReveal)
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
-        weak var webView: WKWebView?
+        weak var webView: EditorWebView?
         /// The editor page, the only page the web view may show.
         var page: URL?
         var onFormattingState: (MarkdownFormattingState) -> Void
-        var onChange: (String) -> Void
+        var onChange: (String, Bool) -> Void
         var onDiagramFocus: (Int) -> Void
         var onDiagramBlur: () -> Void
         var onDiagramRenderFailure: (Int, String, Int?) -> Void
@@ -94,13 +98,17 @@ struct MilkdownEditorView: NSViewRepresentable {
         private var lastEditorMarkdown: String?
         private var lastCommandSequence = 0
         private var lastFocusedDiagramUpdate: FocusedDiagramUpdate?
+        private var lastHistoryID: Int?
+        /// Counts the visits to diagrams in the inspector. The changes of one
+        /// visit are one undo step in the editor.
+        private var diagramSession = 0
         private var lastDiagramRevision: Int?
         private var lastOutlineReveal: OutlineReveal?
         fileprivate var imageHandler: PlantUMLImageSchemeHandler?
         var onReady: () -> Void
 
         init(onFormattingState: @escaping (MarkdownFormattingState) -> Void,
-             onChange: @escaping (String) -> Void,
+             onChange: @escaping (String, Bool) -> Void,
              onDiagramFocus: @escaping (Int) -> Void,
              onDiagramBlur: @escaping () -> Void,
              onDiagramRenderFailure: @escaping (Int, String, Int?) -> Void,
@@ -117,15 +125,19 @@ struct MilkdownEditorView: NSViewRepresentable {
             self.onReady = onReady
         }
 
-        func update(markdown: String, command: String, payload: String, sequence: Int, applyMarkdown: Bool, focusedDiagramUpdate: FocusedDiagramUpdate?, diagramRevision: Int, outlineReveal: OutlineReveal?) {
+        func update(markdown: String, historyID: Int, command: String, payload: String, sequence: Int, applyMarkdown: Bool, focusedDiagramUpdate: FocusedDiagramUpdate?, diagramRevision: Int, outlineReveal: OutlineReveal?) {
             desiredMarkdown = markdown
-            // An editor that is not ready yet loads its diagrams when it is.
+            // An editor that is not ready yet loads its diagrams and its text when it is.
             let reloadDiagrams = lastDiagramRevision.map { $0 != diagramRevision } ?? false
             lastDiagramRevision = diagramRevision
+            let resetsHistory = lastHistoryID.map { $0 != historyID } ?? false
+            lastHistoryID = historyID
             guard editorReady else { return }
-            if applyMarkdown && markdown != lastEditorMarkdown { setMarkdown(markdown) }
+            if resetsHistory { setMarkdown(markdown, resetsHistory: true) }
+            else if applyMarkdown && markdown != lastEditorMarkdown { setMarkdown(markdown) }
             if reloadDiagrams { webView?.evaluateJavaScript("window.diagramStudio?.reloadDiagrams()") }
             if let focusedDiagramUpdate, focusedDiagramUpdate != lastFocusedDiagramUpdate {
+                if focusedDiagramUpdate.index != lastFocusedDiagramUpdate?.index { diagramSession += 1 }
                 lastFocusedDiagramUpdate = focusedDiagramUpdate
                 setFocusedDiagramSource(focusedDiagramUpdate)
             }
@@ -160,12 +172,14 @@ struct MilkdownEditorView: NSViewRepresentable {
                     onFormattingState(MarkdownFormattingState(values))
                 }
             case "markdownChanged":
-                guard let value = message.body as? String else { return }
+                guard let change = message.body as? [String: Any], let value = change["markdown"] as? String else { return }
                 lastEditorMarkdown = value
                 if value != desiredMarkdown {
                     desiredMarkdown = value
-                    onChange(value)
+                    onChange(value, change["isUndoOrRedo"] as? Bool ?? false)
                 }
+            case "undoState":
+                if let values = message.body as? [String: Any] { webView?.undoState = EditorUndoState(values) }
             case "diagramFocus":
                 if let number = message.body as? NSNumber { onDiagramFocus(number.intValue) }
             case "outlineSection":
@@ -185,10 +199,11 @@ struct MilkdownEditorView: NSViewRepresentable {
             }
         }
 
-        private func setMarkdown(_ value: String) {
+        /// Replaces the editor's text, which starts a new undo history there.
+        private func setMarkdown(_ value: String, resetsHistory: Bool = false) {
             lastEditorMarkdown = value
             guard let argument = Self.jsonString(value) else { return }
-            webView?.evaluateJavaScript("window.diagramStudio?.setMarkdown(\(argument))")
+            webView?.evaluateJavaScript("window.diagramStudio?.setMarkdown(\(argument), \(resetsHistory))")
         }
 
         private func runCommand(_ command: String, payload: String) {
@@ -205,7 +220,7 @@ struct MilkdownEditorView: NSViewRepresentable {
 
         private func setFocusedDiagramSource(_ update: FocusedDiagramUpdate) {
             guard let source = Self.jsonString(update.source) else { return }
-            webView?.evaluateJavaScript("window.diagramStudio?.setDiagramSource(\(update.index), \(source))")
+            webView?.evaluateJavaScript("window.diagramStudio?.setDiagramSource(\(update.index), \(source), \(diagramSession))")
         }
 
         private static func jsonString(_ value: String) -> String? {

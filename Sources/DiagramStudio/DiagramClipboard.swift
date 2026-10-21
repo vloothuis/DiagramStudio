@@ -169,7 +169,7 @@ final class DiagramCopier: ObservableObject {
 
 /// A web view that shows the copy commands instead of WebKit's menu when
 /// `copyAction` returns an action for the diagram under the pointer.
-final class DiagramMenuWebView: WKWebView {
+class DiagramMenuWebView: WKWebView {
     var copyAction: () -> ((DiagramClipboard.Format) -> Void)? = { nil }
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {

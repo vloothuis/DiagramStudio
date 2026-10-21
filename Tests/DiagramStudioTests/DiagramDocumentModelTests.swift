@@ -354,14 +354,54 @@ struct DiagramDocumentModelTests {
         var reports: [Bool] = []
         model.onEdit = { reports.append($0) }
 
-        // Without a file, nothing counts as saved.
-        model.editSource("A -> B", isUndoOrRedo: true)
         model.fileURLChanged(url)
         model.editSource("A -> C")
         model.editSource("A -> B")
         model.editSource("A -> C", isUndoOrRedo: true)
         model.editSource("A -> B", isUndoOrRedo: true)
-        #expect(reports == [false, false, false, false, true])
+        #expect(reports == [false, false, false, true])
+    }
+
+    @Test func untitledDocumentCountsItsOpeningTextAsSaved() {
+        let model = makeModel(DiagramDocument(text: "A -> B"))
+        var reports: [Bool] = []
+        model.onEdit = { reports.append($0) }
+        model.editSource("A -> C")
+        model.editSource("A -> B")
+        model.editSource("A -> C", isUndoOrRedo: true)
+        model.editSource("A -> B", isUndoOrRedo: true)
+        #expect(reports == [false, false, false, true])
+    }
+
+    @Test func markdownUndoRestoresTheSavedFile() async throws {
+        let text = "# Notes\n\n```plantuml\nA\n```\n"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).md")
+        try Data(text.utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let model = makeModel(DiagramDocument(text: text, kind: .markdown))
+        model.fileURLChanged(url)
+        await model.waitForRender()
+        var reports: [Bool] = []
+        model.onEdit = { reports.append($0) }
+
+        model.markdownChanged("# Notes!\n\n```plantuml\nA\n```\n")
+        model.markdownChanged(text, isUndoOrRedo: true)
+        #expect(reports == [false, true])
+
+        // An undo in the diagram inspector also returns to the saved file.
+        await model.waitForRender()
+        try #require(model.focusDiagram(0))
+        model.focusedDiagramCode = "B"
+        model.focusedDiagramCodeChanged("B")
+        model.focusedDiagramCode = "A"
+        model.focusedDiagramCodeChanged("A", isUndoOrRedo: true)
+        #expect(reports == [false, true, false, true])
+        #expect(model.source == text)
+    }
+
+    @Test func eachModelStartsANewUndoHistory() {
+        // Revert and reloads replace the model, so the editors reset their history.
+        #expect(makeModel().historyID != makeModel().historyID)
     }
 
     @Test func savingUnderMarkdownNameSwitchesKind() async {

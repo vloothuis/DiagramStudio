@@ -119,6 +119,12 @@ Each task is small enough for one branch. The order puts quick wins and foundati
 
    Known limits. The editors keep their own kill ring, so ⌃K in an editor and ⌃Y in a text field, or the reverse, do not share text. In the source editor ⌥↑ and ⌥↓ move the line, as in other code editors, instead of moving to the paragraph ends. Custom bindings in `DefaultKeyBinding.dict` work in the Markdown editor where WebKit supports the command. In the source editor they work only for keys that CodeMirror does not handle.
 5. **Unify undo.** Make undo and redo work as one history across the source editor, the Markdown editor and Revert. Reflect the editors' undo state in the Edit menu titles. *Done when* undo steps match keystrokes and the document's edited state is right after each undo.
+
+   The rule. Each editor keeps its own history, and Undo and Redo act on the editor with the keyboard focus. The window's undo manager stays empty, so WebKit's own undo steps no longer show in the Edit menu. The pages report whether they can undo and redo, and the name of the step ("Typing", "Paste", "Cut", "Diagram Change"). All changes from one visit to a diagram in the inspector are one step in the Markdown editor. Text from the app (open, Revert, reload) starts a new history in every editor; before, ⌘Z after opening a Markdown file emptied the document. After an undo or redo the document compares its text with the saved file, or with its starting text when untitled, and clears the edited state when they match.
+
+   `swift Scripts/check-undo.swift` checks this in both editors, and `npm test` in `WebEditor` tests the step names and the grouping of diagram changes. Check by hand in the app: the Edit menu titles, and the close button's edited dot after undoing back to the saved text.
+
+   Known limits. When neither editor has the focus, such as in the outline, Undo is disabled. A Markdown step changed with a ⌘ or ⌃ key, such as ⌘B, has no name.
 6. **Restore state.** Save and restore each window's editor scroll position, selection, outline visibility, preview zoom and split position. *Done when* quitting and relaunching shows each window as it was, untitled documents included.
 7. **Add Find and Replace in the Markdown editor.** Use the standard Find bar (⌘F, ⌘G, ⌘E) if the Milkdown editor lacks it. *Done when* the Find commands work in every editor.
 

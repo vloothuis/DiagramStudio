@@ -90,15 +90,15 @@ struct ContentView: View {
                 if let markdownEditorError {
                     ContentUnavailableView("Markdown editor couldn't start", systemImage: "exclamationmark.triangle", description: Text(markdownEditorError))
                 } else {
-                    MilkdownEditorView(markdown: model.source, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, diagramRevision: model.diagramRevision, outlineReveal: outlineReveal, onFormattingState: { markdownFormatState = $0 }, onChange: { value in
-                        model.markdownChanged(value)
+                    MilkdownEditorView(markdown: model.source, historyID: model.historyID, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, diagramRevision: model.diagramRevision, outlineReveal: outlineReveal, onFormattingState: { markdownFormatState = $0 }, onChange: { value, isUndoOrRedo in
+                        model.markdownChanged(value, isUndoOrRedo: isUndoOrRedo)
                     }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onOutlineSection: { outlineSection = $0 }, onDiagramCopy: { diagram, format in copyDiagram(diagram, as: format) }, onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
                 }
             } else {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     paneHeader("SOURCE", detail: model.fileURL?.lastPathComponent ?? (model.document.kind == .mermaid ? "Untitled.mmd" : "Untitled.puml"))
-                    SourceCodeEditor(text: model.source, language: model.selectedRenderer, diagnostic: model.sourceDiagnostic) { text, isUndoOrRedo in
+                    SourceCodeEditor(text: model.source, historyID: model.historyID, language: model.selectedRenderer, diagnostic: model.sourceDiagnostic) { text, isUndoOrRedo in
                         model.editSource(text, isUndoOrRedo: isUndoOrRedo)
                     }
                     .onChange(of: model.source) { _, value in model.scheduleRender(value) }
@@ -317,6 +317,7 @@ struct ContentView: View {
         let hostWindow = hostWindow
         // Web editors keep their own undo history, so edits mark the document
         // as edited directly instead of through the window's undo manager.
+        // An undo or redo back to the saved text clears the edited state.
         model.onEdit = { restoresSavedFile in
             hostWindow.document?.updateChangeCount(restoresSavedFile ? .changeCleared : .changeDone)
         }
