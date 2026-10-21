@@ -10,6 +10,36 @@ struct DiagramExporter {
     let onError: @MainActor (String) -> Void
     var onPandocMissing: @MainActor (DocumentExporter.Format) -> Void = { _ in }
 
+    /// The exports in File > Export, in menu order. Diagram exports come
+    /// before whole-document exports.
+    enum Kind: CaseIterable {
+        case svg, png, pdf, docx, odt, htmlDocument, pdfDocument
+
+        var menuTitle: String {
+            switch self {
+            case .svg: "SVG…"
+            case .png: "PNG…"
+            case .pdf: "PDF…"
+            case .docx: "Word Document…"
+            case .odt: "OpenDocument Text…"
+            case .htmlDocument: "HTML Document…"
+            case .pdfDocument: "PDF Document…"
+            }
+        }
+    }
+
+    func export(_ kind: Kind) {
+        switch kind {
+        case .svg: exportSVG()
+        case .png: exportPNG()
+        case .pdf: exportPDF()
+        case .docx: exportDocument(.docx)
+        case .odt: exportDocument(.odt)
+        case .htmlDocument: exportWebDocument(asPDF: false)
+        case .pdfDocument: exportWebDocument(asPDF: true)
+        }
+    }
+
     /// Exports the preview's diagram. A dark preview is rendered light first.
     func exportSVG() {
         guard !model.svg.isEmpty else {

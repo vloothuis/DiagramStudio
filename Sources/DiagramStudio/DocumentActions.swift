@@ -1,0 +1,36 @@
+import SwiftUI
+
+/// The commands of one document window and the state they depend on. Each
+/// window publishes its actions as a focused scene value, so a menu command
+/// acts on the key window only and is disabled when no document window is
+/// key. Other entry points, such as App Intents, can call the same actions.
+struct DocumentActions {
+    var isMarkdownDocument: Bool
+    /// The renderer of a diagram file's preview.
+    var selectedRenderer: String
+    var canCopyDiagram: Bool
+    var canPrint: Bool
+    /// Whether the inspector is open, for example with a selected diagram.
+    var canReturnToDocument: Bool
+
+    var export: @MainActor (DiagramExporter.Kind) -> Void
+    /// Copies the diagram file, or the selected diagram, as an image.
+    var copyDiagram: @MainActor () -> Void
+    var pageSetup: @MainActor () -> Void
+    var print: @MainActor () -> Void
+    var selectRenderer: @MainActor (String) -> Void
+    /// Closes the inspector, which ends the diagram selection.
+    var returnToDocument: @MainActor () -> Void
+}
+
+private struct DocumentActionsKey: FocusedValueKey {
+    typealias Value = DocumentActions
+}
+
+extension FocusedValues {
+    /// The actions of the key document window, or nil when none is key.
+    var documentActions: DocumentActions? {
+        get { self[DocumentActionsKey.self] }
+        set { self[DocumentActionsKey.self] = newValue }
+    }
+}
