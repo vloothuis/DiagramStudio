@@ -76,6 +76,8 @@ struct MarkdownOutlineTests {
         #expect(MarkdownOutlineParser.mermaidTitle(in: "pie showData title Pets\n\"Dogs\" : 3") == "Pets")
         #expect(MarkdownOutlineParser.mermaidTitle(in: "---\nconfig: {}\n---\ngraph TD\nA[title x] --> B") == nil)
         #expect(MarkdownOutlineParser.mermaidTitle(in: "graph TD\nA --> B") == nil)
+        #expect(MarkdownOutlineParser.mermaidTitle(in: "pie titles title Share  ") == "Share")
+        #expect(MarkdownOutlineParser.mermaidTitle(in: "pies title Share\ntitle   \ntitle Next") == "Next")
     }
 
     @Test func listsMermaidDiagramsWithTheirTitles() {

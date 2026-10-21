@@ -54,7 +54,9 @@ final class DiagramDocumentModel: ObservableObject {
     /// loads its diagrams again.
     @Published private(set) var diagramRevision = 0
     /// The render that `svg` shows, so an export can render it light.
-    private(set) var svgInput: RenderInput?
+    private(set) var svgInput: RenderInput? {
+        didSet { if svgInput != oldValue { describePreview() } }
+    }
     /// The code of the focused block as the document last had it. Unlike
     /// `focusedDiagramCode`, it does not run ahead of the document while the
     /// inspector reports an edit.
@@ -143,15 +145,22 @@ final class DiagramDocumentModel: ObservableObject {
     }
 
     /// What VoiceOver reads for the diagram in the preview, from the source
-    /// that it shows. It is kept, because the view asks for it often.
-    var previewDescription: DiagramDescription? {
-        guard let input = svgInput else { return nil }
-        if let cached = previewDescriptionCache, cached.input == input { return cached.description }
-        let description = DiagramDescription(source: input.source, renderer: input.renderer)
-        previewDescriptionCache = (input, description)
-        return description
+    /// that it shows. Nil until the description of a new preview is ready.
+    @Published private(set) var previewDescription: DiagramDescription?
+    private var describeTask: Task<Void, Never>?
+
+    /// Describes the preview off the main actor, because a long source
+    /// takes a while to read.
+    private func describePreview() {
+        describeTask?.cancel()
+        previewDescription = nil
+        guard let input = svgInput else { return }
+        describeTask = Task { [weak self] in
+            let description = await Task.detached(priority: .utility) { DiagramDescription(source: input.source, renderer: input.renderer) }.value
+            guard !Task.isCancelled, let self, self.svgInput == input else { return }
+            self.previewDescription = description
+        }
     }
-    private var previewDescriptionCache: (input: RenderInput, description: DiagramDescription)?
 
     /// The diagram that Edit > Copy Diagram copies: the diagram file, or the
     /// focused diagram of a Markdown document. Nil when there is none.

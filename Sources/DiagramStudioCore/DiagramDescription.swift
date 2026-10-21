@@ -15,13 +15,45 @@ package struct DiagramDescription: Equatable {
     /// A description names only the first few names, so it stays short.
     package static let maximumNames = 6
 
+    /// A description reads only the start of a long source, so it stays fast.
+    package static let maximumLines = 2_000
+    package static let maximumBytes = 256 * 1024
+    /// Lines of more bytes do not decide the kind.
+    package static let maximumLineLength = 500
+
     package init(source: String, renderer: String) {
         let mermaid = renderer == "mermaid"
-        let diagram = DiagramText(source: source, mermaid: mermaid)
+        let start = Self.start(of: source)
+        let diagram = DiagramText(source: start, mermaid: mermaid)
         title = diagram.title.flatMap { $0.isEmpty ? nil : $0 }
         var seen = Set<String>()
         names = diagram.names.filter { $0 != diagram.title && seen.insert($0.lowercased()).inserted }
-        kind = mermaid ? Self.mermaidKind(source) : Self.plantUMLKind(source)
+        kind = mermaid ? Self.mermaidKind(start) : Self.plantUMLKind(start)
+    }
+
+    /// The kind alone, which is much faster to find than the names.
+    package static func kind(source: String, renderer: String) -> String {
+        renderer == "mermaid" ? mermaidKind(start(of: source)) : plantUMLKind(start(of: source))
+    }
+
+    /// The first lines of the source, up to the maximum number of bytes. It
+    /// reads the bytes in memory, which is much faster than reading characters.
+    private static func start(of source: String) -> String {
+        var source = source
+        source.makeContiguousUTF8()
+        let length = source.utf8.withContiguousStorageIfAvailable { bytes -> Int in
+            guard let base = bytes.baseAddress else { return 0 }
+            let limit = min(bytes.count, maximumBytes)
+            var length = 0
+            for _ in 0..<maximumLines {
+                guard length < limit, let newline = memchr(base + length, 0x0A, limit - length) else { return limit }
+                length = UnsafeRawPointer(base).distance(to: newline) + 1
+            }
+            return length
+        } ?? maximumBytes
+        let end = source.utf8.index(source.utf8.startIndex, offsetBy: length, limitedBy: source.utf8.endIndex) ?? source.utf8.endIndex
+        // The end may cut a character. Then the cut character becomes U+FFFD.
+        return String(source.utf8[..<end]) ?? String(decoding: source.utf8[..<end], as: UTF8.self)
     }
 
     /// The short name of the diagram: its title, or else its kind.
@@ -56,24 +88,53 @@ package struct DiagramDescription: Equatable {
     ]
 
     /// The kind of a PlantUML diagram. `@startuml` holds several kinds, so
-    /// the words of its lines decide, in this order.
-    private static let plantUMLRules: [(kind: String, pattern: Pattern)] = [
-        ("C4 diagram", Pattern(#"(?im)^\s*(?:!include\s+<C4/|(?:Person|System|Container|Component)(?:_Ext|Db|Queue)*\s*\()"#)),
-        ("class diagram", Pattern(#"(?im)^\s*(?:abstract\s+class|abstract|class|interface|enum|annotation|struct|protocol)\s+\S"#)),
-        ("state diagram", Pattern(#"(?im)^\s*(?:state\s+\S|\[\*\])"#)),
-        ("activity diagram", Pattern(#"(?im)^\s*(?:(?:start|stop|detach|kill)\s*$|fork\b|repeat\b|while\s*\(|if\s*\(.*\)\s*then|:[^;]*;\s*$)"#)),
-        ("use case diagram", Pattern(#"(?im)^\s*(?:usecase\s+\S|\(.+\)\s*(?:as\s+\w+)?\s*$|.*(?:-+|\.+)>?\s*\([^)]+\))"#)),
-        ("sequence diagram", Pattern(#"(?im)^\s*(?:participant|actor|boundary|control|entity|collections|queue|autonumber|activate|deactivate|alt|loop|opt|par|ref\s+over)\b|^\s*"?[\w ]+"?\s*<?-+>{1,2}[x+-]?\s*"?[\w ]+"?\s*(?:\+\+|--)?\s*:"#)),
-        ("component diagram", Pattern(#"(?im)^\s*(?:component\s+\S|\[[^\]]+\])"#)),
-        ("deployment diagram", Pattern(#"(?im)^\s*(?:node|cloud|artifact|database|storage|frame)\s+\S"#)),
-        ("object diagram", Pattern(#"(?im)^\s*(?:object|map)\s+\S"#)),
+    /// the words of its lines decide, in this order. Each rule reads one line
+    /// without its indent. The patterns cannot cross lines and take linear
+    /// time, so crafted text cannot make them slow.
+    private static let plantUMLRules: [(kind: String, matches: (String) -> Bool)] = [
+        ("C4 diagram", Pattern(#"(?i)^(?:!include[ \t]+<C4/|(?:Person|System|Container|Component)(?:_Ext|Db|Queue)*[ \t]*\()"#).occurs),
+        ("class diagram", Pattern(#"(?i)^(?:abstract[ \t]+class|abstract|class|interface|enum|annotation|struct|protocol)[ \t]+\S"#).occurs),
+        ("state diagram", Pattern(#"(?i)^(?:state[ \t]+\S|\[\*\])"#).occurs),
+        ("activity diagram", Pattern(#"(?i)^(?:(?:start|stop|detach|kill)[ \t]*$|fork\b|repeat\b|while[ \t]*\(|if[ \t]*\(.*\)[ \t]*then|:[^;]*;[ \t]*$)"#).occurs),
+        ("use case diagram", { useCase.occurs(in: $0) || pointsToUseCase($0) }),
+        // The possessive `++` and `*+` keep what they match. Without them, a
+        // long line of words and spaces takes cubic time to fail.
+        ("sequence diagram", Pattern(#"(?i)^(?:(?:participant|actor|boundary|control|entity|collections|queue|autonumber|activate|deactivate|alt|loop|opt|par|ref[ \t]+over)\b|"?[\w ]++"?[ \t]*+<?-++>{1,2}[x+-]?[ \t]*+"?[\w ]++"?[ \t]*+(?:\+\+|--)?[ \t]*+:)"#).occurs),
+        ("component diagram", Pattern(#"(?i)^(?:component[ \t]+\S|\[[^\]]+\])"#).occurs),
+        ("deployment diagram", Pattern(#"(?i)^(?:node|cloud|artifact|database|storage|frame)[ \t]+\S"#).occurs),
+        ("object diagram", Pattern(#"(?i)^(?:object|map)[ \t]+\S"#).occurs),
     ]
 
+    private static let useCase = Pattern(#"(?i)^(?:usecase[ \t]+\S|\(.+\)[ \t]*(?:as[ \t]+\w+[ \t]*)?$)"#)
+
+    /// Whether an arrow points to a use case, as in `User --> (Pay)`: a `-`
+    /// or `.`, an optional `>`, spaces, then `(`, some text and `)`.
+    private static func pointsToUseCase(_ line: String) -> Bool {
+        guard let close = line.lastIndex(of: ")") else { return false }
+        var start = line.startIndex
+        while let open = line[start..<close].firstIndex(of: "(") {
+            start = line.index(after: open)
+            var before = line[..<open].reversed().drop { $0 == " " || $0 == "\t" }
+            if before.first == ">" { before = before.dropFirst() }
+            if before.first == "-" || before.first == ".", line[start] != ")" { return true }
+        }
+        return false
+    }
+
+    /// The lines that decide the kind, without their indent. Long lines are left out.
+    private static func kindLines(_ source: String) -> [String] {
+        source.components(separatedBy: .newlines)
+            .filter { $0.utf8.count <= maximumLineLength }
+            .map { String($0.drop { $0 == " " || $0 == "\t" }) }
+    }
+
     private static func plantUMLKind(_ source: String) -> String {
-        if let start = source.firstMatch(of: #/(?m)^[ \t]*@start(\w+)/#)?.output.1.lowercased(), let kind = plantUMLStarts[start] {
+        let lines = kindLines(source)
+        if let line = lines.first(where: { $0.hasPrefix("@start") }),
+           let kind = plantUMLStarts[line.dropFirst("@start".count).prefix { $0.isLetter || $0.isNumber || $0 == "_" }.lowercased()] {
             return "PlantUML \(kind)"
         }
-        let kind = plantUMLRules.first { $0.pattern.occurs(in: source) }?.kind ?? "diagram"
+        let kind = plantUMLRules.first { rule in lines.contains(where: rule.matches) }?.kind ?? "diagram"
         return "PlantUML \(kind)"
     }
 
@@ -92,7 +153,9 @@ package struct DiagramDescription: Equatable {
 
     /// The kind from the first word that is not front matter, a comment or a directive.
     private static func mermaidKind(_ source: String) -> String {
-        var lines = source.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }[...]
+        // Only the start of a line matters, so long lines are cut first.
+        var lines = source.components(separatedBy: .newlines)
+            .map { String(decoding: $0.utf8.prefix(maximumLineLength), as: UTF8.self).trimmingCharacters(in: .whitespaces) }[...]
         if lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") { lines = lines[(end + 1)...] }
         let line = lines.first { !$0.isEmpty && !$0.hasPrefix("%%") } ?? ""
         var word = line.prefix { !$0.isWhitespace && $0 != ";" && $0 != ":" }.lowercased()

@@ -57,10 +57,14 @@ package enum PlantUMLDiagnostics {
     /// `[From textarea (line N) ]` and writes the error in red. Returns the
     /// summary of such an image, or nil for a diagram.
     package static func errorImageSummary(_ svg: String) -> String? {
-        guard svg.range(of: #"\[From [^\]<]*\(line \d+\)\s*\]"#, options: .regularExpression) != nil,
-              svg.range(of: ##"(?i)<text\b[^>]*\bfill="#(?:f00|ff0000)""##, options: .regularExpression) != nil else { return nil }
+        guard errorSource.occurs(in: svg), redText.occurs(in: svg) else { return nil }
         return summary(from: Data(svg.utf8))
     }
+
+    /// The file name has no `[`, so diagram text of many `[From ` does not
+    /// take quadratic time.
+    private static let errorSource = Pattern(#"\[From [^\[\]<]*\(line \d+\)\s*\]"#)
+    private static let redText = Pattern(##"(?i)<text\b[^>]*\bfill="#(?:f00|ff0000)""##)
 
     /// The part of a summary that the source editor shows at the failing line,
     /// without the line number and the advice to check the highlighted line.
