@@ -68,8 +68,12 @@ struct MarkdownDiagramParserTests {
         #expect((markdown as NSString).substring(with: block.blockRange) == "```plantuml\r\nA -> B\r\nC -> D\r\n```")
     }
 
-    @Test func needsALineBetweenFences() {
-        #expect(parse("```plantuml\n```").isEmpty)
+    @Test func findsEmptyBlocks() throws {
+        let markdown = "Intro\n```plantuml\n```\nOutro"
+        let block = try #require(parse(markdown).first)
+        #expect(block.code == "")
+        #expect(block.range == NSRange(location: ("Intro\n```plantuml\n" as NSString).length, length: 0))
+        #expect((markdown as NSString).substring(with: block.blockRange) == "```plantuml\n```")
         #expect(parse("```plantuml\n\n```").map(\.code) == [""])
     }
 

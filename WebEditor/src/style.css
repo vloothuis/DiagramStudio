@@ -23,8 +23,12 @@ body { color: CanvasText; background: Canvas; }
 .milkdown img.image-unavailable { display: inline-block; min-width: 160px; min-height: 48px; padding: 12px; border: 1px dashed color-mix(in srgb, CanvasText 28%, transparent); border-radius: 8px; color: GrayText; }
 .plantuml-card { display: block; margin: 1.4em 0; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; text-align: center; }
 .milkdown .ProseMirror .plantuml-card { position: relative; left: 50%; width: min(200%, calc(100vw - 48px)); max-width: calc(100vw - 48px); transform: translateX(-50%); }
-.plantuml-card:hover, .plantuml-card.selected { border: 0; outline: none; background: transparent; }
+.plantuml-card:hover { border: 0; outline: none; background: transparent; }
+/* A selected diagram shows the selection colour, as a selected image does. */
+.plantuml-card.selected { border: 0; outline: 3px solid Highlight; outline-offset: 4px; border-radius: 4px; background: transparent; }
 .plantuml-card:focus-visible { outline: -webkit-focus-ring-color auto 3px; outline-offset: 3px; }
+.plantuml-placeholder { max-width: 560px; margin: 0 auto; padding: 18px 16px; border: 1px dashed color-mix(in srgb, CanvasText 28%, transparent); border-radius: 8px; color: GrayText; font: 13px/1.4 -apple-system, sans-serif; }
+.plantuml-placeholder[hidden], .plantuml-image[hidden] { display: none; }
 .plantuml-image { display: block; width: auto; height: auto; max-width: 100%; max-height: 72vh; margin: 0 auto; object-fit: contain; }
 .plantuml-error { margin: 8px auto 0; max-width: 760px; padding: 10px 12px; border: 1px solid color-mix(in srgb, #d33 48%, transparent); border-radius: 8px; background: color-mix(in srgb, #d33 8%, Canvas); color: color-mix(in srgb, #b22 88%, CanvasText); text-align: left; font: 12px/1.5 ui-monospace, SFMono-Regular, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .plantuml-error-indicator { display: block; margin: 8px auto 0; padding: 6px 10px; border: 1px solid color-mix(in srgb, #d33 48%, transparent); border-radius: 7px; background: color-mix(in srgb, #d33 8%, Canvas); color: color-mix(in srgb, #b22 88%, CanvasText); cursor: pointer; font: 12px/1.4 -apple-system, sans-serif; }
