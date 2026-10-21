@@ -2,7 +2,9 @@
 # Checks the debug control server end to end. It builds the debug app,
 # launches it with a temporary Markdown file, types text through the server,
 # undoes it with Edit > Undo, checks the text and the edited state, takes a
-# screenshot and quits. The app stays in the background throughout, so you
+# screenshot and quits. It also checks that the server rejects requests
+# without the token, from web pages, for other hosts and with a bad
+# Content-Length. The app stays in the background throughout, so you
 # can keep typing in other apps. Run it from the repository root. Quit
 # Diagram Studio first: the check quits every running copy when it ends.
 set -euo pipefail
@@ -29,12 +31,34 @@ for _ in $(seq 100); do
   sleep 0.1
 done
 [[ -s "$work/port" ]] || { cat "$work/log" >&2; echo "The server did not start." >&2; exit 1; }
-echo "Server on port $(cat "$work/port")"
+{ read -r port; read -r token; } <"$work/port"
+echo "Server on port $port"
 
 client() { Scripts/debug-client.sh "$@"; }
 # Reads one value from a JSON reply on standard input.
 field() { /usr/bin/plutil -extract "$1" raw -o - -- -; }
 fail() { echo "FAIL: $1" >&2; exit 1; }
+
+# The port file holds the token, so only the user may read it.
+[[ "$(/usr/bin/stat -f %Lp "$work/port")" == 600 ]] || fail "the port file is readable by others"
+# The status of a request with the given curl options.
+status() {
+  curl --silent --output /dev/null --write-out '%{http_code}' --max-time 5 "$@" --data '{}' "http://127.0.0.1:$port/windows" || true
+}
+# The same, with the token.
+authorized() { status -H @<(printf 'Authorization: Bearer %s\n' "$token") "$@"; }
+[[ "$(authorized -H 'Content-Type: application/json')" == 200 ]] || fail "a request with the token was rejected"
+[[ "$(status -H 'Content-Type: application/json')" == 401 ]] || fail "a request without the token was accepted"
+[[ "$(status -H 'Authorization: Bearer wrong' -H 'Content-Type: application/json')" == 401 ]] || fail "a wrong token was accepted"
+[[ "$(authorized -H 'Content-Type: application/json' -H 'Origin: http://example.com')" == 403 ]] || fail "a request with an Origin was accepted"
+[[ "$(authorized -H 'Content-Type: application/json' -H "Host: attacker.example:$port")" == 403 ]] || fail "a request for another host was accepted"
+[[ "$(authorized -H 'Content-Type: text/plain')" == 415 ]] || fail "a request without JSON was accepted"
+# A malformed request closes the connection without an answer, and the
+# server keeps running.
+printf 'POST /windows HTTP/1.1\r\nHost: 127.0.0.1:%s\r\nContent-Length: -5\r\n\r\n' "$port" | nc -w 2 127.0.0.1 "$port" >"$work/raw" || true
+[[ ! -s "$work/raw" ]] || fail "the server answered a negative Content-Length: $(cat "$work/raw")"
+client windows >/dev/null || fail "the server stopped after a malformed request"
+echo "Requests without the token, from a web page, for another host or with a bad Content-Length are rejected"
 
 window="$(client open "{\"path\": \"$work/check.md\"}" | field id)"
 echo "Opened window $window"
