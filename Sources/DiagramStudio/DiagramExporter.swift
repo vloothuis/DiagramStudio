@@ -3,11 +3,12 @@ import UniformTypeIdentifiers
 
 /// Exports the open document through a save panel: the preview as SVG, the
 /// diagram as PNG or PDF, the source, or the whole document with
-/// `DocumentExporter`. Failures are passed to `onError`.
+/// `DocumentExporter` or `HTMLDocumentExporter`. Failures are passed to `onError`.
 @MainActor
 struct DiagramExporter {
     let model: DiagramDocumentModel
     let onError: @MainActor (String) -> Void
+    var onPandocMissing: @MainActor (DocumentExporter.Format) -> Void = { _ in }
 
     /// Exports the preview's diagram. A dark preview is rendered light first.
     func exportSVG() {
@@ -49,13 +50,31 @@ struct DiagramExporter {
         }
     }
 
+    /// Exports with pandoc. Without pandoc, `onPandocMissing` offers to download it.
     func exportDocument(_ format: DocumentExporter.Format) {
+        guard PandocExecutable.find() != nil else { return onPandocMissing(format) }
         let markdown = model.document.exportMarkdown
         guard let url = exportURL(extension: format.rawValue, type: UTType(filenameExtension: format.rawValue) ?? .data) else { return }
         let baseDirectory = model.fileURL?.deletingLastPathComponent()
         Task {
             do { try await DocumentExporter().export(markdown: markdown, baseDirectory: baseDirectory, format: format, to: url) }
             catch { onError("Could not export \(format.displayName): \(error.localizedDescription)") }
+        }
+    }
+
+    /// Exports the whole document as one HTML file, or as a PDF printed from it.
+    func exportWebDocument(asPDF: Bool) {
+        let markdown = model.document.exportMarkdown
+        guard !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return onError("The document is empty, so there is nothing to export.") }
+        guard let url = exportURL(extension: asPDF ? "pdf" : "html", type: asPDF ? .pdf : .html) else { return }
+        let baseDirectory = model.fileURL?.deletingLastPathComponent()
+        let title = model.fileURL?.deletingPathExtension().lastPathComponent ?? "Document"
+        Task {
+            do {
+                let exporter = HTMLDocumentExporter()
+                if asPDF { try await exporter.exportPDF(markdown: markdown, baseDirectory: baseDirectory, title: title, to: url) }
+                else { try await exporter.exportHTML(markdown: markdown, baseDirectory: baseDirectory, title: title, to: url) }
+            } catch { onError("Could not export \(asPDF ? "PDF document" : "HTML document"): \(error.localizedDescription)") }
         }
     }
 

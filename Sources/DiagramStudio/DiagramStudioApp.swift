@@ -7,6 +7,8 @@ extension Notification.Name {
     static let diagramExportPDFRequested = Notification.Name("DiagramStudio.exportPDF")
     static let diagramExportDOCXRequested = Notification.Name("DiagramStudio.exportDOCX")
     static let diagramExportODTRequested = Notification.Name("DiagramStudio.exportODT")
+    static let diagramExportHTMLDocumentRequested = Notification.Name("DiagramStudio.exportHTMLDocument")
+    static let diagramExportPDFDocumentRequested = Notification.Name("DiagramStudio.exportPDFDocument")
     static let diagramReturnToDocumentRequested = Notification.Name("DiagramStudio.returnToDocument")
     static let diagramSelectRendererRequested = Notification.Name("DiagramStudio.selectRenderer")
 }
@@ -134,6 +136,8 @@ struct DiagramStudioApp: App {
                     Divider()
                     Button("Word Document…") { NotificationCenter.default.post(name: .diagramExportDOCXRequested, object: nil) }
                     Button("OpenDocument Text…") { NotificationCenter.default.post(name: .diagramExportODTRequested, object: nil) }
+                    Button("HTML Document…") { NotificationCenter.default.post(name: .diagramExportHTMLDocumentRequested, object: nil) }
+                    Button("PDF Document…") { NotificationCenter.default.post(name: .diagramExportPDFDocumentRequested, object: nil) }
                 }
             }
             CommandMenu("Diagram") {
@@ -145,7 +149,7 @@ struct DiagramStudioApp: App {
             }
         }
         Settings {
-            SettingsView().frame(width: 520, height: 420)
+            SettingsView().frame(width: 520, height: 520)
         }
     }
 }

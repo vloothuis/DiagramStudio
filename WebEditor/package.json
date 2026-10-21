@@ -5,8 +5,9 @@
   "private": true,
   "scripts": {
     "test": "node --test",
-    "build": "vite build --outDir ../Sources/DiagramStudio/Resources/Milkdown --emptyOutDir && cp index.html ../Sources/DiagramStudio/Resources/Milkdown/index.html && npm run build:mermaid",
-    "build:mermaid": "rm -rf ../Sources/DiagramStudio/Resources/Mermaid && mkdir -p ../Sources/DiagramStudio/Resources/Mermaid && cp mermaid/index.html mermaid/renderer.js node_modules/mermaid/dist/mermaid.min.js ../Sources/DiagramStudio/Resources/Mermaid/"
+    "build": "vite build --outDir ../Sources/DiagramStudio/Resources/Milkdown --emptyOutDir && cp index.html ../Sources/DiagramStudio/Resources/Milkdown/index.html && npm run build:mermaid && npm run build:document",
+    "build:mermaid": "rm -rf ../Sources/DiagramStudio/Resources/Mermaid && mkdir -p ../Sources/DiagramStudio/Resources/Mermaid && cp mermaid/index.html mermaid/renderer.js node_modules/mermaid/dist/mermaid.min.js ../Sources/DiagramStudio/Resources/Mermaid/",
+    "build:document": "vite build --config vite.document.config.js --outDir ../Sources/DiagramStudio/Resources/Document --emptyOutDir"
   },
   "keywords": [],
   "author": "",
@@ -23,7 +24,12 @@
     "@codemirror/view": "^6.43.14",
     "@lezer/highlight": "^1.2.5",
     "@milkdown/crepe": "^7.22.3",
-    "mermaid": "^12.2.0"
+    "hast-util-to-html": "^9.0.5",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-gfm": "^3.1.0",
+    "mdast-util-to-hast": "^13.2.1",
+    "mermaid": "^12.2.0",
+    "micromark-extension-gfm": "^3.0.0"
   },
   "devDependencies": {
     "vite": "^8.3.4"
