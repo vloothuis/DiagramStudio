@@ -12,6 +12,8 @@ extension Notification.Name {
     static let diagramReturnToDocumentRequested = Notification.Name("DiagramStudio.returnToDocument")
     static let diagramSelectRendererRequested = Notification.Name("DiagramStudio.selectRenderer")
     static let diagramCopyRequested = Notification.Name("DiagramStudio.copyDiagram")
+    static let diagramPrintRequested = Notification.Name("DiagramStudio.print")
+    static let diagramPageSetupRequested = Notification.Name("DiagramStudio.pageSetup")
 }
 
 /// Creates an untitled Markdown document in a new window.
@@ -52,7 +54,17 @@ private struct CanCopyDiagramKey: FocusedValueKey {
     typealias Value = Bool
 }
 
+/// Whether the active window has a document to print.
+private struct CanPrintKey: FocusedValueKey {
+    typealias Value = Bool
+}
+
 extension FocusedValues {
+    var canPrint: Bool? {
+        get { self[CanPrintKey.self] }
+        set { self[CanPrintKey.self] = newValue }
+    }
+
     var canCopyDiagram: Bool? {
         get { self[CanCopyDiagramKey.self] }
         set { self[CanCopyDiagramKey.self] = newValue }
@@ -112,6 +124,21 @@ private struct CopyDiagramButton: View {
     }
 }
 
+/// File > Page Setup and Print for the active document window. Page Setup
+/// needs a document window; Print also needs something to print.
+private struct PrintButtons: View {
+    @FocusedValue(\.canPrint) private var canPrint
+
+    var body: some View {
+        Button("Page Setup…") { NotificationCenter.default.post(name: .diagramPageSetupRequested, object: nil) }
+            .keyboardShortcut("p", modifiers: [.command, .shift])
+            .disabled(canPrint == nil)
+        Button("Print…") { NotificationCenter.default.post(name: .diagramPrintRequested, object: nil) }
+            .keyboardShortcut("p", modifiers: .command)
+            .disabled(canPrint != true)
+    }
+}
+
 /// SwiftUI creates an untitled document at launch before it opens the files
 /// the app was launched with from Finder or `open`. This closes that document
 /// again when files opened and it is still untouched.
@@ -151,6 +178,7 @@ struct DiagramStudioApp: App {
                 NewMermaidDiagramButton()
             }
             CommandGroup(after: .pasteboard) { CopyDiagramButton() }
+            CommandGroup(replacing: .printItem) { PrintButtons() }
             CommandGroup(before: .sidebar) { ShowOutlineButton() }
             CommandGroup(replacing: .importExport) {
                 Menu("Export") {

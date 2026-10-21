@@ -149,6 +149,14 @@ final class DiagramDocumentModel: ObservableObject {
         return focusedDiagram.flatMap { DiagramSource(focusedDiagramCode, renderer: $0.renderer) }
     }
 
+    /// What File > Print prints: the whole Markdown document, or the diagram
+    /// file. Nil when the document is blank.
+    var printContent: DocumentPrinter.Content? {
+        guard isMarkdownDocument else { return DiagramSource(source, renderer: selectedRenderer).map { .diagram($0) } }
+        guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return .markdown(source, baseDirectory: fileURL?.deletingLastPathComponent())
+    }
+
     /// A diagram of a Markdown document, for the outline's menu.
     func markdownDiagram(_ id: Int) -> DiagramSource? {
         guard isMarkdownDocument, let block = markdownDiagrams.first(where: { $0.id == id }) else { return nil }

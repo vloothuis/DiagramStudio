@@ -139,14 +139,14 @@ struct HTMLDocumentExporter {
     """
 }
 
-/// Prints HTML to a PDF file with WebKit, in pages of the paper size the
-/// user's region uses: Letter in the United States and Canada, A4 elsewhere.
+/// Prints HTML with WebKit. PDF export uses the paper size the user's region
+/// uses: Letter in the United States and Canada, A4 elsewhere. File > Print
+/// uses the document window's page setup.
 @MainActor
 final class HTMLPrinter: NSObject, WKNavigationDelegate {
     /// About 2 cm, a common margin for documents.
     static let margin: CGFloat = 56
     private var loaded: CheckedContinuation<Void, any Error>?
-    private var printed: CheckedContinuation<Bool, Never>?
 
     static var paperSize: NSSize {
         ["US", "CA"].contains(Locale.current.region?.identifier ?? "") || Locale.current.measurementSystem == .us
@@ -154,11 +154,21 @@ final class HTMLPrinter: NSObject, WKNavigationDelegate {
     }
 
     func print(_ html: String, to destination: URL) async throws {
+        let info = NSPrintInfo(dictionary: [.jobDisposition: NSPrintInfo.JobDisposition.save, .jobSavingURL: destination])
+        info.paperSize = Self.paperSize
+        info.topMargin = Self.margin; info.bottomMargin = Self.margin
+        info.leftMargin = Self.margin; info.rightMargin = Self.margin
+        guard try await print(html, info: info) else { throw RendererError.renderFailed("WebKit could not print the document to PDF.") }
+    }
+
+    /// Prints the HTML with the paper, margins and scale of `info`. The
+    /// operation shows no panels unless `configure` turns them on; they show
+    /// as sheets on `window`. Returns false when the user cancels.
+    func print(_ html: String, info: NSPrintInfo, window: NSWindow? = nil, configure: (NSPrintOperation) -> Void = { _ in }) async throws -> Bool {
         let configuration = WKWebViewConfiguration()
         // The page needs no scripts, and the HTML loads nothing from outside.
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
-        let paper = Self.paperSize
-        let frame = NSRect(x: 0, y: 0, width: paper.width - 2 * Self.margin, height: paper.height - 2 * Self.margin)
+        let frame = NSRect(x: 0, y: 0, width: max(info.paperSize.width - info.leftMargin - info.rightMargin, 1), height: max(info.paperSize.height - info.topMargin - info.bottomMargin, 1))
         let webView = WKWebView(frame: frame, configuration: configuration)
         webView.navigationDelegate = self
         try await withCheckedThrowingContinuation { continuation in
@@ -166,31 +176,20 @@ final class HTMLPrinter: NSObject, WKNavigationDelegate {
             webView.loadHTMLString(html, baseURL: nil)
         }
 
-        let info = NSPrintInfo(dictionary: [.jobDisposition: NSPrintInfo.JobDisposition.save, .jobSavingURL: destination])
-        info.paperSize = paper
-        info.topMargin = Self.margin; info.bottomMargin = Self.margin
-        info.leftMargin = Self.margin; info.rightMargin = Self.margin
         info.horizontalPagination = .fit
         info.verticalPagination = .automatic
         let operation = webView.printOperation(with: info)
         operation.showsPrintPanel = false
         operation.showsProgressPanel = false
         operation.view?.frame = webView.bounds
-        // WebKit prints asynchronously, so the operation runs for a window that
-        // is never shown; NSPrintOperation.run() would not return.
-        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: true)
-        window.isReleasedWhenClosed = false
-        window.contentView = webView
-        let success = await withCheckedContinuation { continuation in
-            printed = continuation
-            operation.runModal(for: window, delegate: self, didRun: #selector(printOperationDidRun(_:success:contextInfo:)), contextInfo: nil)
-        }
-        guard success else { throw RendererError.renderFailed("WebKit could not print the document to PDF.") }
-    }
-
-    @objc private func printOperationDidRun(_ operation: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?) {
-        printed?.resume(returning: success)
-        printed = nil
+        configure(operation)
+        // WebKit prints asynchronously, so the operation runs for a window;
+        // NSPrintOperation.run() would not return. The web view stays in a
+        // window that is never shown.
+        let hostWindow = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: true)
+        hostWindow.isReleasedWhenClosed = false
+        hostWindow.contentView = webView
+        return await PrintOperationRunner.run(operation, for: window ?? hostWindow)
     }
 
     /// The page is loaded from a string, so its URL is `about:blank`.

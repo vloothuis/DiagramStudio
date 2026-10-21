@@ -30,6 +30,8 @@ struct ContentView: View {
     /// The model this window showed before Revert or a reload replaced it.
     @State private var preparedModel: DiagramDocumentModel?
     @StateObject private var copier = DiagramCopier()
+    @State private var printer = DocumentPrinter()
+    @State private var printError: String?
     /// The window's appearance. Diagrams render dark in a dark window.
     @Environment(\.colorScheme) private var colorScheme
 
@@ -51,6 +53,7 @@ struct ContentView: View {
         .focusedSceneValue(\.isMarkdownDocument, model.isMarkdownDocument)
         .focusedSceneValue(\.selectedRenderer, model.selectedRenderer)
         .focusedSceneValue(\.canCopyDiagram, model.copyableDiagram != nil)
+        .focusedSceneValue(\.canPrint, model.printContent != nil)
         // Revert To replaces the document object, so prepare each one it shows.
         .task(id: ObjectIdentifier(model)) { await prepareDocument() }
         .onChange(of: colorScheme) { _, scheme in model.setSystemAppearance(DiagramAppearance(scheme)) }
@@ -174,6 +177,16 @@ struct ContentView: View {
         copier.copy(diagram, as: format, registry: model.registry)
     }
 
+    /// Prints the document with the print panel as a sheet on this window.
+    private func printDocument() {
+        guard let window = hostWindow.window, let content = model.printContent else { return }
+        let title = hostWindow.document?.displayName ?? model.fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled"
+        Task {
+            do { try await printer.print(content, title: title, on: window, registry: model.registry) }
+            catch { printError = "Could not print: \(error.localizedDescription)" }
+        }
+    }
+
     /// The focused diagram, or else the heading of the section with the cursor.
     private var activeOutlineItemID: String? {
         if let diagramID = model.focusedDiagramID {
@@ -245,6 +258,13 @@ struct ContentView: View {
             .onReceive(menuCommand(.diagramExportHTMLDocumentRequested)) { _ in exporter.exportWebDocument(asPDF: false) }
             .onReceive(menuCommand(.diagramExportPDFDocumentRequested)) { _ in exporter.exportWebDocument(asPDF: true) }
             .onReceive(menuCommand(.diagramCopyRequested)) { _ in copyDiagram(model.copyableDiagram, as: .image) }
+            .onReceive(menuCommand(.diagramPageSetupRequested)) { _ in
+                if let window = hostWindow.window { printer.runPageLayout(on: window) }
+            }
+            .onReceive(menuCommand(.diagramPrintRequested)) { _ in printDocument() }
+            .alert("Print", isPresented: Binding(get: { printError != nil }, set: { if !$0 { printError = nil } })) {
+                Button("OK") { printError = nil }
+            } message: { Text(printError ?? "") }
             .alert("Download pandoc?", isPresented: Binding(get: { pandocPrompt != nil }, set: { if !$0 { pandocPrompt = nil } }), presenting: pandocPrompt) { format in
                 Button("Download") { pandocDownloadExport = format }
                 Button("Cancel", role: .cancel) {}
