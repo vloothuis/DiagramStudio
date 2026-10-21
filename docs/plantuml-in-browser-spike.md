@@ -9,7 +9,7 @@ Short answer: yes. Every diagram in the test set rendered, and the output matche
 - Package: `@plantuml/core` 1.2026.9, the latest on npm (21 October 2026). It is MIT licensed since 1.2026.6; the LICENSE file says so. It was fetched with `npm pack` into `/tmp/puml-spike`, outside the repo. No install scripts ran.
 - The package has no stdlib. The stdlib bundles (`c4.min.js`, `awslib.min.js`, `awslib14.min.js`, `archimate.min.js`) were downloaded once from `plantuml.github.io/plantuml/js-plantuml/` and served locally.
 - Native engine: the copy the app already downloaded, `~/Library/Application Support/DiagramStudio/engines/plantuml/1.2026.9/plantuml`. It ran as the app runs it: `--http-server:<port>:127.0.0.1`, with GET `/plantuml/svg/<encoded>`. Both engines are the same PlantUML version.
-- Prototype: `Scripts/plantuml-web-spike/`. `run.sh` copies the engine files into a scratch folder and compiles `main.swift` with the app's `SVGSanitizer.swift`. It then renders every case with both engines and writes SVGs, side-by-side PNGs and a report. The app is not involved.
+- Prototype: `Scripts/plantuml-web-spike/`, now removed; it is in the git history. `run.sh` copies the engine files into a scratch folder and compiles `main.swift` with the app's `SVGSanitizer.swift`. It then renders every case with both engines and writes SVGs, side-by-side PNGs and a report. The app is not involved.
 - Page: `index.html` uses the Mermaid page's CSP plus `'wasm-unsafe-eval'`: `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'`.
 - `plantuml.js` is an ES module. WebKit does not load modules from `file://` URLs, whose origin is null, so the page cannot use `loadFileURL` as the Mermaid page does. The prototype serves the folder through a `WKURLSchemeHandler` (`diagramstudio-plantuml://app/`). The handler serves only files in that one folder and logs every request.
 - Cases: the two PlantUML fences in `Examples/Getting Started.md` and 33 cases in `cases.txt`. These cover 19 diagram types and features, one syntax error, and 13 security probes.
@@ -151,3 +151,25 @@ Rough effort for (b), about 4 to 5 days:
 - Settings: the browser engine as default and native as opt-in. Optionally, a file loader limited to the document's folder: 0.5 to 1 day.
 - PNG and PDF export through WebKit, and Quick Look wiring: 1 day.
 - Tests: 0.5 to 1 day.
+
+## Outcome
+
+The user chose option (a). The app now renders PlantUML only with `@plantuml/core` 1.2026.9. The native engine, its download, its server and its settings are gone. A release build removes the old engine folders and settings at launch.
+
+`PlantUMLEngine` in `DiagramStudioCore` has a hidden web view with a page served through the `diagramstudio-plantuml` scheme. The page's content security policy allows `'wasm-unsafe-eval'` and a worker from the page's own scripts, and no network. The scheme handler sends the same policy as a header, because a worker takes its policy from its script's response.
+
+The engine runs in a module Web Worker, not on the page. This works, with three changes:
+
+- The worker has no `document`. `worker-dom.js` gives the engine the few DOM parts it uses: elements, text, attributes, `XMLSerializer`, `DOMParser` for SVG sprites, and a canvas. Text widths come from `OffscreenCanvas.measureText`. Text heights come from `getBBox` on the page, measured once for the common fonts and sizes and sent to the worker. The output is byte for byte the same as the page's for all spike cases and the Getting Started examples. Only bitmaps differ: the worker writes them as uncompressed PNG, so a C4 diagram is about 14 KB larger.
+- Themes, emoji, icons and the standard library load through `PLANTUML_STDLIB_LOADER` with `import()`, because a worker has no script tags.
+- A worker's stack holds about 4,200 frames; the page's holds about 76,000. A few diagrams overflow the worker's stack, such as `<:smile:>` in a note. The page renders those with its own copy of the engine.
+
+The worker brings two gains. A render that does not finish within 20 seconds is stopped by ending the worker, so a stuck Graphviz layout no longer needs a new page. Memory comes back by ending the worker after 50 renders: the web content process went from 497 to 569 MB after 31 renders to 25 to 30 MB after `terminate()`. The page closes after 90 seconds without renders. If the page engine was used, the page closes after 50 renders instead.
+
+WebKit runs the timers of a hidden page late. The engine waits for `setTimeout(callback, 0)` between steps, so 31 renders on the hidden page took 112 to 169 seconds. Workers are not slowed down like this. For the page fallback, `renderer.js` runs zero-delay timers through a `MessageChannel`, which brings 31 renders down to 0.7 to 1.4 seconds. The app also sets `inactiveSchedulingPolicy` to `.none` on the web view.
+
+There is one worker, not a pool. Renders run one at a time because the file loader serves the includes of the current document. Renders are fast enough that a pool would mostly add memory.
+
+Measured on this machine, which was under heavy load from other work: a worker starts in about 170 ms; 31 spike cases take 1.4 to 1.6 seconds the first time and 0.7 seconds after that; a C4 diagram takes about 330 ms. In the app, an uncached diagram opens and renders in about 0.4 to 0.6 seconds including the window. When the machine was very busy, the web content process sometimes stalled for 20 to 50 seconds; the render then timed out and the next one worked.
+
+The app recognises the error image by `[From textarea (line N) ]` and its red text, and reports the line to the editor. `PlantUMLFileLoader` serves includes from the document's folder only. The app bundles a small standard library (C4, Archimate, Azure, cloudinsight, EIP, k8s, kubernetes, DomainStory) and leaves out AWS. The prototype in `Scripts/plantuml-web-spike/` was removed. Step 2 is to render PlantUML in the Quick Look extension with the same engine.

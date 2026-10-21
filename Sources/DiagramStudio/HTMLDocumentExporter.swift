@@ -22,7 +22,7 @@ struct HTMLDocumentExporter {
         let body = try await DocumentHTML.body(markdown: markdown, policy: ExportImagePolicy(baseDirectory: baseDirectory)) { block in
             do {
                 guard let renderer = registry.renderer(for: block.renderer) else { throw RendererError.renderFailed("The \(block.renderer) renderer is not available.") }
-                return .figure(DocumentHTML.inlineSVG(try await renderer.render(block.code, appearance: .light)))
+                return .figure(DocumentHTML.inlineSVG(try await renderer.render(block.code, appearance: .light, folder: baseDirectory)))
             } catch {
                 let message = error.localizedDescription.replacingOccurrences(of: "\n", with: " ")
                 return .text("Diagram \(block.id + 1) could not be rendered: \(message)")

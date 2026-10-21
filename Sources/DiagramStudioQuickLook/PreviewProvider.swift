@@ -3,11 +3,11 @@ import Foundation
 import QuickLookUI
 
 /// Previews PlantUML, Mermaid and Markdown files in Finder. Quick Look shows
-/// the page that `QuickLookPreview` builds. The extension runs in the App
-/// Sandbox, so it cannot run PlantUML. It shows the diagrams that the app has
-/// rendered, from the app's render cache, which its entitlements let it read.
-/// It renders Mermaid diagrams that are not in the cache with the bundled
-/// mermaid.js.
+/// the page that `QuickLookPreview` builds. It shows the diagrams that the
+/// app has rendered, from the app's render cache, which its entitlements let
+/// it read. It renders Mermaid diagrams that are not in the cache with the
+/// bundled mermaid.js. It does not render PlantUML yet, although the
+/// extension bundles the PlantUML renderer.
 @objc(PreviewProvider)
 final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
     /// Larger files show as plain text, because rendering them would take too long.
@@ -46,15 +46,14 @@ struct PreviewRenderer {
     @MainActor static let mermaid = MermaidEngine(timeout: .seconds(5))
 
     let deadline: ContinuousClock.Instant
-    /// The app's PlantUML engine, which is part of the key of its renders.
-    /// The app's settings are shared with the extension for reading.
-    let plantUML = UserDefaults(suiteName: appIdentifier).flatMap { try? PlantUMLEngine.current(defaults: $0) }
 
     func render(renderer: String, source: String, appearance: DiagramAppearance) async -> QuickLookPreview.Render? {
         switch renderer {
         case "plantuml":
-            guard let key = plantUML?.cacheKey(source, format: "svg", appearance: appearance) else { return nil }
-            return Self.cache?.data(for: key).map { .svg(String(decoding: $0, as: UTF8.self)) }
+            // Diagrams with local includes are not cached, so the preview
+            // shows their source.
+            guard PlantUMLEngine.isCacheable(source) else { return nil }
+            return Self.cache?.data(for: PlantUMLEngine.cacheKey(source, format: "svg", appearance: appearance)).map { .svg(String(decoding: $0, as: UTF8.self)) }
         case "mermaid":
             if let data = Self.cache?.data(for: MermaidEngine.cacheKey(source, format: "svg", appearance: appearance)) {
                 return .svg(String(decoding: data, as: UTF8.self))

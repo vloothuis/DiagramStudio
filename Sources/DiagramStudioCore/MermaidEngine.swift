@@ -149,7 +149,7 @@ package final class MermaidEngine: NSObject, WKNavigationDelegate {
 
     private func load() throws {
         guard let page = WebPagePolicy.bundledPage("Mermaid") else {
-            throw RendererError.mermaidUnavailable("The bundled Mermaid renderer could not be found.")
+            throw RendererError.engineUnavailable("The bundled Mermaid renderer could not be found.")
         }
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 1024, height: 768), configuration: WKWebViewConfiguration())
         webView.navigationDelegate = self
@@ -183,16 +183,16 @@ package final class MermaidEngine: NSObject, WKNavigationDelegate {
 
     package func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
         guard webView === self.webView else { return }
-        reset(RendererError.mermaidUnavailable("Could not load the Mermaid renderer: \(error.localizedDescription)"))
+        reset(RendererError.engineUnavailable("Could not load the Mermaid renderer: \(error.localizedDescription)"))
     }
 
     package func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
         guard webView === self.webView else { return }
-        reset(RendererError.mermaidUnavailable("Could not load the Mermaid renderer: \(error.localizedDescription)"))
+        reset(RendererError.engineUnavailable("Could not load the Mermaid renderer: \(error.localizedDescription)"))
     }
 
     package func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard webView === self.webView else { return }
-        reset(RendererError.mermaidUnavailable("The Mermaid renderer stopped. Try again."))
+        reset(RendererError.engineUnavailable("The Mermaid renderer stopped. Try again."))
     }
 }

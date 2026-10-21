@@ -75,9 +75,10 @@ struct DiagramExporter {
         guard !source.isEmpty else { return onError("The document is empty, so there is nothing to export.") }
         guard let url = exportURL(extension: "png", type: .png) else { return }
         let renderer = model.previewRenderer
+        let folder = model.includeFolder
         Task {
             do {
-                let data = try await renderer.renderPNG(source)
+                let data = try await renderer.renderPNG(source, folder: folder)
                 try data.write(to: url, options: .atomic)
             } catch { onError("Could not export PNG: \(error.localizedDescription)") }
         }
@@ -88,9 +89,10 @@ struct DiagramExporter {
         guard !source.isEmpty else { return onError("The document is empty, so there is nothing to export.") }
         guard let url = exportURL(extension: "pdf", type: .pdf) else { return }
         let renderer = model.previewRenderer
+        let folder = model.includeFolder
         Task {
             do {
-                let data = try await renderer.renderPDF(source)
+                let data = try await renderer.renderPDF(source, folder: folder)
                 try data.write(to: url, options: .atomic)
             } catch { onError("Could not export PDF: \(error.localizedDescription)") }
         }

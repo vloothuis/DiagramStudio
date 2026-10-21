@@ -90,7 +90,7 @@ struct RenderCacheTests {
         let folder = Folder()
         let cache = RenderCache(directory: folder.url)
         await #expect(throws: RendererError.self) {
-            try await cache.data(for: key("A")) { throw RendererError.engineNotFound("/missing") }
+            try await cache.data(for: key("A")) { throw RendererError.engineUnavailable("The renderer is missing.") }
         }
         #expect(cache.data(for: key("A")) == nil)
         #expect(folder.files().isEmpty)
@@ -98,31 +98,5 @@ struct RenderCacheTests {
         var renders = 0
         for _ in 0..<2 { _ = try await cache.data(for: key("A")) { renders += 1; return Data("<svg/>".utf8) } }
         #expect(renders == 1)
-    }
-
-    @Test func anotherEngineBuildFindsNothing() throws {
-        let folder = Folder()
-        try FileManager.default.createDirectory(at: folder.url, withIntermediateDirectories: true)
-        let path = folder.url.appendingPathComponent("plantuml").path
-        try Data("v1".utf8).write(to: URL(fileURLWithPath: path))
-        let engine = PlantUMLEngine.native(path)
-        let before = engine.identity
-        #expect(engine.identity == before)
-
-        let cache = RenderCache(directory: folder.url.appendingPathComponent("renders"))
-        cache.store(Data("<svg/>".utf8), for: key("A", engine: before))
-        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -60)], ofItemAtPath: path)
-        let after = engine.identity
-        #expect(after != before)
-        #expect(cache.data(for: key("A", engine: after)) == nil)
-        #expect(PlantUMLEngine.jar(java: "/usr/bin/java", jar: path).identity != after)
-    }
-
-    @Test func skipsSourcesThatReadOutsideInput() {
-        #expect(PlantUMLRenderer.isCacheable("@startuml\nA -> B\n@enduml"))
-        #expect(!PlantUMLRenderer.isCacheable("@startuml\n!include common.puml\n@enduml"))
-        #expect(!PlantUMLRenderer.isCacheable("@startuml\n!includeurl https://example.com/a.puml\n@enduml"))
-        #expect(!PlantUMLRenderer.isCacheable("@startuml\ntitle %date(\"yyyy\")\n@enduml"))
-        #expect(!PlantUMLRenderer.isCacheable("@startuml\nA : <img:logo.png>\n@enduml"))
     }
 }

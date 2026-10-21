@@ -10,11 +10,11 @@ private struct ServiceStubRenderer: DiagramRenderer {
     let id: String
     let displayName = "Stub"
 
-    func render(_ source: String, appearance: DiagramAppearance) async throws -> String {
+    func render(_ source: String, appearance: DiagramAppearance, folder: URL?) async throws -> String {
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"60\"/>"
     }
 
-    func renderPDF(_ source: String) async throws -> Data {
+    func renderPDF(_ source: String, folder: URL?) async throws -> Data {
         if source.contains("fail") { throw RendererError.renderFailed("Line 2: Syntax error.") }
         let data = NSMutableData()
         var box = CGRect(x: 0, y: 0, width: 120, height: 60)
@@ -101,7 +101,7 @@ struct DiagramServicesTests {
             _ = try await services.imageItem(for: "A -> fail")
             Issue.record("The render should fail.")
         } catch {
-            #expect(error.localizedDescription == "Could not render the diagram: Line 2: Syntax error.")
+            #expect(error.localizedDescription == ShortcutActions.renderFailed.localizedDescription)
         }
     }
 
@@ -143,7 +143,7 @@ struct DiagramServicesTests {
         pasteboard.clearContents()
         pasteboard.setString("A -> fail", forType: .string)
         let error = await callFromRunLoop { services.renderDiagramAsImage($0, userData: nil, error: $1) }
-        #expect(error == "Could not render the diagram: Line 2: Syntax error.")
+        #expect(error == ShortcutActions.renderFailed.localizedDescription)
         #expect(pasteboard.string(forType: .string) == "A -> fail")
     }
 

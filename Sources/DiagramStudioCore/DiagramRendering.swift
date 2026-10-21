@@ -7,23 +7,15 @@ package enum DiagramAppearance: String, Sendable {
 }
 
 package enum RendererError: LocalizedError {
-    case jarMissing
-    case jarNotFound(String)
-    case engineNotFound(String)
-    case javaMissing
-    case serverStopped(Int32)
+    /// The source has an error, which the message describes.
     case renderFailed(String)
-    case mermaidUnavailable(String)
+    /// The engine could not run, for example because its page did not load.
+    case engineUnavailable(String)
 
     package var errorDescription: String? {
         switch self {
-        case .jarMissing: return "No PlantUML renderer is set up. Open Settings to download PlantUML or choose a JAR."
-        case .jarNotFound(let path): return "The PlantUML JAR was not found at \(path). Choose another JAR in Settings."
-        case .engineNotFound(let path): return "The PlantUML engine at \(path) is missing or cannot run. Open Settings and click Update PlantUML."
-        case .javaMissing: return "Java was not found. Install a Java runtime, then restart Diagram Studio."
-        case .serverStopped(let status): return "PlantUML stopped while starting (exit status \(status)). Check the renderer in Settings."
         case .renderFailed(let message): return message.isEmpty ? "PlantUML could not render this source." : message
-        case .mermaidUnavailable(let message): return message
+        case .engineUnavailable(let message): return message
         }
     }
 }
@@ -48,13 +40,26 @@ package enum PlantUMLDiagnostics {
         let detail = errorText.isEmpty ? text : errorText
         if let range = detail.range(of: #"(?i)cannot include\s+(.+)$"#, options: .regularExpression) {
             let file = String(detail[range]).replacingOccurrences(of: #"(?i)^cannot include\s+"#, with: "", options: .regularExpression)
-            return "\(line)Could not include ‘\(file)’. Check that the file exists and is accessible."
+            if file.hasPrefix("<") {
+                return "\(line)Could not include ‘\(file)’. Diagram Studio does not bundle this part of PlantUML's standard library."
+            }
+            return "\(line)Could not include ‘\(file)’. Only files in the document's folder or below it can be included, and only when the document is saved."
         }
         if !errorText.isEmpty { return "\(line)\(sentence(errorText))\(advice)" }
         if let match = text.range(of: #"(?i)(syntax error[^.]*)(?:\.|$)"#, options: .regularExpression) {
             return "\(line)\(sentence(String(text[match])))\(advice)"
         }
         return fallback
+    }
+
+    /// The browser build of PlantUML reports a source error as an ordinary
+    /// SVG image. It repeats the source, names the failing line in
+    /// `[From textarea (line N) ]` and writes the error in red. Returns the
+    /// summary of such an image, or nil for a diagram.
+    package static func errorImageSummary(_ svg: String) -> String? {
+        guard svg.range(of: #"\[From [^\]<]*\(line \d+\)\s*\]"#, options: .regularExpression) != nil,
+              svg.range(of: ##"(?i)<text\b[^>]*\bfill="#(?:f00|ff0000)""##, options: .regularExpression) != nil else { return nil }
+        return summary(from: Data(svg.utf8))
     }
 
     /// The part of a summary that the source editor shows at the failing line,
@@ -87,50 +92,5 @@ package enum PlantUMLDiagnostics {
     /// Ends the text with a period unless it already ends a sentence.
     private static func sentence(_ text: String) -> String {
         text.last.map { ".!?".contains($0) } == true ? text : text + "."
-    }
-}
-
-/// The program that runs PlantUML: the native engine, or Java with a JAR.
-package enum PlantUMLEngine: Equatable {
-    case native(String)
-    case jar(java: String, jar: String)
-
-    package static let nativePathKey = "plantumlNativePath"
-    package static let jarPathKey = "plantumlJarPath"
-    package static let javaCandidates = ["/opt/homebrew/bin/java", "/usr/local/bin/java", "/usr/bin/java"]
-
-    /// The native engine when it can run, otherwise a configured JAR. Throws
-    /// an error that names the missing file when neither is usable.
-    package static func current(defaults: UserDefaults = .standard, javaCandidates: [String] = javaCandidates) throws -> PlantUMLEngine {
-        let files = FileManager.default
-        let nativePath = defaults.string(forKey: nativePathKey).flatMap { $0.isEmpty ? nil : $0 }
-        if let nativePath, files.isExecutableFile(atPath: nativePath) { return .native(nativePath) }
-        if let jarPath = defaults.string(forKey: jarPathKey), !jarPath.isEmpty {
-            guard files.fileExists(atPath: jarPath) else { throw RendererError.jarNotFound(jarPath) }
-            guard let java = javaCandidates.first(where: { files.isExecutableFile(atPath: $0) }) else { throw RendererError.javaMissing }
-            return .jar(java: java, jar: jarPath)
-        }
-        if let nativePath { throw RendererError.engineNotFound(nativePath) }
-        throw RendererError.jarMissing
-    }
-
-    /// Identifies the engine build by its file path, modification date and
-    /// size. Installing or choosing another engine changes it, so renders
-    /// cached for the previous engine are not used.
-    package var identity: String {
-        let (kind, path) = switch self {
-        case .native(let path): ("native", path)
-        case .jar(let java, let jar): ("jar:\(java)", jar)
-        }
-        let attributes = try? FileManager.default.attributesOfItem(atPath: path)
-        let date = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-        let size = (attributes?[.size] as? NSNumber)?.intValue ?? 0
-        return "\(kind):\(path):\(date):\(size)"
-    }
-
-    /// The key of a render with this engine in `RenderCache`. The Quick Look
-    /// preview reads the app's results with it.
-    package func cacheKey(_ source: String, format: String, appearance: DiagramAppearance) -> RenderCache.Key {
-        RenderCache.Key(renderer: "plantuml", format: format, engine: identity, appearance: appearance, source: source)
     }
 }

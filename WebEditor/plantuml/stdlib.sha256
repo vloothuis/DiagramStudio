@@ -1,0 +1,11 @@
+# The PlantUML standard library bundles that the app ships. They are not on
+# npm, so build.sh downloads them from one commit of PlantUML's web site and
+# checks them against these SHA-256 digests. See README.md for the choice.
+5a06d2cc43cecff2b720cd6cbc08d60a6259211316f779c9f666c8c5988dfd85  archimate.min.js
+aa1ffc61501675159dedd678f03fb0a4a4bfa1802b7dd31be3194543ef8acffd  azure.min.js
+6074a5b15fcd6dade1f0f1bd4426f2da7ff9006fb8ac762502df7351f4260b7c  c4.min.js
+b14f6a633d7131473af3baecb572a9231775c348876b58ec44391239e451e3ff  cloudinsight.min.js
+87bd5b5c166510e1dfcf157c28c68f7d1ec90b77cde81d45e76586c54f91c864  domainstory.min.js
+1b075a46c425c3f83e4aa6c9e980cae117c0a4f772db0599498a4be7540a1774  eip.min.js
+ae7f34bd12855986701d0190f2d1cb9a82c71f82ccc3bf855e013c5074dfe891  k8s.min.js
+5f901a02b3398d2a6987af32df106c97ecc6ce449b8ce78940076b2f4c2839b5  kubernetes.min.js

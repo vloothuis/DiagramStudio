@@ -12,11 +12,11 @@ private final class ShareStubRenderer: DiagramRenderer {
 
     init(id: String = "plantuml") { self.id = id }
 
-    func render(_ source: String, appearance: DiagramAppearance) async throws -> String {
+    func render(_ source: String, appearance: DiagramAppearance, folder: URL?) async throws -> String {
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"60\"></svg>"
     }
 
-    func renderPDF(_ source: String) async throws -> Data {
+    func renderPDF(_ source: String, folder: URL?) async throws -> Data {
         if source.contains("fail") { throw RendererError.renderFailed("Line 2: Syntax error.") }
         let data = NSMutableData()
         var box = CGRect(x: 0, y: 0, width: 120, height: 60)
@@ -120,7 +120,7 @@ struct DiagramShareTests {
 
     @Test func namesTheSelectedMarkdownDiagram() async {
         let model = DiagramDocumentModel(document: DiagramDocument(text: "# Notes\n```plantuml\nA -> B\n```\n```plantuml\nC -> D\n```", kind: .markdown), registry: registry,
-                                         delays: DiagramDocumentModel.Delays(render: .zero, markdownRender: .zero, focusedDiagramRender: .zero), engineSettings: { "native" }, appearanceSetting: { .system })
+                                         delays: DiagramDocumentModel.Delays(render: .zero, markdownRender: .zero, focusedDiagramRender: .zero), appearanceSetting: { .system })
         model.fileURLChanged(URL(fileURLWithPath: "/tmp/Notes.md"))
         model.renderDocument()
         await model.waitForRender()

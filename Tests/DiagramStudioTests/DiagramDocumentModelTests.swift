@@ -20,11 +20,11 @@ private final class StubRenderer: DiagramRenderer {
 
     func cachedRender(_ source: String, appearance: DiagramAppearance) -> String? { appearance == .light ? cached[source] : nil }
 
-    func render(_ source: String, appearance: DiagramAppearance) async throws -> String {
+    func render(_ source: String, appearance: DiagramAppearance, folder: URL?) async throws -> String {
         rendered.append(source)
         appearances.append(appearance)
         if delay > .zero { try await Task.sleep(for: delay) }
-        if source.contains("engine") { throw RendererError.engineNotFound("/missing") }
+        if source.contains("engine") { throw RendererError.engineUnavailable("The renderer is missing.") }
         if source.contains("fail") { throw RendererError.renderFailed("Syntax error on line 2") }
         return appearance == .dark ? "<svg dark>\(source)</svg>" : "<svg>\(source)</svg>"
     }
@@ -101,8 +101,8 @@ struct DiagramDocumentTests {
 struct DiagramDocumentModelTests {
     private static let noDelays = DiagramDocumentModel.Delays(render: .zero, markdownRender: .zero, focusedDiagramRender: .zero)
 
-    private func makeModel(_ document: DiagramDocument = DiagramDocument(), renderer: StubRenderer = StubRenderer(), engineSettings: @escaping @MainActor () -> String = { "native" }, appearanceSetting: @escaping @MainActor () -> DiagramAppearanceSetting = { .system }) -> DiagramDocumentModel {
-        DiagramDocumentModel(document: document, registry: RendererRegistry(renderers: [renderer]), delays: Self.noDelays, engineSettings: engineSettings, appearanceSetting: appearanceSetting)
+    private func makeModel(_ document: DiagramDocument = DiagramDocument(), renderer: StubRenderer = StubRenderer(), appearanceSetting: @escaping @MainActor () -> DiagramAppearanceSetting = { .system }) -> DiagramDocumentModel {
+        DiagramDocumentModel(document: document, registry: RendererRegistry(renderers: [renderer]), delays: Self.noDelays, appearanceSetting: appearanceSetting)
     }
 
     @Test func rendersOnlyTheLatestScheduledSource() async {
@@ -238,7 +238,7 @@ struct DiagramDocumentModelTests {
 
     @Test func rendersEachDiagramWithTheRendererItsFenceNames() async throws {
         let plantUML = StubRenderer(), mermaid = StubRenderer(id: "mermaid")
-        let model = DiagramDocumentModel(document: DiagramDocument(text: "```plantuml\nA\n```\n```mermaid\ngraph TD\n```", kind: .markdown), registry: RendererRegistry(renderers: [plantUML, mermaid]), delays: Self.noDelays, engineSettings: { "native" }, appearanceSetting: { .light })
+        let model = DiagramDocumentModel(document: DiagramDocument(text: "```plantuml\nA\n```\n```mermaid\ngraph TD\n```", kind: .markdown), registry: RendererRegistry(renderers: [plantUML, mermaid]), delays: Self.noDelays, appearanceSetting: { .light })
         model.renderDocument()
         await model.waitForRender()
         #expect(model.markdownDiagrams.map(\.renderer) == ["plantuml", "mermaid"])
@@ -255,7 +255,7 @@ struct DiagramDocumentModelTests {
 
     @Test func mermaidFileRendersWithMermaid() async {
         let mermaid = StubRenderer(id: "mermaid")
-        let model = DiagramDocumentModel(document: DiagramDocument(text: "graph TD", kind: .mermaid), registry: RendererRegistry(renderers: [StubRenderer(), mermaid]), delays: Self.noDelays, engineSettings: { "native" }, appearanceSetting: { .light })
+        let model = DiagramDocumentModel(document: DiagramDocument(text: "graph TD", kind: .mermaid), registry: RendererRegistry(renderers: [StubRenderer(), mermaid]), delays: Self.noDelays, appearanceSetting: { .light })
         #expect(model.selectedRenderer == "mermaid")
         model.renderDocument()
         await model.waitForRender()
@@ -481,36 +481,6 @@ struct DiagramDocumentModelTests {
         model.renderDocument()
         await model.waitForRender()
         #expect(renderer.rendered == ["engine", "engine"])
-    }
-
-    @Test func rendersAgainWhenEngineSettingsChange() async {
-        let renderer = StubRenderer()
-        var settings = "native"
-        let model = makeModel(renderer: renderer, engineSettings: { settings })
-        model.renderDocument()
-        await model.waitForRender()
-        settings = "jar"
-        model.renderDocument()
-        await model.waitForRender()
-        #expect(renderer.rendered.count == 2)
-    }
-
-    @Test func rendersAgainWhenTheEngineChangesInSettings() async {
-        let renderer = StubRenderer()
-        var settings = "native"
-        let model = makeModel(renderer: renderer, engineSettings: { settings })
-        model.renderDocument()
-        await model.waitForRender()
-        model.engineSettingsChanged()
-        await model.waitForRender()
-        #expect(renderer.rendered.count == 1)
-        #expect(model.diagramRevision == 0)
-
-        settings = "jar"
-        model.engineSettingsChanged()
-        await model.waitForRender()
-        #expect(renderer.rendered.count == 2)
-        #expect(model.diagramRevision == 1)
     }
 
     @Test func rendersAgainWhenTheAppearanceChanges() async throws {

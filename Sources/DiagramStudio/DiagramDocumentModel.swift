@@ -21,7 +21,8 @@ final class DiagramDocumentModel: ObservableObject {
     struct RenderInput: Hashable {
         let renderer: String
         let source: String
-        let engine: String
+        /// The document's folder, which PlantUML reads included files from.
+        let folder: URL?
         let appearance: DiagramAppearance
     }
 
@@ -49,8 +50,8 @@ final class DiagramDocumentModel: ObservableObject {
     /// The render error of the focused diagram. It stays while the code is
     /// edited, until the next render of the code succeeds or fails.
     @Published private(set) var focusedDiagramDiagnostic: SourceDiagnostic?
-    /// Changes when the engine or the diagram appearance changes, so the
-    /// Markdown editor loads its diagrams again.
+    /// Changes when the diagram appearance changes, so the Markdown editor
+    /// loads its diagrams again.
     @Published private(set) var diagramRevision = 0
     /// The render that `svg` shows, so an export can render it light.
     private(set) var svgInput: RenderInput?
@@ -77,10 +78,6 @@ final class DiagramDocumentModel: ObservableObject {
     /// fences name their renderer.
     let registry: RendererRegistry
     private let delays: Delays
-    /// Describes the engine settings, so a settings change renders again.
-    private let engineSettings: @MainActor () -> String
-    /// The engine settings when the document last checked them.
-    private var lastEngineSettings: String
     /// The Diagram appearance choice in Settings.
     private let appearanceSetting: @MainActor () -> DiagramAppearanceSetting
     /// The window's appearance, which the view reports.
@@ -100,7 +97,7 @@ final class DiagramDocumentModel: ObservableObject {
     let historyID: Int
     private static var nextHistoryID = 1
 
-    init(document: DiagramDocument = DiagramDocument(), registry: RendererRegistry = RendererRegistry(), delays: Delays = .standard, engineSettings: @escaping @MainActor () -> String = DiagramDocumentModel.plantUMLEngineSettings, appearanceSetting: @escaping @MainActor () -> DiagramAppearanceSetting = { DiagramAppearanceSetting.current() }) {
+    init(document: DiagramDocument = DiagramDocument(), registry: RendererRegistry = RendererRegistry(), delays: Delays = .standard, appearanceSetting: @escaping @MainActor () -> DiagramAppearanceSetting = { DiagramAppearanceSetting.current() }) {
         self.document = document
         openedData = document.data
         historyID = Self.nextHistoryID
@@ -108,30 +105,22 @@ final class DiagramDocumentModel: ObservableObject {
         self.registry = registry
         selectedRenderer = document.kind.rendererID ?? "plantuml"
         self.delays = delays
-        self.engineSettings = engineSettings
         self.appearanceSetting = appearanceSetting
-        lastEngineSettings = engineSettings()
         lastAppearance = appearanceSetting().resolved(system: .light)
-        // Settings and the installer change the standard defaults, sometimes off
-        // the main thread. The JAR path field changes them with each keystroke.
+        // Settings changes the standard defaults.
         settingsObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: UserDefaults.standard)
             .debounce(for: .milliseconds(400), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.engineSettingsChanged()
-                    self?.appearanceChanged()
-                }
+                MainActor.assumeIsolated { self?.appearanceChanged() }
             }
     }
 
     /// The appearance that the preview and the Markdown diagrams render in.
     var diagramAppearance: DiagramAppearance { appearanceSetting().resolved(system: systemAppearance) }
 
-    /// The identity of the engine in use, or the settings when no engine can run.
-    static func plantUMLEngineSettings() -> String {
-        if let engine = try? PlantUMLEngine.current() { return engine.identity }
-        return [PlantUMLEngine.nativePathKey, PlantUMLEngine.jarPathKey].map { UserDefaults.standard.string(forKey: $0) ?? "" }.joined(separator: "\n")
-    }
+    /// The folder that PlantUML may read included files from: the folder of
+    /// the saved file. An untitled document has none, so it includes nothing.
+    var includeFolder: URL? { fileURL?.deletingLastPathComponent() }
 
     var source: String { document.text }
     var isMarkdownDocument: Bool { document.isMarkdown }
@@ -156,14 +145,14 @@ final class DiagramDocumentModel: ObservableObject {
     /// The diagram that Edit > Copy Diagram copies: the diagram file, or the
     /// focused diagram of a Markdown document. Nil when there is none.
     var copyableDiagram: DiagramSource? {
-        guard isMarkdownDocument else { return DiagramSource(source, renderer: selectedRenderer) }
-        return focusedDiagram.flatMap { DiagramSource(focusedDiagramCode, renderer: $0.renderer) }
+        guard isMarkdownDocument else { return DiagramSource(source, renderer: selectedRenderer, folder: includeFolder) }
+        return focusedDiagram.flatMap { DiagramSource(focusedDiagramCode, renderer: $0.renderer, folder: includeFolder) }
     }
 
     /// What File > Print prints: the whole Markdown document, or the diagram
     /// file. Nil when the document is blank.
     var printContent: DocumentPrinter.Content? {
-        guard isMarkdownDocument else { return DiagramSource(source, renderer: selectedRenderer).map { .diagram($0) } }
+        guard isMarkdownDocument else { return DiagramSource(source, renderer: selectedRenderer, folder: includeFolder).map { .diagram($0) } }
         guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return .markdown(source, baseDirectory: fileURL?.deletingLastPathComponent())
     }
@@ -171,7 +160,7 @@ final class DiagramDocumentModel: ObservableObject {
     /// A diagram of a Markdown document, for the outline's menu.
     func markdownDiagram(_ id: Int) -> DiagramSource? {
         guard isMarkdownDocument, let block = markdownDiagrams.first(where: { $0.id == id }) else { return nil }
-        return DiagramSource(id == focusedDiagramID ? focusedDiagramCode : block.code, renderer: block.renderer)
+        return DiagramSource(id == focusedDiagramID ? focusedDiagramCode : block.code, renderer: block.renderer, folder: includeFolder)
     }
 
     // MARK: Editing
@@ -210,37 +199,8 @@ final class DiagramDocumentModel: ObservableObject {
 
     // MARK: Rendering
 
-    /// Installs the native PlantUML engine on first launch, then renders the document.
-    func prepareRenderer() async {
-        // A chosen JAR renders even when it is unusable, so the render reports the problem.
-        let jarPath = UserDefaults.standard.string(forKey: PlantUMLEngine.jarPathKey) ?? ""
-        if (try? PlantUMLEngine.current()) != nil || !jarPath.isEmpty {
-            renderDocument()
-        } else {
-            error = "First launch: downloading the official PlantUML renderer…"
-            do {
-                _ = try await PlantUMLInstaller.installLatest()
-                error = nil
-                renderDocument()
-            } catch {
-                self.error = "Could not install the local PlantUML renderer: \(error.localizedDescription) Open Settings to retry or choose a JAR."
-            }
-        }
-    }
-
     func renderDocument() {
         if isMarkdownDocument { scheduleMarkdownRender() } else { scheduleRender(source) }
-    }
-
-    /// Renders the document again when another engine was chosen or installed.
-    /// The Markdown editor reloads its diagrams when `diagramRevision` changes,
-    /// and that also renders the focused diagram.
-    func engineSettingsChanged() {
-        let settings = engineSettings()
-        guard settings != lastEngineSettings else { return }
-        lastEngineSettings = settings
-        diagramRevision += 1
-        if !isMarkdownDocument { scheduleRender(source) }
     }
 
     /// Records the window's appearance. With Match System in Settings, the
@@ -250,9 +210,10 @@ final class DiagramDocumentModel: ObservableObject {
         appearanceChanged()
     }
 
-    /// Renders the diagrams again when their appearance changed, like
-    /// `engineSettingsChanged()`. A preview that has not rendered yet waits
-    /// for `prepareRenderer()`.
+    /// Renders the diagrams again when their appearance changed. The Markdown
+    /// editor reloads its diagrams when `diagramRevision` changes, and that
+    /// also renders the focused diagram. A preview that has not rendered yet
+    /// waits for `renderDocument()`.
     func appearanceChanged() {
         let appearance = diagramAppearance
         guard appearance != lastAppearance else { return }
@@ -265,12 +226,12 @@ final class DiagramDocumentModel: ObservableObject {
     func lightSVG() async throws -> String {
         guard let input = svgInput, input.appearance != .light,
               let renderer = registry.renderer(for: input.renderer) else { return svg }
-        return try await renderer.render(input.source, appearance: .light)
+        return try await renderer.render(input.source, appearance: .light, folder: input.folder)
     }
 
     func scheduleRender(_ text: String) {
         guard let renderer = registry.renderer(for: selectedRenderer) else { return }
-        let input = RenderInput(renderer: renderer.id, source: text, engine: engineSettings(), appearance: diagramAppearance)
+        let input = RenderInput(renderer: renderer.id, source: text, folder: includeFolder, appearance: diagramAppearance)
         guard startsRender(input) else { return }
         // A cached result shows at once, without the delay for typing.
         if let svg = renderer.cachedRender(text, appearance: input.appearance) { return showRender(.success(svg), of: input) }
@@ -323,7 +284,7 @@ final class DiagramDocumentModel: ObservableObject {
     /// already running. A result the preview shows is used again.
     private func sharedRender(_ input: RenderInput, with renderer: any DiagramRenderer) async -> Result<String, any Error> {
         if let rendered, rendered.input == input { return rendered.result }
-        let shared = sharedRenders[input] ?? SharedRender(task: Task { try await renderer.render(input.source, appearance: input.appearance) })
+        let shared = sharedRenders[input] ?? SharedRender(task: Task { try await renderer.render(input.source, appearance: input.appearance, folder: input.folder) })
         sharedRenders[input] = shared
         let waiter = nextWaiter
         nextWaiter += 1
@@ -374,7 +335,7 @@ final class DiagramDocumentModel: ObservableObject {
         guard let renderer = registry.renderer(for: id) else {
             throw RendererError.renderFailed("The requested diagram renderer is not available.")
         }
-        let input = RenderInput(renderer: renderer.id, source: source, engine: engineSettings(), appearance: diagramAppearance)
+        let input = RenderInput(renderer: renderer.id, source: source, folder: includeFolder, appearance: diagramAppearance)
         let result = await sharedRender(input, with: renderer)
         if !Task.isCancelled, let diagramID = focusedDiagramID, focusedDiagramCode == source, renderer.id == focusedDiagram?.renderer {
             if pendingRender == input { renderTask?.cancel() }
@@ -451,7 +412,7 @@ final class DiagramDocumentModel: ObservableObject {
 
     private func renderFocusedDiagram(_ code: String, renderer id: String) {
         guard let diagramID = focusedDiagramID, let renderer = registry.renderer(for: id) else { return }
-        let input = RenderInput(renderer: renderer.id, source: code, engine: engineSettings(), appearance: diagramAppearance)
+        let input = RenderInput(renderer: renderer.id, source: code, folder: includeFolder, appearance: diagramAppearance)
         guard startsRender(input) else {
             // The code is back to what was rendered last, so show that result again.
             if pendingRender == nil, let rendered, rendered.input == input { showFocusedRender(rendered.result, of: input, diagramID: diagramID) }

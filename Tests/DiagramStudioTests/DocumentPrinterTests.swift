@@ -11,11 +11,11 @@ private final class PrintStubRenderer: DiagramRenderer {
     let id = "plantuml"
     let displayName = "Stub"
 
-    func render(_ source: String, appearance: DiagramAppearance) async throws -> String {
+    func render(_ source: String, appearance: DiagramAppearance, folder: URL?) async throws -> String {
         #"<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="400" viewBox="0 0 1600 400"><text x="10" y="40" font-size="30">PrintedDiagramLabel</text></svg>"#
     }
 
-    func renderPDF(_ source: String) async throws -> Data {
+    func renderPDF(_ source: String, folder: URL?) async throws -> Data {
         let data = NSMutableData()
         var box = CGRect(x: 0, y: 0, width: 120, height: 60)
         guard let consumer = CGDataConsumer(data: data), let context = CGContext(consumer: consumer, mediaBox: &box, nil) else { return Data() }
@@ -82,7 +82,7 @@ struct DocumentPrinterTests {
     @Test func printsOnlyDocumentsWithContent() {
         let delays = DiagramDocumentModel.Delays(render: .zero, markdownRender: .zero, focusedDiagramRender: .zero)
         func model(_ text: String, _ kind: DiagramDocument.Kind) -> DiagramDocumentModel {
-            DiagramDocumentModel(document: DiagramDocument(text: text, kind: kind), registry: registry, delays: delays, engineSettings: { "" }, appearanceSetting: { .light })
+            DiagramDocumentModel(document: DiagramDocument(text: text, kind: kind), registry: registry, delays: delays, appearanceSetting: { .light })
         }
         #expect(model("A -> B", .plantUML).printContent == .diagram(DiagramSource("A -> B", renderer: "plantuml")!))
         #expect(model(" \n", .plantUML).printContent == nil)

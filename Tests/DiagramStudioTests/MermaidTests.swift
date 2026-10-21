@@ -39,8 +39,8 @@ struct MermaidRendererTests {
 
     private func renderOrSkip(_ source: String, appearance: DiagramAppearance = .light) async throws -> String? {
         do {
-            return try await renderer.render(source, appearance: appearance)
-        } catch RendererError.mermaidUnavailable {
+            return try await renderer.render(source, appearance: appearance, folder: nil)
+        } catch RendererError.engineUnavailable {
             return nil
         }
     }
@@ -67,12 +67,12 @@ struct MermaidRendererTests {
 
     @Test func reportsParseErrorsWithTheSourceLine() async throws {
         do {
-            _ = try await renderer.render("---\ntitle: Broken\n---\ngraph TD\nA --> B\nB --> --> C", appearance: .light)
+            _ = try await renderer.render("---\ntitle: Broken\n---\ngraph TD\nA --> B\nB --> --> C", appearance: .light, folder: nil)
             Issue.record("The broken diagram rendered.")
         } catch RendererError.renderFailed(let message) {
             #expect(message.hasPrefix("Line 6: "))
             #expect(PlantUMLDiagnostics.lineNumber(in: message) == 6)
-        } catch RendererError.mermaidUnavailable {
+        } catch RendererError.engineUnavailable {
             return
         }
     }
@@ -86,9 +86,9 @@ struct MermaidRendererTests {
     @Test func exportsPNGAtTwiceTheSVGSize() async throws {
         guard let svg = try await renderOrSkip("graph TD\nA --> B") else { return }
         let width = try #require(svg.firstMatch(of: #/width="(\d+)"/#).flatMap { Int($0.output.1) })
-        let png = try await renderer.renderPNG("graph TD\nA --> B")
+        let png = try await renderer.renderPNG("graph TD\nA --> B", folder: nil)
         #expect(DocumentExporter.pngWidth(png) == width * 2)
-        let pdf = try await renderer.renderPDF("graph TD\nA --> B")
+        let pdf = try await renderer.renderPDF("graph TD\nA --> B", folder: nil)
         #expect(pdf.starts(with: Data("%PDF".utf8)))
     }
 }
