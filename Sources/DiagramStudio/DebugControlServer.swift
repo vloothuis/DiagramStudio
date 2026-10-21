@@ -1,4 +1,5 @@
 #if DEBUG
+import AppIntents
 import AppKit
 import Network
 import WebKit
@@ -293,6 +294,44 @@ final class DebugControlServer {
                 reply["files"] = try await content.files(for: item, registry: model.registry, in: url).map(\.path)
             }
             return reply
+        },
+        "intent": { arguments in
+            // Runs a Shortcuts action with the parameters that Shortcuts would pass.
+            let path = (arguments["path"] as? String).map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+            let output: IntentFile
+            switch arguments["name"] as? String {
+            case "render":
+                let intent = RenderDiagramIntent()
+                intent.file = path.map { IntentFile(fileURL: $0) }
+                intent.text = arguments["text"] as? String
+                intent.renderer = (arguments["renderer"] as? String).flatMap(ShortcutRenderer.init(rawValue:))
+                intent.format = (arguments["format"] as? String).flatMap(ShortcutImageFormat.init(rawValue:)) ?? .png
+                output = try await intent.image()
+            case "export":
+                guard let path else { throw DebugError("Give the path of the document.") }
+                let intent = ExportDocumentIntent()
+                intent.file = IntentFile(fileURL: path)
+                intent.format = (arguments["format"] as? String).flatMap(ShortcutDocumentFormat.init(rawValue:)) ?? .pdf
+                output = try await intent.document()
+            case "new":
+                let intent = NewDiagramIntent()
+                intent.text = arguments["text"] as? String
+                intent.kind = (arguments["kind"] as? String).flatMap(ShortcutDocumentKind.init(rawValue:)) ?? .plantuml
+                let before = Set(NSDocumentController.shared.documents.map(ObjectIdentifier.init))
+                _ = try await intent.perform()
+                guard let document = NSDocumentController.shared.documents.first(where: { !before.contains(ObjectIdentifier($0)) }) else {
+                    throw DebugError("No new document appeared.")
+                }
+                return describe(try await documentWindow(document))
+            default:
+                throw DebugError("The name must be render, export or new.")
+            }
+            guard let directory = arguments["directory"] as? String else { throw DebugError("Give a directory for the output file.") }
+            let folder = URL(fileURLWithPath: (directory as NSString).expandingTildeInPath)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appendingPathComponent(output.filename)
+            try output.data.write(to: file)
+            return ["file": file.path, "type": output.type?.identifier ?? NSNull(), "bytes": output.data.count]
         },
         "quit": { _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }

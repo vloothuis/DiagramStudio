@@ -155,6 +155,14 @@ Each task is small enough for one branch. The order puts quick wins and foundati
 
    Known limits. The toolbar's Share button is a menu, so it takes two clicks. In a Markdown window the formatting buttons can push it into the overflow menu. Share Document shares the saved file, not unsaved text of an untitled document.
 10. **Add App Intents for Shortcuts.** Provide intents to render a diagram file to an image, export a document to PDF or HTML, and create a new diagram from text. *Done when* the actions appear in Shortcuts and work without opening a window.
+
+   The rule. Shortcuts offers three actions. Render Diagram takes a diagram file or diagram text, a renderer and a format (PNG, PDF or SVG), and returns a light image file, as File > Export makes it. Without a renderer, a `.mmd` or `.mermaid` file uses Mermaid and anything else PlantUML. Export Document takes a Markdown file and returns a PDF, HTML, Word or OpenDocument file; Word and OpenDocument need pandoc, and without it the action says so. Both run in the background without a window, and use the same renderers, sanitiser and image rules as export. New Diagram creates an untitled PlantUML, Mermaid or Markdown document with the text and opens it; it is the only action that brings the app to the front. `DiagramStudioShortcuts` gives each action phrases for Siri and Spotlight.
+
+   SwiftPM does not run `appintentsmetadataprocessor`, which writes the `Metadata.appintents` that Shortcuts reads. Swift Build, SwiftPM's default build engine, already makes the compiler write the intents' constant values to `.swiftconstvalues` files. `build-app.sh` passes them to the processor, which needs Xcode.
+
+   The debug server's `intent` command runs an action with the parameters that Shortcuts would pass, and `swift test` checks the actions with stub renderers and the metadata in the built app. Check by hand: the actions in the Shortcuts app, a shortcut that renders a Finder selection, Siri and Spotlight phrases, and whether a background launch from Shortcuts opens an untitled window.
+
+   Known limits. Export Document embeds images next to the document only when Shortcuts passes the file's location. The phrases are not localised.
 11. **Add a Services provider.** Add "Render Diagram as Image" for selected PlantUML or Mermaid text, and "New Diagram from Selection". *Done when* both items show in the Services menu of other apps.
 12. **Add Spotlight indexing.** Add an importer or a Core Spotlight indexer that indexes diagram titles, participants and labels. *Done when* Spotlight finds a `.puml` file by text inside its diagram.
 13. **Add AppleScript support (optional).** Add a scripting dictionary with the standard suite and an export command. *Done when* `tell application "Diagram Studio" to export document 1 as PDF` works.

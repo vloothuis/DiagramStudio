@@ -1,0 +1,290 @@
+import AppIntents
+import AppKit
+import DiagramStudioCore
+import UniformTypeIdentifiers
+
+// The actions that Diagram Studio offers in the Shortcuts app. Render Diagram
+// and Export Document run without a window, also while the app is in the
+// background. New Diagram opens a window, which is its purpose.
+// build-app.sh writes the metadata that Shortcuts reads to
+// Contents/Resources/Metadata.appintents.
+
+/// A diagram renderer that Render Diagram can use.
+enum ShortcutRenderer: String, AppEnum {
+    case plantuml, mermaid
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Renderer"
+    static var caseDisplayRepresentations: [ShortcutRenderer: DisplayRepresentation] = [
+        .plantuml: "PlantUML",
+        .mermaid: "Mermaid",
+    ]
+}
+
+/// The image formats of Render Diagram. The raw value is the file extension.
+enum ShortcutImageFormat: String, AppEnum {
+    case png, pdf, svg
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Image Format"
+    static var caseDisplayRepresentations: [ShortcutImageFormat: DisplayRepresentation] = [
+        .png: "PNG",
+        .pdf: "PDF",
+        .svg: "SVG",
+    ]
+}
+
+/// The document formats of Export Document. The raw value is the file extension.
+enum ShortcutDocumentFormat: String, AppEnum {
+    case pdf, html, docx, odt
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Document Format"
+    static var caseDisplayRepresentations: [ShortcutDocumentFormat: DisplayRepresentation] = [
+        .pdf: "PDF",
+        .html: "HTML",
+        .docx: "Word Document",
+        .odt: "OpenDocument Text",
+    ]
+}
+
+/// The kinds of document that New Diagram creates.
+enum ShortcutDocumentKind: String, AppEnum {
+    case plantuml, mermaid, markdown
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Document Kind"
+    static var caseDisplayRepresentations: [ShortcutDocumentKind: DisplayRepresentation] = [
+        .plantuml: "PlantUML Diagram",
+        .mermaid: "Mermaid Diagram",
+        .markdown: "Markdown Document",
+    ]
+
+    var kind: DocumentKind {
+        switch self {
+        case .plantuml: return .plantUML
+        case .mermaid: return .mermaid
+        case .markdown: return .markdown
+        }
+    }
+}
+
+/// An error that Shortcuts shows to the user as it is.
+struct ShortcutError: LocalizedError, CustomLocalizedStringResourceConvertible {
+    let message: String
+    init(_ message: String) { self.message = message }
+
+    var errorDescription: String? { message }
+    var localizedStringResource: LocalizedStringResource { "\(message)" }
+}
+
+/// What the actions do once their input is read. Output is light and
+/// sanitised, the same as File > Export.
+struct ShortcutActions {
+    var registry = RendererRegistry()
+
+    /// A diagram rendered as a PNG, a PDF or an SVG.
+    func image(source: String, renderer id: String, format: ShortcutImageFormat, name: String) async throws -> IntentFile {
+        guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ShortcutError("The diagram is empty, so there is nothing to render.")
+        }
+        guard let renderer = registry.renderer(for: id) else { throw ShortcutError("The \(id) renderer is not available.") }
+        let data: Data
+        do {
+            switch format {
+            case .png: data = try await renderer.renderPNG(source)
+            case .pdf: data = try await renderer.renderPDF(source)
+            case .svg: data = Data(try await renderer.render(source, appearance: .light).utf8)
+            }
+        } catch {
+            throw ShortcutError("Could not render the diagram: \(error.localizedDescription)")
+        }
+        return Self.file(data, name: name, extension: format.rawValue)
+    }
+
+    /// A whole document as PDF, HTML, Word or OpenDocument. Images follow
+    /// `ExportImagePolicy`, so only images in `baseDirectory` or below it are
+    /// embedded; without a folder, no local images are.
+    func document(markdown: String, baseDirectory: URL?, title: String, format: ShortcutDocumentFormat) async throws -> IntentFile {
+        guard !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ShortcutError("The document is empty, so there is nothing to export.")
+        }
+        if [.docx, .odt].contains(format), PandocExecutable.find() == nil {
+            throw ShortcutError("Exporting Word and OpenDocument files needs pandoc 2.15 or later. Open Diagram Studio and download it in Settings, or install it with Homebrew.")
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("DiagramStudio-shortcut-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let output = folder.appendingPathComponent("document.\(format.rawValue)")
+        do {
+            switch format {
+            case .pdf: try await HTMLDocumentExporter(registry: registry).exportPDF(markdown: markdown, baseDirectory: baseDirectory, title: title, to: output)
+            case .html: try await HTMLDocumentExporter(registry: registry).exportHTML(markdown: markdown, baseDirectory: baseDirectory, title: title, to: output)
+            case .docx: try await DocumentExporter(registry: registry).export(markdown: markdown, baseDirectory: baseDirectory, format: .docx, to: output)
+            case .odt: try await DocumentExporter(registry: registry).export(markdown: markdown, baseDirectory: baseDirectory, format: .odt, to: output)
+            }
+        } catch {
+            throw ShortcutError("Could not export the document: \(error.localizedDescription)")
+        }
+        return Self.file(try Data(contentsOf: output), name: title, extension: format.rawValue)
+    }
+
+    static func file(_ data: Data, name: String, extension fileExtension: String) -> IntentFile {
+        IntentFile(data: data, filename: "\(name).\(fileExtension)", type: UTType(filenameExtension: fileExtension))
+    }
+
+    /// The text of a file from Shortcuts, which must be UTF-8.
+    static func text(of file: IntentFile) throws -> String {
+        guard let text = String(data: file.data, encoding: .utf8) else {
+            throw ShortcutError("“\(file.filename)” is not UTF-8 text.")
+        }
+        return text
+    }
+
+    /// The file name without its extension, or `fallback` for an unnamed file.
+    static func name(of file: IntentFile?, fallback: String) -> String {
+        let name = file.map { URL(fileURLWithPath: $0.filename).deletingPathExtension().lastPathComponent } ?? ""
+        return name.isEmpty ? fallback : name
+    }
+}
+
+/// Renders a diagram file or diagram text to an image file.
+struct RenderDiagramIntent: AppIntent {
+    static var title: LocalizedStringResource = "Render Diagram"
+    static var description = IntentDescription("Renders a PlantUML or Mermaid diagram as a PNG, PDF or SVG image. Give a diagram file or diagram text. The image is light, like an export.")
+    static var openAppWhenRun = false
+
+    @Parameter(title: "Diagram File", description: "A PlantUML or Mermaid file. It is used instead of the text.", supportedTypeIdentifiers: ["public.plain-text"])
+    var file: IntentFile?
+
+    @Parameter(title: "Diagram Text", description: "The diagram source, when there is no file.", inputOptions: String.IntentInputOptions(multiline: true))
+    var text: String?
+
+    @Parameter(title: "Renderer", description: "The renderer to use. Without one, a .mmd or .mermaid file uses Mermaid and anything else uses PlantUML.")
+    var renderer: ShortcutRenderer?
+
+    @Parameter(title: "Format", default: .png)
+    var format: ShortcutImageFormat
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Render \(\.$file) as \(\.$format)") {
+            \.$text
+            \.$renderer
+        }
+    }
+
+    func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
+        .result(value: try await image())
+    }
+
+    func image(actions: ShortcutActions = ShortcutActions()) async throws -> IntentFile {
+        let source: String
+        var rendererID = renderer?.rawValue
+        if let file {
+            let kind = DocumentKind(url: URL(fileURLWithPath: file.filename))
+            guard kind != .markdown else { throw ShortcutError("“\(file.filename)” is a Markdown document. Use Export Document for Markdown.") }
+            source = try ShortcutActions.text(of: file)
+            rendererID = rendererID ?? kind.rendererID
+        } else {
+            source = text ?? ""
+        }
+        return try await actions.image(source: source, renderer: rendererID ?? "plantuml", format: format, name: ShortcutActions.name(of: file, fallback: "Diagram"))
+    }
+}
+
+/// Exports a Markdown document as PDF, HTML, Word or OpenDocument.
+struct ExportDocumentIntent: AppIntent {
+    static var title: LocalizedStringResource = "Export Document"
+    static var description = IntentDescription("Exports a Markdown document with its diagrams as PDF or HTML. Word and OpenDocument need pandoc. A diagram file exports as a document with just that diagram.")
+    static var openAppWhenRun = false
+
+    @Parameter(title: "Document", description: "A Markdown, PlantUML or Mermaid file.", supportedTypeIdentifiers: ["public.plain-text"])
+    var file: IntentFile
+
+    @Parameter(title: "Format", default: .pdf)
+    var format: ShortcutDocumentFormat
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Export \(\.$file) as \(\.$format)")
+    }
+
+    func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
+        .result(value: try await document())
+    }
+
+    func document(actions: ShortcutActions = ShortcutActions()) async throws -> IntentFile {
+        let document = DiagramDocument(text: try ShortcutActions.text(of: file), kind: DocumentKind(url: URL(fileURLWithPath: file.filename)))
+        // Images next to the document are embedded only when Shortcuts
+        // passes the file's location.
+        let baseDirectory = file.fileURL?.deletingLastPathComponent()
+        return try await actions.document(markdown: document.exportMarkdown, baseDirectory: baseDirectory,
+                                          title: ShortcutActions.name(of: file, fallback: "Document"), format: format)
+    }
+}
+
+/// Creates an untitled document with the text and opens it in a window.
+struct NewDiagramIntent: AppIntent {
+    static var title: LocalizedStringResource = "New Diagram"
+    static var description = IntentDescription("Creates a PlantUML or Mermaid diagram, or a Markdown document, with the text, and opens it in Diagram Studio. Without text, a diagram starts from a small example.")
+    static var openAppWhenRun = true
+
+    @Parameter(title: "Text", inputOptions: String.IntentInputOptions(multiline: true))
+    var text: String?
+
+    @Parameter(title: "Kind", default: .plantuml)
+    var kind: ShortcutDocumentKind
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("New \(\.$kind) with \(\.$text)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        NewDocumentRequest.open(document)
+        return .result()
+    }
+
+    var document: DiagramDocument {
+        if let text, !text.isEmpty { return DiagramDocument(text: text, kind: kind.kind) }
+        switch kind {
+        case .plantuml: return DiagramDocument()
+        case .mermaid: return DiagramDocument(text: DiagramDocument.mermaidStarter, kind: .mermaid)
+        case .markdown: return DiagramDocument(text: "", kind: .markdown)
+        }
+    }
+}
+
+/// Opens an untitled document with given contents. The DocumentGroup makes
+/// each new document with `take()`, so File > New and this share one path.
+enum NewDocumentRequest {
+    private static var pending: DiagramDocument?
+
+    @MainActor
+    static func open(_ document: DiagramDocument) {
+        pending = document
+        NSDocumentController.shared.newDocument(nil)
+        pending = nil
+    }
+
+    /// The contents for the next new document, or the PlantUML starter.
+    static func take() -> DiagramDocument {
+        defer { pending = nil }
+        return pending ?? DiagramDocument()
+    }
+}
+
+/// The phrases for Siri and Spotlight, and the actions that Shortcuts shows
+/// for the app before the user builds a shortcut.
+struct DiagramStudioShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: RenderDiagramIntent(), phrases: [
+            "Render a diagram with \(.applicationName)",
+            "Render a diagram in \(.applicationName)",
+            "Make a diagram image with \(.applicationName)",
+        ], shortTitle: "Render Diagram", systemImageName: "photo")
+        AppShortcut(intent: ExportDocumentIntent(), phrases: [
+            "Export a document with \(.applicationName)",
+            "Export a document in \(.applicationName)",
+        ], shortTitle: "Export Document", systemImageName: "doc.richtext")
+        AppShortcut(intent: NewDiagramIntent(), phrases: [
+            "New diagram in \(.applicationName)",
+            "Create a diagram in \(.applicationName)",
+        ], shortTitle: "New Diagram", systemImageName: "plus.rectangle.on.rectangle")
+    }
+}
