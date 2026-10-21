@@ -164,6 +164,12 @@ Each task is small enough for one branch. The order puts quick wins and foundati
 
    Known limits. Export Document embeds images next to the document only when Shortcuts passes the file's location. The phrases are not localised.
 11. **Add a Services provider.** Add "Render Diagram as Image" for selected PlantUML or Mermaid text, and "New Diagram from Selection". *Done when* both items show in the Services menu of other apps.
+
+   The rule. The Services menu has three items for selected text. Render Diagram as Image replaces the selection with the image, where the app takes images. Copy Diagram as Image puts the image on the clipboard, also where the app takes only text. New Diagram from Selection opens an untitled document with the text and brings the app to the front. `DetectedDocument` finds the kind: `@start` lines make PlantUML, a Mermaid keyword on the first line makes Mermaid, a single fence is its diagram, and other fenced text or a heading makes Markdown, whose first diagram the image items render. The image is the light PNG, PDF and TIFF of Copy Image, from `ShortcutActions`. A service method must return its result, so it runs the main run loop until the render ends, for up to 55 seconds; `NSTimeout` gives the other app 60. Each item has an empty `NSRequiredContext`, so it is on by default.
+
+   The debug server's `service` command calls an item from the run loop with text on a named pasteboard, and `swift test` checks the kinds, the items in `Info.plist` and the provider with stub renderers. Check by hand: the items in the Services menu and the context menu of TextEdit (rich and plain text), Notes, Mail and a code editor; that Render Diagram as Image replaces the selection; that Copy Diagram as Image pastes as an image; that New Diagram from Selection opens a window in front; and whether a service that launches the app opens an untitled window.
+
+   Known limits. A failed render shows no message in most apps. Only the first diagram of a Markdown selection is rendered.
 12. **Add Spotlight indexing.** Add an importer or a Core Spotlight indexer that indexes diagram titles, participants and labels. *Done when* Spotlight finds a `.puml` file by text inside its diagram.
 13. **Add AppleScript support (optional).** Add a scripting dictionary with the standard suite and an export command. *Done when* `tell application "Diagram Studio" to export document 1 as PDF` works.
 

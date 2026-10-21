@@ -333,6 +333,57 @@ final class DebugControlServer {
             try output.data.write(to: file)
             return ["file": file.path, "type": output.type?.identifier ?? NSNull(), "bytes": output.data.count]
         },
+        "service": { arguments in
+            // Calls a Services menu item as AppKit does, from the run loop,
+            // with the text on a named pasteboard. New Diagram from Selection
+            // does not bring the app to the front here.
+            let messages = ["render": #selector(DiagramServices.renderDiagramAsImage(_:userData:error:)),
+                            "copy": #selector(DiagramServices.copyDiagramAsImage(_:userData:error:)),
+                            "new": #selector(DiagramServices.newDiagramFromSelection(_:userData:error:))]
+            guard let name = arguments["name"] as? String, let message = messages[name] else { throw DebugError("The name must be render, copy or new.") }
+            guard let text = arguments["text"] as? String else { throw DebugError("Give the selected text.") }
+            guard let pasteboardName = arguments["pasteboard"] as? String, !pasteboardName.isEmpty else {
+                throw DebugError("Give the name of a pasteboard, such as \"DiagramStudioDebug.service\".")
+            }
+            let systemNames: [NSPasteboard.Name] = [.general, .find, .drag, .font, .ruler]
+            guard !systemNames.map(\.rawValue).contains(pasteboardName) else { throw DebugError("Use a pasteboard of your own, not \(pasteboardName).") }
+            let pasteboard = NSPasteboard(name: NSPasteboard.Name(pasteboardName))
+            let clipboard = NSPasteboard(name: NSPasteboard.Name(pasteboardName + ".clipboard"))
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+            clipboard.clearContents()
+            let before = Set(NSDocumentController.shared.documents.map(ObjectIdentifier.init))
+            let error: String? = await withCheckedContinuation { continuation in
+                RunLoop.main.perform(inModes: [.default]) {
+                    MainActor.assumeIsolated {
+                        let services = DiagramServices()
+                        services.clipboard = NSPasteboard(name: NSPasteboard.Name(pasteboardName + ".clipboard"))
+                        services.activatesApp = false
+                        let pasteboard = NSPasteboard(name: NSPasteboard.Name(pasteboardName))
+                        var error: NSString?
+                        switch name {
+                        case "render": services.renderDiagramAsImage(pasteboard, userData: nil, error: &error)
+                        case "copy": services.copyDiagramAsImage(pasteboard, userData: nil, error: &error)
+                        default: services.newDiagramFromSelection(pasteboard, userData: nil, error: &error)
+                        }
+                        continuation.resume(returning: error as String?)
+                    }
+                }
+            }
+            var reply: [String: Any] = ["message": NSStringFromSelector(message), "error": error ?? NSNull()]
+            if name == "new" {
+                if let document = NSDocumentController.shared.documents.first(where: { !before.contains(ObjectIdentifier($0)) }) {
+                    reply["window"] = describe(try await documentWindow(document))
+                }
+                return reply
+            }
+            let output = name == "render" ? pasteboard : clipboard
+            reply["types"] = (output.pasteboardItems?.first?.types ?? []).map(\.rawValue)
+            for (key, type) in [("png", NSPasteboard.PasteboardType.png), ("pdf", .pdf), ("tiff", .tiff)] {
+                if let data = output.data(forType: type) { reply[key] = data.count }
+            }
+            return reply
+        },
         "quit": { _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
             return [:]

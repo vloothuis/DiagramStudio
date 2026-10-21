@@ -158,8 +158,15 @@ private struct ReturnToDocumentButton: View {
 /// SwiftUI creates an untitled document at launch before it opens the files
 /// the app was launched with from Finder or `open`, and before the system
 /// restores the windows of the last run. This closes that document again when
-/// other documents opened and it is still untouched.
+/// other documents opened and it is still untouched. The delegate also
+/// provides the Services menu items.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // The Services menu items; see DiagramServices. A service request
+        // that launched the app arrives after this.
+        NSApp.servicesProvider = DiagramServices()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // ⌘= reaches View > Zoom In as ⌘+.
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { PreviewZoom.zoomInEvent(for: $0) ?? $0 }
