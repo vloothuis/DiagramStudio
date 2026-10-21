@@ -3,7 +3,7 @@
 # @plantuml/core package that npm installed, and the standard library
 # bundles in stdlib.sha256. The bundles come from the gh-pages branch of
 # github.com/plantuml/plantuml at one commit. Each must match its digest.
-# Downloads stay in node_modules/.cache, so each bundle is fetched once.
+# Downloads stay in node_modules/.cache until the next `npm ci`.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=$1
@@ -13,7 +13,7 @@ package="$here/../node_modules/@plantuml/core"
 cache="$here/../node_modules/.cache/plantuml-stdlib"
 rm -rf "$out"
 mkdir -p "$out" "$cache"
-cp "$here/index.html" "$here/renderer.js" "$out/"
+cp "$here/index.html" "$here/renderer.js" "$here/worker.js" "$here/worker-dom.js" "$out/"
 for file in plantuml.js viz-global.js themes.js emoji.js openiconic.js; do
   cp "$package/$file" "$out/"
 done

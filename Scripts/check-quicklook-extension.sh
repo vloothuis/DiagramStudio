@@ -38,7 +38,7 @@ codesign --verify --strict "$appex" 2>/dev/null || fail "the extension's signatu
 codesign --verify --strict "$app" 2>/dev/null || fail "the app's signature is not valid"
 
 resources="$appex/Contents/Resources/DiagramStudio_DiagramStudioCore.bundle/Contents/Resources"
-for file in Mermaid/index.html Mermaid/mermaid.min.js Mermaid/purify.min.js Mermaid/renderer.js PlantUML/index.html PlantUML/plantuml.js PlantUML/viz-global.js PlantUML/renderer.js Document/document-html.js; do
+for file in Mermaid/index.html Mermaid/mermaid.min.js Mermaid/purify.min.js Mermaid/renderer.js PlantUML/index.html PlantUML/plantuml.js PlantUML/viz-global.js PlantUML/renderer.js PlantUML/worker.js PlantUML/worker-dom.js Document/document-html.js; do
   [[ -f "$resources/$file" ]] || fail "$file is missing"
 done
 

@@ -58,6 +58,11 @@ struct PlantUMLDiagnosticsTests {
         #expect(PlantUMLDiagnostics.errorImageSummary(##"<svg><text fill="#FF0000">[From textarea]</text></svg>"##) == nil)
     }
 
+    @Test func explainsAMissingStandardLibrary() {
+        #expect(summary("<p>Error line 2 in file: x</p><p>cannot include &lt;awslib/AWSCommon&gt;</p>")
+            == "Line 2: Could not include ‘<awslib/AWSCommon>’. Diagram Studio does not bundle this part of PlantUML's standard library.")
+    }
+
     @Test func editorMessageLeavesOutLineAndAdvice() {
         #expect(PlantUMLDiagnostics.editorMessage(for: "Line 3: Syntax error. Check the highlighted diagram source.") == "Syntax error.")
         #expect(PlantUMLDiagnostics.editorMessage(for: "Syntax error on line 2") == "Syntax error on line 2")
@@ -297,6 +302,19 @@ struct PlantUMLRendererTests {
         #expect(message.flatMap(PlantUMLDiagnostics.lineNumber(in:)) == 3)
     }
 
+    /// The first render of a new page can include files.
+    @Test func includesFilesInTheFirstRenderOfAPage() async throws {
+        let folder = try Folder()
+        try folder.write("common.puml", "Alice -> Bob : included")
+        let engine = PlantUMLEngine(timeout: .seconds(10))
+        do {
+            let svg = try await engine.svg(for: "@startuml\n!include common.puml\n@enduml", appearance: .light, folder: folder.url)
+            #expect(svg.contains("included"))
+        } catch RendererError.engineUnavailable {
+            return
+        }
+    }
+
     @Test func includesFilesFromTheDocumentsFolderOnly() async throws {
         guard try await renderOrSkip("@startuml\nA -> B\n@enduml") != nil else { return }
         let parent = try Folder()
@@ -338,5 +356,53 @@ struct PlantUMLRendererTests {
             return try await group.reduce(into: [Int: String]()) { $0[$1.0] = $1.1 }
         }
         for index in 0..<6 { #expect(svgs[index]?.contains("message \(index)") == true) }
+    }
+
+    /// The engine runs in a worker, which has a small stack. The page
+    /// renders the diagrams that need more.
+    @Test func rendersDiagramsThatNeedALargerStack() async throws {
+        guard let svg = try await renderOrSkip("@startuml\nnote as N\n<:smile:> deep\nend note\n@enduml") else { return }
+        #expect(svg.contains("deep"))
+    }
+
+    /// A worker's text and images match a render on the page: bitmaps are
+    /// PNG data, and spaces-only text has no height.
+    @Test func rendersBitmapsInTheWorker() async throws {
+        guard let svg = try await renderOrSkip("@startuml\n!include <C4/C4_Container>\nPerson(user, \"Customer\")\n@enduml") else { return }
+        let base64 = try #require(svg.firstMatch(of: #/data:image/png;base64,([A-Za-z0-9+\/=]+)/#).map { String($0.output.1) })
+        let image = try #require(Data(base64Encoded: base64).flatMap(NSBitmapImageRep.init(data:)))
+        #expect(image.pixelsWide > 0 && image.pixelsHigh > 0)
+    }
+
+    /// A render that does not finish in time stops the worker, and the next
+    /// render uses a new one.
+    @Test func stopsARenderThatHangs() async throws {
+        let engine = PlantUMLEngine(timeout: .seconds(2))
+        // Graphviz takes many seconds to lay out this graph.
+        let links = (0..<6000).map { "C\($0 % 1000) --> C\(($0 * 7919 + 13) % 1000)" }
+        let hang = "@startuml\n\(links.joined(separator: "\n"))\n@enduml"
+        do {
+            _ = try await engine.svg(for: hang, appearance: .light, folder: nil)
+            Issue.record("The render did not time out.")
+        } catch RendererError.engineUnavailable {
+            return
+        } catch RendererError.renderFailed(let message) {
+            #expect(message.contains("did not finish rendering within 2 seconds"))
+        }
+        let svg = try await engine.svg(for: "@startuml\nA -> B : after\n@enduml", appearance: .light, folder: nil)
+        #expect(svg.contains("after"))
+    }
+
+    /// The page replaces its worker after a number of renders.
+    @Test func replacesTheWorker() async throws {
+        let engine = PlantUMLEngine(rendersPerWorker: 2)
+        do {
+            for index in 0..<5 {
+                let svg = try await engine.svg(for: "@startuml\nA -> B : render \(index)\n@enduml", appearance: .light, folder: nil)
+                #expect(svg.contains("render \(index)"))
+            }
+        } catch RendererError.engineUnavailable {
+            return
+        }
     }
 }

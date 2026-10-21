@@ -510,7 +510,7 @@ struct ContentView: View {
     private var previewHeader: some View {
         HStack(spacing: 7) {
             Text("PREVIEW").font(.system(size: 10, weight: .semibold, design: .rounded)).tracking(1.2)
-            Text(model.error == nil ? "Live" : "Needs setup").font(.system(size: 10)).foregroundStyle(.secondary)
+            Text(model.error == nil ? "Live" : "Error").font(.system(size: 10)).foregroundStyle(.secondary)
             Spacer()
             Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: -1) } label: { Image(systemName: "minus.magnifyingglass") }
                 .help("Zoom out").disabled(model.svg.isEmpty || !PreviewZoom.canZoomOut(previewZoom))

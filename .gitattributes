@@ -5,4 +5,6 @@ Sources/DiagramStudioCore/Resources/Mermaid/mermaid.min.js linguist-vendored -di
 # The engine files keep their line endings, so they match the npm package byte for byte.
 Sources/DiagramStudioCore/Resources/PlantUML/*.js linguist-vendored -diff -text
 Sources/DiagramStudioCore/Resources/PlantUML/renderer.js -linguist-vendored diff
+Sources/DiagramStudioCore/Resources/PlantUML/worker.js -linguist-vendored diff
+Sources/DiagramStudioCore/Resources/PlantUML/worker-dom.js -linguist-vendored diff
 Sources/DiagramStudioCore/Resources/Document/document-html.js linguist-generated -diff

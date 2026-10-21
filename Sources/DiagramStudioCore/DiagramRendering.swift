@@ -40,6 +40,9 @@ package enum PlantUMLDiagnostics {
         let detail = errorText.isEmpty ? text : errorText
         if let range = detail.range(of: #"(?i)cannot include\s+(.+)$"#, options: .regularExpression) {
             let file = String(detail[range]).replacingOccurrences(of: #"(?i)^cannot include\s+"#, with: "", options: .regularExpression)
+            if file.hasPrefix("<") {
+                return "\(line)Could not include ‘\(file)’. Diagram Studio does not bundle this part of PlantUML's standard library."
+            }
             return "\(line)Could not include ‘\(file)’. Only files in the document's folder or below it can be included, and only when the document is saved."
         }
         if !errorText.isEmpty { return "\(line)\(sentence(errorText))\(advice)" }

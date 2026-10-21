@@ -71,7 +71,8 @@ In September 2026, Simmons argued that stock macOS UI is no longer automatically
 - A Diagram menu holds the renderer choice.
 - Render errors appear as editor diagnostics.
 - It sanitises SVG, uses a content security policy and sandboxes pandoc.
-- It caches renders and renders concurrently.
+- It caches renders.
+- PlantUML and Mermaid render in bundled web views. The app needs no engine download, no Java and no server process, and the renderers have no network access. PlantUML reads included files only from the document's folder.
 
 ### Gaps and risks
 
@@ -156,7 +157,7 @@ Each task is small enough for one branch. The order puts quick wins and foundati
    Known limits. The toolbar's Share button is a menu, so it takes two clicks. In a Markdown window the formatting buttons can push it into the overflow menu. Share Document shares the saved file, not unsaved text of an untitled document.
 10. **Add App Intents for Shortcuts.** Provide intents to render a diagram file to an image, export a document to PDF or HTML, and create a new diagram from text. *Done when* the actions appear in Shortcuts and work without opening a window.
 
-   The rule. Shortcuts offers three actions. Render Diagram takes a diagram file or diagram text, a renderer and a format (PNG, PDF or SVG), and returns a light image file, as File > Export makes it. Without a renderer, a `.mmd` or `.mermaid` file uses Mermaid and anything else PlantUML. Export Document takes a Markdown file and returns a PDF, HTML, Word or OpenDocument file; Word and OpenDocument need pandoc, and without it the action says so. Both run in the background without a window, and use the same renderers, sanitiser and image rules as export. New Diagram creates an untitled PlantUML, Mermaid or Markdown document with the text and opens it; it is the only action that brings the app to the front. `DiagramStudioShortcuts` gives each action phrases for Siri and Spotlight.
+   The rule. Shortcuts offers three actions. Render Diagram takes a diagram file or diagram text, a renderer and a format (PNG, PDF or SVG), and returns a light image file, as File > Export makes it. Without a renderer, a `.mmd` or `.mermaid` file uses Mermaid and anything else PlantUML. Export Document takes a Markdown file and returns a PDF, HTML, Word or OpenDocument file; Word and OpenDocument need pandoc, and without it the action says so. Both run in the background without a window, and use the same renderers, sanitiser and image rules as export. When a render or export fails, the actions and the Services items give a short, general message. The detailed message can name files and quote the source, so it stays in the app. New Diagram creates an untitled PlantUML, Mermaid or Markdown document with the text and opens it; it is the only action that brings the app to the front. `DiagramStudioShortcuts` gives each action phrases for Siri and Spotlight.
 
    SwiftPM does not run `appintentsmetadataprocessor`, which writes the `Metadata.appintents` that Shortcuts reads. Swift Build, SwiftPM's default build engine, already makes the compiler write the intents' constant values to `.swiftconstvalues` files. `build-app.sh` passes them to the processor, which needs Xcode.
 

@@ -194,6 +194,8 @@ final class DebugControlServer {
                 state["renderer"] = model.selectedRenderer
                 state["previewZoom"] = model.isMarkdownDocument ? NSNull() : entry.previewZoom()
                 state["inspectedDiagram"] = model.focusedDiagramID ?? NSNull()
+                state["error"] = model.error ?? NSNull()
+                state["svgLength"] = model.svg.utf8.count
             }
             for (key, title) in [("undo", "Undo"), ("redo", "Redo")] {
                 if let item = try? menuItem(["path": ["Edit", title]]) { state[key] = describe(item, in: window) }

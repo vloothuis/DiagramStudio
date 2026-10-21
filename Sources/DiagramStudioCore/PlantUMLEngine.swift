@@ -3,17 +3,19 @@ import CryptoKit
 import WebKit
 
 /// Renders PlantUML with `@plantuml/core`, the official in-browser build of
-/// PlantUML, in one hidden web view. The engine runs no other program and
-/// has no network access. It cannot read files itself; `PlantUMLFileLoader`
-/// gives it the files that a diagram includes, only from the document's
-/// folder.
+/// PlantUML, in a Web Worker of one hidden web view. The engine runs no
+/// other program and has no network access. It cannot read files itself;
+/// `PlantUMLFileLoader` gives it the files that a diagram includes, only
+/// from the document's folder.
 ///
 /// Renders and exports run one at a time, so the file loader knows the
 /// document of each include. A render that takes longer than `timeout`
-/// fails, and the page loads again for the next one. The page uses several
-/// hundred MB after large diagrams, so it is closed after `rendersPerPage`
-/// renders and after `idleTime` without renders. The next render loads it
-/// again, which takes less than half a second.
+/// fails, and the page stops its worker. The worker uses several hundred MB
+/// after large diagrams, so the page replaces it after `rendersPerWorker`
+/// renders. A few diagrams need a larger stack than a worker has; the page
+/// renders those itself, and then the whole page closes after
+/// `rendersPerWorker` renders. After `idleTime` without renders the page
+/// closes too. The next render loads it again, which takes about a second.
 @MainActor
 package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
     package static let shared = PlantUMLEngine()
@@ -22,7 +24,7 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
     package nonisolated static let pageURL = URL(string: "\(scheme)://app/index.html")!
 
     let timeout: Duration
-    let rendersPerPage: Int
+    let rendersPerWorker: Int
     let idleTime: Duration
 
     /// The bundled page, engine and standard library.
@@ -59,15 +61,17 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
     private var readyWaiters: [CheckedContinuation<WKWebView, any Error>] = []
     /// The last operation in line. Each operation waits for the one before it.
     private var lastOperation: Task<Void, Never>?
-    private var rendersOnPage = 0
+    private var rendersOnWorker = 0
+    /// The page loaded its own copy of the engine.
+    private var pageHasEngine = false
     private var idleTimer: Task<Void, Never>?
     /// Reads the includes of the render in progress.
     private var fileLoader: PlantUMLFileLoader?
 
     /// The Quick Look preview has less time than the app.
-    package init(timeout: Duration = .seconds(20), rendersPerPage: Int = 50, idleTime: Duration = .seconds(90)) {
+    package init(timeout: Duration = .seconds(20), rendersPerWorker: Int = 50, idleTime: Duration = .seconds(90)) {
         self.timeout = timeout
-        self.rendersPerPage = rendersPerPage
+        self.rendersPerWorker = rendersPerWorker
         self.idleTime = idleTime
     }
 
@@ -79,8 +83,14 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
             let webView = try await self.readyWebView()
             self.fileLoader = PlantUMLFileLoader(folder: folder)
             defer { self.fileLoader = nil }
-            self.rendersOnPage += 1
-            let result = try await webView.callAsyncJavaScript("return await renderDiagram(source, dark)", arguments: ["source": source, "dark": appearance == .dark], contentWorld: .page) as? [String: Any]
+            self.rendersOnWorker += 1
+            let milliseconds = self.timeout.components.seconds * 1000 + self.timeout.components.attoseconds / 1_000_000_000_000_000
+            let result = try await webView.callAsyncJavaScript("return await renderDiagram(source, dark, timeout)", arguments: ["source": source, "dark": appearance == .dark, "timeout": milliseconds], contentWorld: .page) as? [String: Any]
+            if result?["timedOut"] as? Bool == true {
+                self.rendersOnWorker = 0
+                throw self.timeoutError
+            }
+            if result?["onPage"] as? Bool == true { self.pageHasEngine = true }
             if let svg = result?["svg"] as? String, svg.contains("<svg") {
                 if let error = PlantUMLDiagnostics.errorImageSummary(svg) { throw RendererError.renderFailed(error) }
                 return svg
@@ -114,17 +124,26 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
             await previous?.value
             try Task.checkCancellation()
             self.idleTimer?.cancel()
-            defer { self.operationFinished() }
+            // App Nap would slow the page and its worker down while the app
+            // is in the background, so renders would time out.
+            let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Rendering a PlantUML diagram")
+            defer {
+                ProcessInfo.processInfo.endActivity(activity)
+                self.operationFinished()
+            }
             return try await self.withTimeout(operation)
         }
         lastOperation = Task { _ = await task.result }
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
 
-    /// Closes a page that rendered many diagrams, and closes the page after
-    /// a while without renders, to give its memory back.
+    /// Replaces a worker that rendered many diagrams, and closes the page
+    /// after a while without renders, to give their memory back.
     private func operationFinished() {
-        if rendersOnPage >= rendersPerPage { close() }
+        if rendersOnWorker >= rendersPerWorker, let webView, isReady {
+            rendersOnWorker = 0
+            if pageHasEngine { close() } else { webView.evaluateJavaScript("stopEngine()", in: nil, in: .page, completionHandler: nil) }
+        }
         idleTimer?.cancel()
         idleTimer = Task { @MainActor [idleTime] in
             try? await Task.sleep(for: idleTime)
@@ -133,9 +152,9 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
         }
     }
 
-    /// Runs an operation, or fails after `timeout`. A page that did not answer
-    /// in time is dropped, so a diagram that hangs the engine does not block
-    /// the next render.
+    /// Runs an operation, or fails a while after `timeout`. The page stops a
+    /// worker that does not finish in time itself. A page that does not
+    /// answer is dropped, so it does not block the next render.
     private func withTimeout<T>(_ operation: @escaping @MainActor () async throws -> T) async throws -> T {
         var finished = false
         var timer: Task<Void, Never>?
@@ -147,9 +166,9 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
                 continuation.resume(with: result)
             }
             timer = Task { @MainActor in
-                try? await Task.sleep(for: self.timeout)
+                try? await Task.sleep(for: self.timeout + .seconds(10))
                 guard !Task.isCancelled, !finished else { return }
-                let error = RendererError.renderFailed("PlantUML did not finish rendering within \(self.timeout.components.seconds) seconds. Simplify the diagram and try again.")
+                let error = self.timeoutError
                 self.reset(error)
                 finish(.failure(error))
             }
@@ -157,6 +176,10 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
                 do { finish(.success(try await operation())) } catch { finish(.failure(error)) }
             }
         }
+    }
+
+    private var timeoutError: RendererError {
+        .renderFailed("PlantUML did not finish rendering within \(timeout.components.seconds) seconds. Simplify the diagram and try again.")
     }
 
     private func readyWebView() async throws -> WKWebView {
@@ -170,6 +193,9 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
             throw RendererError.engineUnavailable("The bundled PlantUML renderer could not be found.")
         }
         let configuration = WKWebViewConfiguration()
+        // The web view is never on screen. WebKit would otherwise suspend it
+        // while the app is in the background, and renders would time out.
+        configuration.preferences.inactiveSchedulingPolicy = .none
         configuration.setURLSchemeHandler(PlantUMLPageSchemeHandler(folder: folder), forURLScheme: Self.scheme)
         let messages = PlantUMLMessageHandler(engine: self)
         configuration.userContentController.add(messages, name: "plantumlReady")
@@ -178,7 +204,8 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
         webView.navigationDelegate = self
         self.webView = webView
         isReady = false
-        rendersOnPage = 0
+        rendersOnWorker = 0
+        pageHasEngine = false
         webView.load(URLRequest(url: Self.pageURL))
     }
 
@@ -202,9 +229,13 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
         for waiter in waiters { waiter.resume(throwing: error) }
     }
 
-    /// The page's module has loaded the engine.
-    fileprivate func pageReady(_ webView: WKWebView?) {
+    /// The page's worker has loaded the engine, or could not.
+    fileprivate func pageReady(_ webView: WKWebView?, body: Any) {
         guard let webView, webView === self.webView, !isReady else { return }
+        if let message = body as? String {
+            reset(RendererError.engineUnavailable(message))
+            return
+        }
         isReady = true
         let waiters = readyWaiters
         readyWaiters = []
@@ -225,15 +256,13 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
     }
 
     package func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        // The module posts `plantumlReady` before the page finishes loading,
-        // but the message can arrive later. The page answers this script
-        // after it.
+        // The page finishes loading before its worker has loaded the engine.
+        // A page that is not ready soon after could not start the worker.
         guard webView === self.webView, !isReady else { return }
-        webView.evaluateJavaScript("typeof window.renderDiagram === 'function'") { [weak self] ready, _ in
-            MainActor.assumeIsolated {
-                guard let self, webView === self.webView, !self.isReady else { return }
-                if ready as? Bool == true { self.pageReady(webView) } else { self.reset(RendererError.engineUnavailable("The PlantUML renderer did not start.")) }
-            }
+        Task { @MainActor [weak self, weak webView] in
+            try? await Task.sleep(for: .seconds(10))
+            guard let self, let webView, webView === self.webView, !self.isReady else { return }
+            self.reset(RendererError.engineUnavailable("The PlantUML renderer did not start."))
         }
     }
 
@@ -261,7 +290,7 @@ private final class PlantUMLMessageHandler: NSObject, WKScriptMessageHandler, WK
     init(engine: PlantUMLEngine) { self.engine = engine }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        MainActor.assumeIsolated { engine?.pageReady(message.webView) }
+        MainActor.assumeIsolated { engine?.pageReady(message.webView, body: message.body) }
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
@@ -285,6 +314,10 @@ final class PlantUMLPageSchemeHandler: NSObject, WKURLSchemeHandler {
 
     init(folder: URL) { self.folder = folder }
 
+    /// The page's policy. A worker gets its policy from this header, not
+    /// from the page, so every response carries it.
+    static let policy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"
+
     /// The bundled file for a request URL, or nil.
     static func file(for url: URL?, in folder: URL) -> URL? {
         guard let url, url.scheme == PlantUMLEngine.scheme, url.host == "app" else { return nil }
@@ -300,7 +333,8 @@ final class PlantUMLPageSchemeHandler: NSObject, WKURLSchemeHandler {
             return
         }
         let type = file.pathExtension == "html" ? "text/html; charset=utf-8" : "text/javascript; charset=utf-8"
-        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": type, "Content-Length": "\(data.count)"])!
+        let headers = ["Content-Type": type, "Content-Length": "\(data.count)", "Content-Security-Policy": Self.policy]
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!
         urlSchemeTask.didReceive(response)
         urlSchemeTask.didReceive(data)
         urlSchemeTask.didFinish()

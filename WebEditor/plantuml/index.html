@@ -2,8 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <!-- The Mermaid page's policy, plus 'wasm-unsafe-eval' for Graphviz. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'" />
+    <!-- The Mermaid page's policy, plus 'wasm-unsafe-eval' for Graphviz and worker-src for the engine's worker. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'" />
     <title>Diagram Studio PlantUML Renderer</title>
     <style>
       html, body { margin: 0; background: transparent; }
@@ -13,7 +13,6 @@
   </head>
   <body>
     <div id="export"></div>
-    <script src="./viz-global.js"></script>
     <script type="module" src="./renderer.js"></script>
   </body>
 </html>
