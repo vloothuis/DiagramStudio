@@ -40,7 +40,18 @@ Diagram Studio is a standard macOS document app. Each document opens in its own 
 
 ## Debugging
 
-A debug build has a control server, so scripts and agents can drive the app without System Events. Release builds do not contain it. `./build-app.sh --debug` builds `Diagram Studio Debug.app` from a debug build. It has its own bundle identifier, `com.adaptiveconstant.diagramstudio.debug`, so its settings, caches and restored windows stay apart from those of the installed app. The server starts only when `DIAGRAMSTUDIO_DEBUG_PORT` is set; 0 lets the system choose the port. It listens on 127.0.0.1 only and prints the port to standard error. When `DIAGRAMSTUDIO_DEBUG_PORT_FILE` is set, it also writes the port to that file. The code is in `Sources/DiagramStudio/DebugControlServer.swift`.
+A debug build has a control server, so scripts and agents can drive the app without System Events. Release builds do not contain it. `./build-app.sh --debug` builds `Diagram Studio Debug.app` from a debug build. It has its own bundle identifier, `com.adaptiveconstant.diagramstudio.debug`, so its settings, caches and restored windows stay apart from those of the installed app. The server starts only when both `DIAGRAMSTUDIO_DEBUG_PORT` and `DIAGRAMSTUDIO_DEBUG_PORT_FILE` are set; a port of 0 lets the system choose the port. Without the port file the server does not start. It listens on 127.0.0.1 only and prints the port to standard error. The code is in `Sources/DiagramStudio/DebugControlServer.swift` and `DebugHTTPRequest.swift`.
+
+At startup the server makes a random token of 32 bytes. It writes the port file with two lines: the port, then the token as 64 hexadecimal characters. The file has mode 0600 from the moment it exists and replaces an older file in one step. The token appears nowhere else. Put the file in a directory that only you can write to, such as one from `mktemp -d`.
+
+Each request must have these headers, or the server rejects it:
+
+- `Authorization: Bearer <token>`; otherwise the status is 401.
+- `Host: 127.0.0.1:<port>` or `Host: localhost:<port>`; otherwise 403. This stops DNS rebinding.
+- No `Origin` header; otherwise 403. Browsers send it, so web pages cannot call the server.
+- `Content-Type: application/json`; otherwise 415.
+
+A request with a malformed request line or headers, a `Content-Length` that is not a plain number, headers over 16 KB or a body over 1 MB closes the connection without a reply.
 
 Each command is an HTTP `POST /<command>` with a JSON object as the body. The reply is a JSON object; a failed command has status 400 and an `error` key. Most commands take `window`, the window's `id`; without it they use the window of the last `focus` command, the key window, or else the front window.
 
@@ -63,11 +74,11 @@ The app stays in the background while a script drives it, so you can keep typing
 | `screenshot` | `window`, `path` | Captures the window also when it is in the background or covered. Writes a PNG to `path`, or returns it in `png` as base64 |
 | `quit` | | Quits the app |
 
-`Scripts/debug-client.sh` wraps curl. It reads the port from `DIAGRAMSTUDIO_DEBUG_PORT`, or from the port file. An example session:
+`Scripts/debug-client.sh` wraps curl. It reads the port and the token from the port file and sends the headers. An example session:
 
 ```sh
 ./build-app.sh --debug
-export DIAGRAMSTUDIO_DEBUG_PORT=0 DIAGRAMSTUDIO_DEBUG_PORT_FILE=/tmp/diagramstudio-port
+export DIAGRAMSTUDIO_DEBUG_PORT=0 DIAGRAMSTUDIO_DEBUG_PORT_FILE="$(mktemp -d)/port"
 "Diagram Studio Debug.app/Contents/MacOS/DiagramStudio" -ApplePersistenceIgnoreState YES &
 Scripts/debug-client.sh open '{"path": "/tmp/notes.md"}'      # {"id": 4711, "kind": "markdown", ...}
 Scripts/debug-client.sh focus '{"window": 4711, "editor": "markdown"}'
@@ -80,7 +91,7 @@ Scripts/debug-client.sh close '{"window": 4711, "discard": true}'
 Scripts/debug-client.sh quit
 ```
 
-`-ApplePersistenceIgnoreState YES` keeps windows from earlier runs closed. `Scripts/check-debug-server.sh` runs a session like this and checks the results: it types into a Markdown document, undoes with Edit > Undo, checks the text and the edited state, and takes a screenshot. It also checks that the app never became active.
+`-ApplePersistenceIgnoreState YES` keeps windows from earlier runs closed. `Scripts/check-debug-server.sh` runs a session like this and checks the results: it types into a Markdown document, undoes with Edit > Undo, checks the text and the edited state, and takes a screenshot. It also checks that the app never became active, that the port file has mode 0600, and that the server rejects the requests described above.
 
 `Scripts/check-restore-state.sh` checks that windows come back after a quit and relaunch. It opens a Markdown file, a Markdown file with a diagram in the inspector, a Mermaid file and an untitled document, scrolls, selects and zooms, quits through the server and launches the app again. It passes `-NSQuitAlwaysKeepsWindows YES`, so macOS keeps the windows whatever the system setting is. The editors report their place to the app; `window.diagramStudio.viewState()` in an editor returns it.
 

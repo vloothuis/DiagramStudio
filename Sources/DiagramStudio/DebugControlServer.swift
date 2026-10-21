@@ -6,20 +6,25 @@ import WebKit
 /// A small HTTP server that lets scripts and agents drive a debug build. It
 /// lists windows, sends key events and menu commands, runs JavaScript in the
 /// editors, reads document state and takes screenshots. It starts only when
-/// `DIAGRAMSTUDIO_DEBUG_PORT` is set, and only listens on 127.0.0.1. Release
-/// builds do not contain it. README.md describes the commands.
+/// `DIAGRAMSTUDIO_DEBUG_PORT` and `DIAGRAMSTUDIO_DEBUG_PORT_FILE` are set, and
+/// only listens on 127.0.0.1. Release builds do not contain it. README.md
+/// describes the commands.
 ///
-/// Each request is `POST /<command>` with a JSON object as the body. The reply
-/// is a JSON object, with an `error` key and status 400 when the command fails.
+/// Each request is `POST /<command>` with a JSON object as the body. It needs
+/// the token from the port file; see DebugRequestPolicy. The reply is a JSON
+/// object, with an `error` key and status 400 when the command fails.
 @MainActor
 final class DebugControlServer {
     private static var server: DebugControlServer?
     private static var windows: [DebugWindowEntry] = []
+    /// Set once the server listens and has written the port file.
+    private static var policy: DebugRequestPolicy?
 
     private let listener: NWListener
 
     /// Starts the server when the environment asks for it. An empty port
-    /// means no server, and 0 lets the system choose the port.
+    /// means no server, and 0 lets the system choose the port. Without a port
+    /// file a client cannot learn the token, so the server does not start.
     static func startIfRequested() {
         let environment = ProcessInfo.processInfo.environment
         guard let value = environment["DIAGRAMSTUDIO_DEBUG_PORT"], !value.isEmpty else { return }
@@ -27,8 +32,12 @@ final class DebugControlServer {
             FileHandle.standardError.write(Data("Debug control: invalid port \(value)\n".utf8))
             return
         }
+        guard let portFile = environment["DIAGRAMSTUDIO_DEBUG_PORT_FILE"], !portFile.isEmpty else {
+            FileHandle.standardError.write(Data("Debug control: not started, because DIAGRAMSTUDIO_DEBUG_PORT_FILE is not set\n".utf8))
+            return
+        }
         do {
-            server = try DebugControlServer(port: port, portFile: environment["DIAGRAMSTUDIO_DEBUG_PORT_FILE"])
+            server = try DebugControlServer(port: port, portFile: portFile)
         } catch {
             FileHandle.standardError.write(Data("Debug control: could not listen: \(error)\n".utf8))
         }
@@ -43,7 +52,7 @@ final class DebugControlServer {
         windows.append(DebugWindowEntry(hostWindow: hostWindow, model: model, previewZoom: previewZoom, setPreviewZoom: setPreviewZoom))
     }
 
-    private init(port: NWEndpoint.Port, portFile: String?) throws {
+    private init(port: NWEndpoint.Port, portFile: String) throws {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: port)
         parameters.allowLocalEndpointReuse = true
@@ -55,9 +64,17 @@ final class DebugControlServer {
         listener.stateUpdateHandler = { [listener] state in
             switch state {
             case .ready:
-                let bound = listener.port?.rawValue ?? 0
-                FileHandle.standardError.write(Data("Debug control listening on 127.0.0.1:\(bound)\n".utf8))
-                if let portFile, !portFile.isEmpty { try? "\(bound)\n".write(toFile: portFile, atomically: true, encoding: .utf8) }
+                // The token is not printed; only the port file has it.
+                let policy = DebugRequestPolicy(token: DebugRequestPolicy.makeToken(), port: listener.port?.rawValue ?? 0)
+                do {
+                    try policy.writePortFile(portFile)
+                } catch {
+                    FileHandle.standardError.write(Data("Debug control: could not write \(portFile): \(error)\n".utf8))
+                    listener.cancel()
+                    return
+                }
+                MainActor.assumeIsolated { Self.policy = policy }
+                FileHandle.standardError.write(Data("Debug control listening on 127.0.0.1:\(policy.port)\n".utf8))
             case .failed(let error):
                 FileHandle.standardError.write(Data("Debug control failed: \(error)\n".utf8))
             default:
@@ -70,32 +87,38 @@ final class DebugControlServer {
     // MARK: HTTP
 
     /// Reads until the headers and the body of one request have arrived, then
-    /// answers it and closes the connection.
+    /// answers it and closes the connection. A malformed or too large request
+    /// closes the connection without an answer.
     private nonisolated static func receive(on connection: NWConnection, buffer: Data) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, isComplete, error in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 64 << 10) { data, _, isComplete, error in
             var buffer = buffer
             if let data { buffer.append(data) }
-            if let request = HTTPRequest(buffer) {
+            switch DebugHTTPRequest.parse(buffer) {
+            case .complete(let request):
                 Task { @MainActor in
                     let (status, body) = await respond(to: request)
                     send(status: status, body: body, on: connection)
                 }
-            } else if isComplete || error != nil || buffer.count > 64 << 20 {
+            case .invalid:
                 connection.cancel()
-            } else {
-                receive(on: connection, buffer: buffer)
+            case .incomplete:
+                if isComplete || error != nil { connection.cancel() } else { receive(on: connection, buffer: buffer) }
             }
         }
     }
 
     private nonisolated static func send(status: Int, body: [String: Any], on connection: NWConnection) {
         let json = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])) ?? Data("{}".utf8)
-        let reason = status == 200 ? "OK" : status == 404 ? "Not Found" : "Bad Request"
+        let reasons = [200: "OK", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
+                       415: "Unsupported Media Type", 503: "Service Unavailable"]
+        let reason = reasons[status] ?? "Bad Request"
         let head = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: application/json\r\nContent-Length: \(json.count)\r\nConnection: close\r\n\r\n"
         connection.send(content: Data(head.utf8) + json, completion: .contentProcessed { _ in connection.cancel() })
     }
 
-    private static func respond(to request: HTTPRequest) async -> (Int, [String: Any]) {
+    private static func respond(to request: DebugHTTPRequest) async -> (Int, [String: Any]) {
+        guard let policy else { return (503, ["error": "The server is not ready."]) }
+        if let rejection = policy.rejection(of: request) { return (rejection.status, ["error": rejection.message]) }
         let command = request.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let handler = commands[command] else { return (404, ["error": "Unknown command \(command). Commands: \(commands.keys.sorted().joined(separator: ", "))"]) }
         guard let arguments = (request.body.isEmpty ? [:] : try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any] else {
@@ -481,28 +504,6 @@ private struct DebugWindowEntry {
 private struct DebugError: Error, CustomStringConvertible {
     let description: String
     init(_ description: String) { self.description = description }
-}
-
-/// One HTTP/1.1 request with its body, once all of it has arrived.
-private struct HTTPRequest {
-    let path: String
-    let body: Data
-
-    init?(_ data: Data) {
-        guard let end = data.range(of: Data("\r\n\r\n".utf8)),
-              let head = String(data: data[..<end.lowerBound], encoding: .utf8) else { return nil }
-        let lines = head.components(separatedBy: "\r\n")
-        let requestLine = lines[0].split(separator: " ")
-        guard requestLine.count >= 2 else { return nil }
-        let length = lines.dropFirst().compactMap { line -> Int? in
-            let parts = line.split(separator: ":", maxSplits: 1)
-            guard parts.count == 2, parts[0].lowercased() == "content-length" else { return nil }
-            return Int(parts[1].trimmingCharacters(in: .whitespaces))
-        }.first ?? 0
-        guard data.count - end.upperBound >= length else { return nil }
-        path = String(requestLine[1])
-        body = data.subdata(in: end.upperBound..<end.upperBound + length)
-    }
 }
 
 /// Virtual key codes of a US keyboard, and the characters of special keys.
