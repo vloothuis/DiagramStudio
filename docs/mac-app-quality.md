@@ -203,6 +203,40 @@ Each task is small enough for one branch. The order puts quick wins and foundati
    - `./build-app.sh --app-store` leaves pandoc out, with Word and OpenDocument export. An App Store build also needs the App Sandbox for the app, which it does not have yet.
 19. **Write a Help book.** Cover the editors, the renderers, export, Quick Look and keyboard shortcuts. Make it searchable from the Help menu. *Done when* Help > Diagram Studio Help opens it and Help search finds its topics.
 20. **Prepare for localisation.** Move user-facing strings into a String Catalog. *Done when* the app runs with a pseudo-localisation without clipped or hard-coded text.
+21. **Make an App Store build.** Run the app in the App Sandbox, with minimal entitlements. Use security-scoped bookmarks so that `!include` can read the document's folder once the user grants access. *Done when* `./build-app.sh --app-store` produces a sandboxed app that passes App Store validation.
+
+## Future
+
+These ideas come after the plan. They are not scheduled yet.
+
+### Publishing to other services
+
+- Define an internal `Publisher` protocol with these steps: configure, authenticate, publish and update. Build two or three publishers on it before making it public.
+- Start with one-way publishing to Google Docs. Render diagrams as images, and update the same document in place on each publish. Confluence and Notion fit the same model.
+- Do not sync with Google Docs in both directions. The two formats lose detail when converted, the Docs API has no shared history to merge against, and paragraphs have no stable identity. Two-way sync would bring constant fidelity and conflict bugs.
+- Use Google Docs as a review surface instead. Pull back only what maps cleanly, such as comments anchored to quoted text. Show these in the app as suggestions to accept, and never merge them silently.
+- Link each diagram image in Docs to a stable diagram ID, for example `diagramstudio://diagram/<id>`. Keep the ID-to-source mapping on our side. Image metadata such as PNG text chunks probably does not survive Google's re-encoding. Test this before relying on it.
+- Git (GitHub or GitLab) is the most natural two-way target, because it keeps plain files.
+
+### Live collaboration
+
+- Both editors have mature Yjs bindings: `y-prosemirror` for Milkdown and `y-codemirror.next` for CodeMirror.
+- The file stays the source of truth. Yjs is a session layer that loads from the file and saves back to it as plain text. CRDT history stays out of the user's folders.
+- Prefer a local-first design: sync through a shared folder, or peer to peer. A hosted relay should be optional, and users should be able to host it themselves. A required backend would mean accounts, privacy duties and uptime.
+
+### Plugins
+
+- Open a plugin API only once the built-in publishers show what it needs.
+- Two options:
+  - JavaScript plugins in a Web Worker, isolated like the renderers. The app keeps OAuth tokens in the Keychain and makes network calls on the plugin's behalf.
+  - ExtensionKit app extensions. These are more native and sandboxed by default, but plugin authors must write Swift and sign their code.
+
+### Suggested order
+
+1. A `Publisher` protocol, with Google Docs as the first one-way publisher.
+2. Git sync, or a document model that works well in git and iCloud folders.
+3. Local-first Yjs collaboration.
+4. A public plugin API.
 
 ## Sources
 
