@@ -51,6 +51,7 @@ import { mermaidCompletions, mermaidTemplates, mermaidTokenizer } from './mermai
 import { matchHeading, sectionAt } from './outline.js'
 import { codeMirrorKillKeymap, createKillRing, proseMirrorKillBindings } from './kill-ring.js'
 import { codeMirrorChangeName, createDiagramChanges, createUndoNames, proseMirrorChangeName } from './undo-history.js'
+import { createViewStateReporter, holdScrollPosition, normalizeViewState } from './view-state.js'
 
 let crepe
 let markdown = ''
@@ -160,6 +161,7 @@ function sourceEditorState(source, selection) {
       EditorView.lineWrapping,
       appearance.of(EditorView.darkTheme.of(darkAppearance.matches)),
       EditorView.updateListener.of(update => {
+        if (update.selectionSet) reportSourceViewState()
         if (!update.docChanged) return
         const isUserEvent = event => update.transactions.some(transaction => transaction.isUserEvent(event))
         const kind = isUserEvent('undo') ? 'undo' : isUserEvent('redo') ? 'redo' : 'edit'
@@ -173,6 +175,16 @@ function sourceEditorState(source, selection) {
   })
 }
 
+// Where the source editor is scrolled to and what it selects.
+function sourceViewState() {
+  if (!sourceEditor) return null
+  const { anchor, head } = sourceEditor.state.selection.main
+  return { scrollTop: Math.round(sourceEditor.scrollDOM.scrollTop), anchor, head }
+}
+
+// Tells the app the source editor's view state.
+const reportSourceViewState = createViewStateReporter(sourceViewState, json => notify('viewState', json))
+
 function initializeSourceEditor() {
   window.diagramStudio = {
     ready: true,
@@ -180,7 +192,8 @@ function initializeSourceEditor() {
     // by another app, replaces the editor state without reporting a change,
     // and starts a new undo history. The language comes with the text. A
     // diagnostic, or null to clear it, marks the line of a render error in
-    // the current text.
+    // the current text. The first text may come with the view state that
+    // the window had before the app quit.
     setSourceEditor(payload) {
       const switched = payload.index !== sourceEditorIndex
       sourceEditorIndex = payload.index
@@ -190,7 +203,13 @@ function initializeSourceEditor() {
         host.className = 'plantuml-source-editor cm-source-editor'
         document.body.replaceChildren(host)
         sourceEditor = new EditorView({ parent: host, state: sourceEditorState(payload.source ?? '') })
+        sourceEditor.scrollDOM.addEventListener('scroll', reportSourceViewState, { passive: true })
         sourceEditor.focus()
+        const restored = normalizeViewState(payload.viewState, sourceEditor.state.doc.length)
+        if (restored) {
+          sourceEditor.dispatch({ selection: EditorSelection.single(restored.anchor, restored.head) })
+          holdScrollPosition(sourceEditor.scrollDOM, restored.scrollTop)
+        }
       } else if (typeof payload.source === 'string') {
         const scrollTop = sourceEditor.scrollDOM.scrollTop
         const head = Math.min(sourceEditor.state.selection.main.head, payload.source.length)
@@ -204,6 +223,7 @@ function initializeSourceEditor() {
       }
       if ('diagnostic' in payload) showRenderDiagnostic(sourceEditor, payload.diagnostic)
     },
+    viewState: sourceViewState,
     undo() { if (sourceEditor) undo(sourceEditor) },
     redo() { if (sourceEditor) redo(sourceEditor) },
     find(action) {
@@ -421,6 +441,17 @@ function reportCursorSection(view) {
   reportSection(sectionAt(starts, view.state.selection.from))
 }
 
+// Where the Markdown editor is scrolled to and what it selects.
+function markdownViewState() {
+  return crepe?.editor.action((ctx) => {
+    const { anchor, head } = ctx.get(editorViewCtx).state.selection
+    return { scrollTop: Math.round(document.scrollingElement.scrollTop), anchor, head }
+  })
+}
+
+// Tells the app the Markdown editor's view state.
+const reportMarkdownViewState = createViewStateReporter(markdownViewState, json => notify('viewState', json))
+
 function reportViewportSection(view) {
   const line = Math.max(80, window.innerHeight * 0.25)
   const tops = outlineHeadings(view.state.doc).map(heading => view.nodeDOM(heading.position)?.getBoundingClientRect().top ?? Infinity)
@@ -509,6 +540,7 @@ async function initialize() {
           // Without the focus, such as after loading a document, the cursor is not
           // where the user looks, so the top of the window counts instead.
           if (!previous.doc.eq(view.state.doc) || !previous.selection.eq(view.state.selection)) {
+            reportMarkdownViewState()
             if (view.hasFocus()) reportCursorSection(view)
             else reportViewportSection(view)
           }
@@ -537,6 +569,7 @@ async function initialize() {
   let scrollFrame = 0
   window.addEventListener('scroll', () => {
     if (scrollFrame) return
+    reportMarkdownViewState()
     scrollFrame = requestAnimationFrame(() => {
       scrollFrame = 0
       crepe.editor.action(ctx => reportViewportSection(ctx.get(editorViewCtx)))
@@ -564,6 +597,19 @@ async function initialize() {
         view.focus()
         view.nodeDOM(position)?.scrollIntoView({ block: 'start' })
         reportSection(index)
+      })
+    },
+    viewState: markdownViewState,
+    // Puts back the scroll position and selection that the window had before
+    // the app quit. The selection stays inside the current document.
+    restoreViewState(value) {
+      crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        const { doc } = view.state
+        const state = normalizeViewState(value, doc.content.size)
+        if (!state) return
+        view.dispatch(view.state.tr.setSelection(TextSelection.between(doc.resolve(state.anchor), doc.resolve(state.head))))
+        holdScrollPosition(document.scrollingElement, state.scrollTop)
       })
     },
     reloadDiagrams() {
