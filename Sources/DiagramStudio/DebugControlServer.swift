@@ -302,8 +302,11 @@ final class DebugControlServer {
             return reply
         },
         "share": { arguments in
-            let items: [String: DiagramShare.Item] = ["document": .document, "png": .diagramPNG, "pdf": .diagramPDF]
-            guard let name = arguments["item"] as? String, let item = items[name] else { throw DebugError("The item must be document, png or pdf.") }
+            let items: [String: DiagramShare.Item] = ["document": .document, "documentPDF": .documentPDF, "documentWord": .documentWord,
+                                                      "png": .diagramPNG, "pdf": .diagramPDF]
+            guard let name = arguments["item"] as? String, let item = items[name] else {
+                throw DebugError("The item must be document, documentPDF, documentWord, png or pdf.")
+            }
             guard let directory = arguments["directory"] as? String else { throw DebugError("Give a directory for the diagram files.") }
             let window = try targetWindow(arguments)
             guard let entry = entry(for: window), let model = entry.model else { throw DebugError("The window has no document.") }

@@ -135,7 +135,7 @@ private struct ShareMenu: View {
 
     var body: some View {
         Menu("Share") {
-            ForEach(DiagramShare.Item.allCases, id: \.self) { item in
+            ForEach(DiagramShare.Item.available, id: \.self) { item in
                 Button(item.menuTitle) { actions?.share(item) }
                     .disabled(actions?.canShare(item) != true)
             }

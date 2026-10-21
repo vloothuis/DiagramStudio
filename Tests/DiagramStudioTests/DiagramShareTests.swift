@@ -43,7 +43,9 @@ struct DiagramShareTests {
     @Test func sharesTheDocumentFile() async throws {
         let url = URL(fileURLWithPath: "/tmp/Flow.puml")
         let share = DiagramShare(documentURL: url, diagram: DiagramSource("A -> B", renderer: "plantuml"), diagramName: "Flow")
-        #expect(DiagramShare.Item.allCases.allSatisfy(share.canShare))
+        #expect([.document, .diagramPNG, .diagramPDF].allSatisfy(share.canShare))
+        // A diagram file is not shared as a document PDF or Word file.
+        #expect(!share.canShare(.documentPDF) && !share.canShare(.documentWord))
         try await withFolder { folder in
             let files = try await share.files(for: .document, registry: registry, in: folder)
             #expect(files == [url])
@@ -109,6 +111,53 @@ struct DiagramShareTests {
         }
     }
 
+    @Test func sharesAMarkdownDocumentAsPDF() async throws {
+        let markdown = "# Fmt\n\nSome **bold** text.\n\n```plantuml\nA -> B\n```\n"
+        let share = DiagramShare(documentURL: URL(fileURLWithPath: "/tmp/fmt.md"), markdown: markdown, diagram: nil, diagramName: "Diagram")
+        #expect(share.canShare(.documentPDF))
+        #expect(share.canShare(.documentWord) == DocumentExporter.isIncluded)
+        try await withFolder { folder in
+            let file = try #require(try await share.files(for: .documentPDF, registry: registry, in: folder).first)
+            #expect(file.lastPathComponent == "fmt.pdf")
+            #expect(file.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL)
+            #expect(try Data(contentsOf: file).starts(with: Data("%PDF".utf8)))
+        }
+    }
+
+    @Test(.enabled(if: DocumentExporter.isIncluded && PandocEngine.isBundled))
+    func sharesAMarkdownDocumentAsWord() async throws {
+        let share = DiagramShare(documentURL: URL(fileURLWithPath: "/tmp/fmt.md"), markdown: "# Fmt\n\nText.\n", diagram: nil, diagramName: "Diagram")
+        try await withFolder { folder in
+            let file = try #require(try await share.files(for: .documentWord, registry: registry, in: folder).first)
+            #expect(file.lastPathComponent == "fmt.docx")
+            // A Word file is a zip archive.
+            #expect(try Data(contentsOf: file).starts(with: Data("PK".utf8)))
+        }
+    }
+
+    @Test func namesAnUntitledDocumentUntitled() async throws {
+        let share = DiagramShare(documentURL: nil, markdown: "# Notes\n", diagram: nil, diagramName: "Diagram")
+        #expect(!share.canShare(.document) && share.canShare(.documentPDF))
+        try await withFolder { folder in
+            let file = try #require(try await share.files(for: .documentPDF, registry: registry, in: folder).first)
+            #expect(file.lastPathComponent == "Untitled.pdf")
+        }
+    }
+
+    @Test func sharesNoEmptyMarkdownDocument() async throws {
+        let share = DiagramShare(documentURL: URL(fileURLWithPath: "/tmp/fmt.md"), markdown: " \n", diagram: nil, diagramName: "Diagram")
+        #expect(!share.canShare(.documentPDF) && !share.canShare(.documentWord))
+        try await withFolder { folder in
+            await #expect(throws: RendererError.self) { try await share.files(for: .documentPDF, registry: registry, in: folder) }
+        }
+    }
+
+    /// The App Store build has no pandoc, so its Share menus have no Word item.
+    @Test func offersWordOnlyWithPandoc() {
+        #expect(DiagramShare.Item.available.contains(.documentWord) == DocumentExporter.isIncluded)
+        #expect(DiagramShare.Item.available.first == .document)
+    }
+
     @Test func namesTheDiagramFileAfterTheDocument() {
         let model = DiagramDocumentModel(document: DiagramDocument(text: "@startuml\nA -> B\n@enduml", kind: .plantUML), registry: registry)
         model.fileURLChanged(URL(fileURLWithPath: "/tmp/Login Flow.puml"))
@@ -130,5 +179,6 @@ struct DiagramShareTests {
         let share = DiagramShare(model: model)
         #expect(share.diagram?.source == "C -> D")
         #expect(share.diagramName == "Notes Diagram 2")
+        #expect(share.markdown == model.document.text && share.documentName == "Notes")
     }
 }

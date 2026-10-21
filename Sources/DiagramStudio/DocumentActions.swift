@@ -12,6 +12,9 @@ struct DocumentActions {
     var canPrint: Bool
     /// Whether the document has a file to share. Untitled documents have none.
     var canShareDocument: Bool
+    /// Whether the document is Markdown with text, which can be shared as a
+    /// PDF or Word file.
+    var canShareMarkdown: Bool
     /// Whether the inspector is open, for example with a selected diagram.
     var canReturnToDocument: Bool
     /// The zoom of a diagram file's preview, or nil when no diagram shows.
@@ -35,7 +38,11 @@ struct DocumentActions {
     var share: @MainActor (DiagramShare.Item) -> Void
 
     func canShare(_ item: DiagramShare.Item) -> Bool {
-        item == .document ? canShareDocument : canCopyDiagram
+        switch item {
+        case .document: return canShareDocument
+        case .documentPDF, .documentWord: return canShareMarkdown && DiagramShare.Item.available.contains(item)
+        case .diagramPNG, .diagramPDF: return canCopyDiagram
+        }
     }
 }
 

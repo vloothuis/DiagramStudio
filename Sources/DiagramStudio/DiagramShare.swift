@@ -2,34 +2,51 @@ import AppKit
 import DiagramStudioCore
 
 /// What File > Share and the toolbar's Share button share from a window:
-/// the document's file, or the diagram of a diagram file or the selected
-/// diagram of a Markdown document as a PNG or PDF file.
+/// the document's file, a Markdown document as a PDF or Word file, or the
+/// diagram of a diagram file or the selected diagram of a Markdown document
+/// as a PNG or PDF file.
 struct DiagramShare {
     enum Item: CaseIterable {
-        case document, diagramPNG, diagramPDF
+        case document, documentPDF, documentWord, diagramPNG, diagramPDF
 
         var menuTitle: String {
             switch self {
             case .document: return "Document…"
+            case .documentPDF: return "Document as PDF…"
+            case .documentWord: return "Document as Word…"
             case .diagramPNG: return "Diagram as PNG…"
             case .diagramPDF: return "Diagram as PDF…"
             }
         }
+
+        /// The items that the Share menus show. The App Store build has no
+        /// pandoc, so it has no Word item.
+        static var available: [Item] { allCases.filter { $0 != .documentWord || DocumentExporter.isIncluded } }
+
+        var isDocument: Bool { [.document, .documentPDF, .documentWord].contains(self) }
     }
 
     /// The document's file, or nil while it is untitled. An untitled
     /// document has no file to share, so Share Document is disabled.
     let documentURL: URL?
+    /// The text of a Markdown document, for Document as PDF and Document
+    /// as Word, or nil for a diagram file.
+    let markdown: String?
     /// The diagram to share, or nil when there is none.
     let diagram: DiagramSource?
     /// The diagram's file name without its extension, as a drag names it.
     let diagramName: String
 
-    init(documentURL: URL?, diagram: DiagramSource?, diagramName: String) {
+    init(documentURL: URL?, markdown: String? = nil, diagram: DiagramSource?, diagramName: String) {
         self.documentURL = documentURL
+        self.markdown = markdown
         self.diagram = diagram
         self.diagramName = diagramName
     }
+
+    /// The name of a shared PDF or Word file without its extension: the
+    /// document's file name, as File > Export suggests it.
+    var documentName: String { documentURL?.deletingPathExtension().lastPathComponent ?? "Untitled" }
 
     /// The diagram that Copy Diagram copies, named as a drag of it is named.
     @MainActor
@@ -43,21 +60,44 @@ struct DiagramShare {
                 name = DiagramDragName.forFile(diagram, fileURL: model.fileURL)
             }
         }
-        self.init(documentURL: model.fileURL, diagram: diagram, diagramName: name)
+        self.init(documentURL: model.fileURL, markdown: model.isMarkdownDocument ? model.document.exportMarkdown : nil,
+                  diagram: diagram, diagramName: name)
     }
 
     func canShare(_ item: Item) -> Bool {
-        item == .document ? documentURL != nil : diagram != nil
+        switch item {
+        case .document: return documentURL != nil
+        case .documentPDF, .documentWord:
+            guard Item.available.contains(item), let markdown else { return false }
+            return !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .diagramPNG, .diagramPDF: return diagram != nil
+        }
     }
 
-    /// The files to share. The diagram is rendered light, as for Copy Image
-    /// and drags, from the render cache when it can be, and written to a new
-    /// folder in `directory`.
+    /// The files to share. A Markdown document is exported as File > Export
+    /// exports it. The diagram is rendered light, as for Copy Image and
+    /// drags, from the render cache when it can be. Each file is written to
+    /// a new folder in `directory`.
     func files(for item: Item, registry: RendererRegistry, in directory: URL) async throws -> [URL] {
         switch item {
         case .document:
             guard let documentURL else { throw RendererError.renderFailed("Save the document to share it.") }
             return [documentURL]
+        case .documentPDF, .documentWord:
+            guard canShare(item), let markdown else { throw RendererError.renderFailed("There is no Markdown text to share.") }
+            let baseDirectory = documentURL?.deletingLastPathComponent()
+            let url = try Self.newFile(named: documentName, extension: item == .documentPDF ? "pdf" : "docx", in: directory)
+            do {
+                if item == .documentPDF {
+                    try await HTMLDocumentExporter(registry: registry).exportPDF(markdown: markdown, baseDirectory: baseDirectory, title: documentName, to: url)
+                } else {
+                    try await DocumentExporter(registry: registry).export(markdown: markdown, baseDirectory: baseDirectory, format: .docx, to: url)
+                }
+            } catch {
+                try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+                throw error
+            }
+            return [url]
         case .diagramPNG, .diagramPDF:
             guard let diagram else { throw RendererError.renderFailed("There is no diagram to share.") }
             guard let renderer = registry.renderer(for: diagram.renderer) else {
@@ -69,14 +109,19 @@ struct DiagramShare {
             } else {
                 (data, fileExtension) = (try await renderer.renderPDF(diagram.source, folder: diagram.folder), "pdf")
             }
-            // Each share gets its own folder, so the file keeps the
-            // diagram's name while an earlier share may still read its file.
-            let folder = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appendingPathComponent(diagramName).appendingPathExtension(fileExtension)
+            let url = try Self.newFile(named: diagramName, extension: fileExtension, in: directory)
             try data.write(to: url, options: .atomic)
             return [url]
         }
+    }
+
+    /// The URL of a file in a new folder in `directory`. Each share gets its
+    /// own folder, so the file keeps its name while an earlier share may
+    /// still read its file.
+    private static func newFile(named name: String, extension fileExtension: String, in directory: URL) throws -> URL {
+        let folder = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent(name).appendingPathExtension(fileExtension)
     }
 
     /// The folder for shared diagram files. Folders from shares more than
@@ -115,7 +160,7 @@ final class DiagramSharer {
                 show(urls, in: window)
             } catch {
                 guard !Task.isCancelled else { return }
-                onError("Could not share the \(item == .document ? "document" : "diagram"): \(error.localizedDescription)")
+                onError("Could not share the \(item.isDocument ? "document" : "diagram"): \(error.localizedDescription)")
             }
         }
     }

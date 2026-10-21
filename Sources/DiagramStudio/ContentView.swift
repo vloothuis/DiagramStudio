@@ -316,6 +316,7 @@ struct ContentView: View {
             canCopyDiagram: model.copyableDiagram != nil,
             canPrint: model.printContent != nil,
             canShareDocument: model.fileURL != nil,
+            canShareMarkdown: model.isMarkdownDocument && !model.document.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             canReturnToDocument: isSelectionInspectorPresented,
             previewZoom: showsPreview ? CGFloat(previewZoom) : nil,
             previewFitScale: previewFitScale,
@@ -600,20 +601,20 @@ struct ContentView: View {
         toolbarItem(.print) { toolbarButton(.print) { printDocument() }.disabled(model.printContent == nil) }
     }
 
-    /// Share offers the document's file and the diagram that Copy Diagram
-    /// copies, in every window. See `DiagramSharer` for where the picker opens.
+    /// Share offers the document's file, a Markdown document as a PDF or
+    /// Word file, and the diagram that Copy Diagram copies, in every window. See `DiagramSharer` for where the picker opens.
     private var shareItem: some CustomizableToolbarContent {
         let actions = documentActions
         return toolbarItem(.share, placement: .primaryAction) {
             Menu {
-                ForEach(DiagramShare.Item.allCases, id: \.self) { item in
+                ForEach(DiagramShare.Item.available, id: \.self) { item in
                     Button(item.menuTitle) { share(item) }.disabled(!actions.canShare(item))
                 }
             } label: {
                 Label(DocumentToolbarItem.share.title, systemImage: DocumentToolbarItem.share.symbol)
             }
             .help(DocumentToolbarItem.share.help)
-            .disabled(!DiagramShare.Item.allCases.contains(where: actions.canShare))
+            .disabled(!DiagramShare.Item.available.contains(where: actions.canShare))
         }
     }
 
