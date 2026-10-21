@@ -278,6 +278,22 @@ final class DebugControlServer {
             }
             return reply
         },
+        "share": { arguments in
+            let items: [String: DiagramShare.Item] = ["document": .document, "png": .diagramPNG, "pdf": .diagramPDF]
+            guard let name = arguments["item"] as? String, let item = items[name] else { throw DebugError("The item must be document, png or pdf.") }
+            guard let directory = arguments["directory"] as? String else { throw DebugError("Give a directory for the diagram files.") }
+            let window = try targetWindow(arguments)
+            guard let entry = entry(for: window), let model = entry.model else { throw DebugError("The window has no document.") }
+            let content = DiagramShare(model: model)
+            var reply: [String: Any] = ["canShare": content.canShare(item), "diagramName": content.diagramName]
+            // Whether the picker would open below the toolbar's Share button.
+            reply["pickerAtButton"] = DiagramSharer.pickerPlace(in: window)?.isButton ?? false
+            if content.canShare(item) {
+                let url = URL(fileURLWithPath: (directory as NSString).expandingTildeInPath)
+                reply["files"] = try await content.files(for: item, registry: model.registry, in: url).map(\.path)
+            }
+            return reply
+        },
         "quit": { _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
             return [:]
