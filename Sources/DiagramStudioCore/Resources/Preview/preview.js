@@ -44,6 +44,12 @@ window.showDiagram = (svg, zoom) => {
 }
 
 window.addEventListener('resize', () => { if (fitMode) window.setZoom(0) })
+// A press on the diagram lets the app prepare a drag of it. When WebKit
+// starts to drag the image, the app drags the diagram as PNG, PDF and a file.
+image.addEventListener('mousedown', (event) => {
+  if (event.button === 0) window.webkit?.messageHandlers?.diagramPress?.postMessage(true)
+})
+image.addEventListener('dragstart', (event) => { event.dataTransfer.effectAllowed = 'copy' })
 viewport.addEventListener('wheel', (event) => {
   if (!event.metaKey) return
   event.preventDefault()

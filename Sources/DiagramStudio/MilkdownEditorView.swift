@@ -30,6 +30,9 @@ struct MilkdownEditorView: NSViewRepresentable {
     var onOutlineSection: (Int) -> Void = { _ in }
     /// Copies a diagram with a command from its context menu.
     var onDiagramCopy: (DiagramSource, DiagramClipboard.Format) -> Void = { _, _ in }
+    /// Prepares a drag of a diagram, with its index, when the user presses
+    /// it. It gets the current drag, to reuse it.
+    var makeDrag: (DiagramSource, Int, DiagramDrag?) -> DiagramDrag? = { _, _, _ in nil }
     /// Called with the scroll position and selection when they change. See `EditorViewState`.
     var onViewState: (String) -> Void = { _ in }
     let onError: (String) -> Void
@@ -47,7 +50,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.imageHandler = imageHandler
         configuration.setURLSchemeHandler(imageHandler, forURLScheme: "diagramstudio")
         let controller = configuration.userContentController
-        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "outlineSection", "diagramContextMenu", "viewState", "findString"] {
+        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "outlineSection", "diagramContextMenu", "diagramPress", "viewState", "findString"] {
             controller.add(context.coordinator, name: name)
         }
         let webView = EditorWebView(frame: .zero, configuration: configuration)
@@ -78,6 +81,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.onDiagramRenderFailure = onDiagramRenderFailure
         context.coordinator.onOutlineSection = onOutlineSection
         context.coordinator.onDiagramCopy = onDiagramCopy
+        context.coordinator.makeDrag = makeDrag
         context.coordinator.onViewState = onViewState
         context.coordinator.offerViewState(viewState)
         context.coordinator.onError = onError
@@ -97,6 +101,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         var onDiagramRenderFailure: (Int, String, Int?) -> Void
         var onOutlineSection: (Int) -> Void
         var onDiagramCopy: (DiagramSource, DiagramClipboard.Format) -> Void = { _, _ in }
+        var makeDrag: (DiagramSource, Int, DiagramDrag?) -> DiagramDrag? = { _, _, _ in nil }
         var onViewState: (String) -> Void = { _ in }
         /// The view state to show once the editor is ready.
         private var restoredViewState: [String: Any]?
@@ -216,6 +221,12 @@ struct MilkdownEditorView: NSViewRepresentable {
             case "diagramContextMenu":
                 let diagram = message.body as? [String: Any]
                 contextDiagram = (diagram?["source"] as? String).flatMap { DiagramSource($0, renderer: diagram?["renderer"] as? String ?? "plantuml") }
+            case "diagramPress":
+                // A press on a rendered diagram prepares its drag; a press elsewhere ends it.
+                guard let webView else { return }
+                let press = message.body as? [String: Any]
+                let diagram = (press?["source"] as? String).flatMap { DiagramSource($0, renderer: press?["renderer"] as? String ?? "plantuml") }
+                webView.pendingDrag = diagram.flatMap { makeDrag($0, press?["index"] as? Int ?? 0, webView.pendingDrag) }
             case "diagramRenderFailed":
                 guard let failure = message.body as? [String: Any],
                       let index = failure["index"] as? Int,

@@ -75,13 +75,10 @@ struct DiagramClipboard {
         let item = NSPasteboardItem()
         switch format {
         case .image:
-            let pdf = try await renderer.renderPDF(diagram.source)
-            let bitmap = try PDFRasterizer.bitmap(fromPDF: pdf, scale: imageScale, keepsPointSize: true)
-            guard let png = bitmap.representation(using: .png, properties: [:]),
-                  let tiff = bitmap.tiffRepresentation(using: .lzw, factor: 0) else { throw PDFRasterizer.conversionFailed }
-            item.setData(png, forType: .png)
-            item.setData(pdf, forType: .pdf)
-            item.setData(tiff, forType: .tiff)
+            let image = try await imageData(for: diagram, renderer: renderer)
+            item.setData(image.png, forType: .png)
+            item.setData(image.pdf, forType: .pdf)
+            item.setData(image.tiff, forType: .tiff)
         case .png:
             let pdf = try await renderer.renderPDF(diagram.source)
             let bitmap = try PDFRasterizer.bitmap(fromPDF: pdf, scale: imageScale, keepsPointSize: true)
@@ -95,6 +92,16 @@ struct DiagramClipboard {
             item.setString(diagram.source, forType: .string)
         }
         return item
+    }
+
+    /// The light PNG at two pixels per point, the PDF and a TIFF of the PNG,
+    /// for Copy Image and drags.
+    static func imageData(for diagram: DiagramSource, renderer: any DiagramRenderer) async throws -> (png: Data, pdf: Data, tiff: Data) {
+        let pdf = try await renderer.renderPDF(diagram.source)
+        let bitmap = try PDFRasterizer.bitmap(fromPDF: pdf, scale: imageScale, keepsPointSize: true)
+        guard let png = bitmap.representation(using: .png, properties: [:]),
+              let tiff = bitmap.tiffRepresentation(using: .lzw, factor: 0) else { throw PDFRasterizer.conversionFailed }
+        return (png, pdf, tiff)
     }
 }
 
@@ -169,8 +176,19 @@ final class DiagramCopier: ObservableObject {
 
 /// A web view that shows the copy commands instead of WebKit's menu when
 /// `copyAction` returns an action for the diagram under the pointer.
+///
+/// It also drags diagrams out of the app. The page reports a press on a
+/// diagram, which sets `pendingDrag` and starts the render. When WebKit then
+/// starts its drag of the diagram's image, the view drags the diagram's PNG,
+/// PDF, SVG and file instead, with WebKit's drag image.
+///
+/// Dropped PlantUML, Mermaid and Markdown files open as documents. The page
+/// handles other drops, such as text and images, as before, but not the
+/// app's own diagram drags.
 class DiagramMenuWebView: WKWebView {
     var copyAction: () -> ((DiagramClipboard.Format) -> Void)? = { nil }
+    /// The diagram that a drag starting now carries, or nil to leave the drag to WebKit.
+    var pendingDrag: DiagramDrag?
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
@@ -179,6 +197,106 @@ class DiagramMenuWebView: WKWebView {
         for format in DiagramClipboard.Format.allCases {
             if format == .source { menu.addItem(.separator()) }
             menu.addItem(ClosureMenuItem(title: format.menuTitle) { action(format) })
+        }
+    }
+
+    // MARK: Dragging out
+
+    override init(frame: CGRect, configuration: WKWebViewConfiguration) {
+        Self.overridesDragImage
+        super.init(frame: frame, configuration: configuration)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    private static let dragImageSelector = NSSelectorFromString("dragImage:at:offset:event:pasteboard:source:slideBack:")
+    private typealias DragImage = @convention(c) (AnyObject, Selector, NSImage, NSPoint, NSSize, NSEvent, NSPasteboard, AnyObject, ObjCBool) -> Void
+
+    /// WebKit starts the drag of an image with NSView's old `dragImage`
+    /// method. Swift marks it unavailable and cannot override it, so the
+    /// override is added to the class at run time, once.
+    private static let overridesDragImage: Void = {
+        guard let inherited = class_getInstanceMethod(WKWebView.self, dragImageSelector) else { return }
+        let block: @convention(block) (DiagramMenuWebView, NSImage, NSPoint, NSSize, NSEvent, NSPasteboard, AnyObject, ObjCBool) -> Void = { view, image, point, offset, event, pasteboard, source, slideBack in
+            view.dragImage(image, at: point, offset: offset, event: event, pasteboard: pasteboard, source: source, slideBack: slideBack)
+        }
+        class_addMethod(DiagramMenuWebView.self, dragImageSelector, imp_implementationWithBlock(block), method_getTypeEncoding(inherited))
+    }()
+
+    /// Whether WebKit's image drags reach `dragImage` below, and the view
+    /// can be their source. The debug server reports it.
+    var startsDiagramDrags: Bool {
+        let own = class_getInstanceMethod(DiagramMenuWebView.self, Self.dragImageSelector)
+        return own != nil && own != class_getInstanceMethod(WKWebView.self, Self.dragImageSelector) && (self as AnyObject) is NSDraggingSource
+    }
+
+    /// Drags the pending diagram, or else lets WebKit drag what it dragged.
+    private func dragImage(_ image: NSImage, at point: NSPoint, offset: NSSize, event: NSEvent, pasteboard: NSPasteboard, source: AnyObject, slideBack: ObjCBool) {
+        guard let drag = pendingDrag, let source = source as? NSDraggingSource else {
+            guard let inherited = class_getMethodImplementation(WKWebView.self, Self.dragImageSelector) else { return }
+            return unsafeBitCast(inherited, to: DragImage.self)(self, Self.dragImageSelector, image, point, offset, event, pasteboard, source, slideBack)
+        }
+        // The point is the image's lower left corner.
+        let origin = isFlipped ? NSPoint(x: point.x, y: point.y - image.size.height) : point
+        let item = NSDraggingItem(pasteboardWriter: drag.writer())
+        item.setDraggingFrame(NSRect(origin: origin, size: image.size), contents: image)
+        // WebKit stays the source, so the page learns when the drag ends.
+        beginDraggingSession(with: [item], event: event, source: source)
+    }
+
+    // MARK: Dropping in
+
+    /// What the view does with the current drop. It is decided when the drag
+    /// enters, because the dragged items do not change.
+    private enum DropHandling { case page, documents([URL]), refused }
+    private var dropHandling = DropHandling.page
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let pasteboard = sender.draggingPasteboard
+        if pasteboard.types?.contains(DiagramDragWriter.markerType) == true { dropHandling = .refused }
+        else if let urls = DocumentDrop.documentURLs(on: pasteboard) { dropHandling = .documents(urls) }
+        else { dropHandling = .page }
+        return dropOperation ?? super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        dropOperation ?? super.draggingUpdated(sender)
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        guard case .page = dropHandling else { return }
+        super.draggingExited(sender)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        switch dropHandling {
+        case .page: return super.prepareForDragOperation(sender)
+        case .documents: return true
+        case .refused: return false
+        }
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        switch dropHandling {
+        case .page: return super.performDragOperation(sender)
+        case .documents(let urls):
+            DocumentDrop.open(urls)
+            return true
+        case .refused: return false
+        }
+    }
+
+    override func concludeDragOperation(_ sender: NSDraggingInfo?) {
+        guard case .page = dropHandling else { return }
+        super.concludeDragOperation(sender)
+    }
+
+    /// The operation for a drop the page does not handle.
+    private var dropOperation: NSDragOperation? {
+        switch dropHandling {
+        case .page: return nil
+        case .documents: return .copy
+        case .refused: return []
         }
     }
 }

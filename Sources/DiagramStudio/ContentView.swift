@@ -60,6 +60,13 @@ struct ContentView: View {
         }
         .toolbar { markdownToolbar }
         .toolbarRole(.editor)
+        // Dropped documents open in their own windows. The web views handle
+        // drops on the editors and the preview themselves.
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let documents = DocumentDrop.documentURLs(urls) else { return false }
+            DocumentDrop.open(documents)
+            return true
+        }
         .focusedSceneValue(\.documentActions, documentActions)
         // Revert To replaces the document object, so prepare each one it shows.
         .task(id: ObjectIdentifier(model)) { await prepareDocument() }
@@ -102,7 +109,9 @@ struct ContentView: View {
                 } else {
                     MilkdownEditorView(markdown: model.source, historyID: model.historyID, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, diagramRevision: model.diagramRevision, outlineReveal: outlineReveal, viewState: editorViewState, onFormattingState: { markdownFormatState = $0 }, onChange: { value, isUndoOrRedo in
                         model.markdownChanged(value, isUndoOrRedo: isUndoOrRedo)
-                    }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onOutlineSection: { outlineSection = $0 }, onDiagramCopy: { diagram, format in copyDiagram(diagram, as: format) }, onViewState: { editorViewState = $0 }, onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
+                    }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onOutlineSection: { outlineSection = $0 }, onDiagramCopy: { diagram, format in copyDiagram(diagram, as: format) }, makeDrag: { [model] diagram, index, current in
+                        DiagramDrag.make(diagram, fileName: DiagramDragName.forMarkdownDiagram(diagram, index: index, fileURL: model.fileURL), registry: model.registry, reusing: current)
+                    }, onViewState: { editorViewState = $0 }, onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
                 }
             } else {
             HStack(spacing: 0) {
@@ -120,7 +129,10 @@ struct ContentView: View {
                     if let error = model.error {
                         ContentUnavailableView("Preview unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
                     } else if !model.svg.isEmpty {
-                        SVGPreview(svg: model.svg, zoom: Binding(get: { CGFloat(previewZoom) }, set: { previewZoom = $0 })) { format in copyDiagram(model.copyableDiagram, as: format) }
+                        SVGPreview(svg: model.svg, zoom: Binding(get: { CGFloat(previewZoom) }, set: { previewZoom = $0 }), makeDrag: { [model] current in
+                            let diagram = model.copyableDiagram
+                            return DiagramDrag.make(diagram, fileName: diagram.map { DiagramDragName.forFile($0, fileURL: model.fileURL) } ?? "", registry: model.registry, reusing: current)
+                        }) { format in copyDiagram(model.copyableDiagram, as: format) }
                     } else {
                         ContentUnavailableView("Waiting for preview", systemImage: "arrow.triangle.2.circlepath")
                     }
@@ -523,6 +535,9 @@ struct HostingWindowReader: NSViewRepresentable {
 struct SVGPreview: NSViewRepresentable {
     let svg: String
     @Binding var zoom: CGFloat
+    /// Prepares a drag of the diagram when the user presses it. It gets the
+    /// current drag, to reuse it.
+    var makeDrag: (DiagramDrag?) -> DiagramDrag? = { _ in nil }
     /// Copies the diagram with a command from the preview's context menu.
     var onCopy: (DiagramClipboard.Format) -> Void = { _ in }
 
@@ -530,11 +545,13 @@ struct SVGPreview: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(context.coordinator, name: "zoom")
+        configuration.userContentController.add(context.coordinator, name: "diagramPress")
         let view = DiagramMenuWebView(frame: .zero, configuration: configuration)
         view.copyAction = { [weak coordinator = context.coordinator] in coordinator?.onCopy }
         view.navigationDelegate = context.coordinator
         view.setValue(false, forKey: "drawsBackground")
         context.coordinator.webView = view
+        context.coordinator.previewView = view
         // The page shows the SVG as an image, so the SVG cannot run scripts.
         if let page = WebPagePolicy.bundledPage("Preview") {
             context.coordinator.page = page
@@ -545,6 +562,7 @@ struct SVGPreview: NSViewRepresentable {
     func updateNSView(_ view: WKWebView, context: Context) {
         context.coordinator.zoomBinding = $zoom
         context.coordinator.onCopy = onCopy
+        context.coordinator.makeDrag = makeDrag
         context.coordinator.update(svg: svg, zoom: zoom)
     }
 
@@ -553,6 +571,8 @@ struct SVGPreview: NSViewRepresentable {
         var page: URL?
         var zoomBinding: Binding<CGFloat>?
         var onCopy: ((DiagramClipboard.Format) -> Void)?
+        weak var previewView: DiagramMenuWebView?
+        var makeDrag: (DiagramDrag?) -> DiagramDrag? = { _ in nil }
         private var isLoaded = false
         private var desired: (svg: String, zoom: CGFloat) = ("", 0)
         /// What the page shows, so the same SVG is not sent again.
@@ -570,6 +590,11 @@ struct SVGPreview: NSViewRepresentable {
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            // A press on the diagram prepares its drag.
+            if message.name == "diagramPress", let previewView {
+                previewView.pendingDrag = makeDrag(previewView.pendingDrag)
+                return
+            }
             guard message.name == "zoom", let number = message.body as? NSNumber else { return }
             zoomBinding?.wrappedValue = CGFloat(number.doubleValue)
         }

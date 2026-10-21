@@ -245,6 +245,39 @@ final class DebugControlServer {
             }
             return ["png": png.base64EncodedString()]
         },
+        "drag": { arguments in
+            guard let name = arguments["pasteboard"] as? String, !name.isEmpty else { throw DebugError("Give the name of a pasteboard, such as \"DiagramStudioDebug.drag\".") }
+            let systemNames: [NSPasteboard.Name] = [.general, .find, .drag, .font, .ruler]
+            guard !systemNames.map(\.rawValue).contains(name) else { throw DebugError("Use a pasteboard of your own, not \(name).") }
+            let window = try targetWindow(arguments)
+            let editor = arguments["editor"] as? String
+            let views = webViews(in: window).compactMap { $0 as? DiagramMenuWebView }.filter { editor == nil || editorName($0) == editor }
+            guard let view = views.first(where: { $0.pendingDrag != nil }), let drag = view.pendingDrag else {
+                throw DebugError("No diagram drag is prepared. Press a diagram first, for example with a mousedown event from eval.")
+            }
+            await drag.waitForRender()
+            let writer = drag.writer()
+            let pasteboard = NSPasteboard(name: NSPasteboard.Name(name))
+            pasteboard.clearContents()
+            pasteboard.writeObjects([writer])
+            let types = pasteboard.pasteboardItems?.first?.types ?? []
+            var reply: [String: Any] = ["editor": editorName(view), "fileName": writer.fileName, "types": types.map(\.rawValue), "startsDrags": view.startsDiagramDrags]
+            for (key, type) in [("png", NSPasteboard.PasteboardType.png), ("pdf", .pdf), ("tiff", .tiff), ("svg", DiagramClipboard.svgType)] {
+                if let data = pasteboard.data(forType: type) { reply[key] = data.count }
+            }
+            // Writes the promised file, as Finder asks for it after a drop.
+            if let directory = arguments["directory"] as? String {
+                let url = URL(fileURLWithPath: (directory as NSString).expandingTildeInPath)
+                    .appendingPathComponent(writer.filePromiseProvider(writer, fileNameForType: writer.fileType))
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                    writer.filePromiseProvider(writer, writePromiseTo: url) { error in
+                        if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+                    }
+                }
+                reply["file"] = url.path
+            }
+            return reply
+        },
         "quit": { _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
             return [:]

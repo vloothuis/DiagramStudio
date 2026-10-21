@@ -5,16 +5,28 @@
 # screenshot and quits. It also checks that the server rejects requests
 # without the token, from web pages, for other hosts and with a bad
 # Content-Length. The app stays in the background throughout, so you
-# can keep typing in other apps. Run it from the repository root. Quit
-# Diagram Studio first: the check quits every running copy when it ends.
+# can keep typing in other apps. Run it from the repository root. The check
+# quits only the copy of the app that it launched.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ./build-app.sh --debug >/dev/null 2>&1 || ./build-app.sh --debug
 
 work="$(mktemp -d)"
 export DIAGRAMSTUDIO_DEBUG_PORT=0 DIAGRAMSTUDIO_DEBUG_PORT_FILE="$work/port"
+pid=""
+# Quits the app that this script launched: through the server, or by its
+# PID when the server does not answer. Other copies of the app keep running.
+stop_app() {
+  [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null || return 0
+  Scripts/debug-client.sh quit >/dev/null 2>&1 || true
+  for _ in $(seq 50); do
+    kill -0 "$pid" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  kill "$pid" 2>/dev/null || true
+}
 cleanup() {
-  killall DiagramStudio 2>/dev/null || true
+  stop_app
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -25,6 +37,7 @@ printf '# Debug check\n\nFirst line\n' >"$work/check.md"
 # fails if the app becomes active. -ApplePersistenceIgnoreState keeps
 # windows from earlier runs closed.
 "Diagram Studio Debug.app/Contents/MacOS/DiagramStudio" -ApplePersistenceIgnoreState YES 2>"$work/log" &
+pid=$!
 disown
 for _ in $(seq 100); do
   [[ -s "$work/port" ]] && break
@@ -108,5 +121,5 @@ echo "Screenshot: $(file -b "$work/window.png")"
 
 [[ "$(client windows | field active)" == false ]] || fail "the app became active and could have taken the keyboard"
 client close "{\"window\": $window, \"discard\": true}" >/dev/null
-client quit >/dev/null
+stop_app
 echo "Debug server check passed."

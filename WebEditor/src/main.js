@@ -433,6 +433,19 @@ function makeCodeBlockView() {
       dom.addEventListener('contextmenu', () => {
         notify('diagramContextMenu', { source: currentNode.textContent, renderer: diagramLanguage(currentNode) })
       })
+      // A press on a rendered diagram lets the app prepare a drag of it.
+      // When WebKit starts to drag the image, the app drags the diagram as
+      // PNG, PDF and a file instead. A diagram that failed does not drag.
+      image.addEventListener('mousedown', (event) => {
+        if (event.button !== 0) return
+        const index = [...document.querySelectorAll('.plantuml-card')].indexOf(dom)
+        const rendered = !dom.classList.contains('has-error') && index >= 0
+        notify('diagramPress', rendered ? { source: currentNode.textContent, renderer: diagramLanguage(currentNode), index } : null)
+      })
+      image.addEventListener('dragstart', (event) => {
+        if (dom.classList.contains('has-error')) event.preventDefault()
+        else event.dataTransfer.effectAllowed = 'copy'
+      })
       dom.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
@@ -684,6 +697,10 @@ async function initialize() {
     if (!event.target.closest?.('.plantuml-card')) notify('diagramBlur', true)
   }
   document.addEventListener('mousedown', blurDiagram)
+  // A press outside a diagram's image leaves drags to WebKit, such as a drag of selected text.
+  document.addEventListener('mousedown', (event) => {
+    if (!event.target.closest?.('.plantuml-image')) notify('diagramPress', null)
+  })
   document.addEventListener('focusin', blurDiagram)
   // Outside a diagram the editor keeps WebKit's menu.
   document.addEventListener('contextmenu', (event) => {
