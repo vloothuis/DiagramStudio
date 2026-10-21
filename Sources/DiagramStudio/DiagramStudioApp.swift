@@ -11,6 +11,7 @@ extension Notification.Name {
     static let diagramExportPDFDocumentRequested = Notification.Name("DiagramStudio.exportPDFDocument")
     static let diagramReturnToDocumentRequested = Notification.Name("DiagramStudio.returnToDocument")
     static let diagramSelectRendererRequested = Notification.Name("DiagramStudio.selectRenderer")
+    static let diagramCopyRequested = Notification.Name("DiagramStudio.copyDiagram")
 }
 
 /// Creates an untitled Markdown document in a new window.
@@ -46,7 +47,17 @@ private struct SelectedRendererKey: FocusedValueKey {
     typealias Value = String
 }
 
+/// Whether the active window has a diagram to copy.
+private struct CanCopyDiagramKey: FocusedValueKey {
+    typealias Value = Bool
+}
+
 extension FocusedValues {
+    var canCopyDiagram: Bool? {
+        get { self[CanCopyDiagramKey.self] }
+        set { self[CanCopyDiagramKey.self] = newValue }
+    }
+
     var isMarkdownDocument: Bool? {
         get { self[IsMarkdownDocumentKey.self] }
         set { self[IsMarkdownDocumentKey.self] = newValue }
@@ -89,6 +100,18 @@ private struct ShowOutlineButton: View {
     }
 }
 
+/// Edit > Copy Diagram copies the diagram file, or the focused diagram of a
+/// Markdown document, as an image. ⌘C still copies text in the editors.
+private struct CopyDiagramButton: View {
+    @FocusedValue(\.canCopyDiagram) private var canCopyDiagram
+
+    var body: some View {
+        Button("Copy Diagram") { NotificationCenter.default.post(name: .diagramCopyRequested, object: nil) }
+            .keyboardShortcut("c", modifiers: [.command, .option])
+            .disabled(canCopyDiagram != true)
+    }
+}
+
 /// SwiftUI creates an untitled document at launch before it opens the files
 /// the app was launched with from Finder or `open`. This closes that document
 /// again when files opened and it is still untouched.
@@ -127,6 +150,7 @@ struct DiagramStudioApp: App {
                 NewMarkdownDocumentButton()
                 NewMermaidDiagramButton()
             }
+            CommandGroup(after: .pasteboard) { CopyDiagramButton() }
             CommandGroup(before: .sidebar) { ShowOutlineButton() }
             CommandGroup(replacing: .importExport) {
                 Menu("Export") {
