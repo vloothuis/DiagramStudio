@@ -1,0 +1,280 @@
+### sequence
+@startuml
+actor User
+participant "Web App" as App
+database DB
+User -> App: Login
+activate App
+App -> DB: Query user
+DB --> App: Row
+alt valid
+  App --> User: Welcome
+else invalid
+  App --> User: Error
+end
+deactivate App
+note right of DB: Postgres
+@enduml
+### class
+@startuml
+abstract class Shape {
+  +area(): double
+}
+class Circle {
+  -radius: double
+}
+class Square
+interface Drawable
+enum Color {
+  RED
+  GREEN
+}
+Shape <|-- Circle
+Shape <|-- Square
+Drawable <|.. Shape
+Circle "1" *-- "many" Color : uses >
+package geometry {
+  class Point
+}
+@enduml
+### activity
+@startuml
+start
+:Read input;
+if (valid?) then (yes)
+  :Process;
+  fork
+    :Save;
+  fork again
+    :Notify;
+  end fork
+else (no)
+  :Reject;
+  stop
+endif
+while (more?) is (yes)
+  :Next item;
+endwhile (no)
+stop
+@enduml
+### component
+@startuml
+package "Front" {
+  [Web UI] as UI
+}
+node "Back" {
+  [API] - HTTP
+  [Worker]
+}
+database "Store" {
+  [Tables]
+}
+UI --> HTTP
+[API] --> [Tables]
+[Worker] ..> [Tables] : reads
+@enduml
+### state
+@startuml
+[*] --> Idle
+state Running {
+  [*] --> Loading
+  Loading --> Ready : done
+  Ready --> Loading : refresh
+}
+Idle --> Running : start
+Running --> Idle : stop
+Running --> [*] : quit
+@enduml
+### usecase
+@startuml
+left to right direction
+actor Customer
+actor Clerk
+rectangle Shop {
+  Customer -- (Buy)
+  (Buy) .> (Pay) : include
+  Clerk -- (Restock)
+}
+@enduml
+### deployment
+@startuml
+node "Web server" as web {
+  artifact app.war
+}
+cloud Internet
+database "DB server" as db
+queue Jobs
+Internet --> web
+web --> db
+web --> Jobs
+@enduml
+### object
+@startuml
+object user {
+  name = "Ann"
+  id = 42
+}
+object order
+map Prices {
+  apple => 1
+  pear => 2
+}
+user --> order
+order --> Prices
+@enduml
+### timing
+@startuml
+robust "Web Browser" as WB
+concise "User" as WU
+@0
+WU is Idle
+WB is Idle
+@100
+WU is Waiting
+WB is Processing
+@300
+WB is Waiting
+@500
+WU is Idle
+@enduml
+### mindmap
+@startmindmap
+* Diagram Studio
+** PlantUML
+*** Native
+*** Browser
+** Mermaid
+left side
+** Quick Look
+@endmindmap
+### gantt
+@startgantt
+Project starts 2026-11-02
+[Spike] lasts 3 days
+[Build] lasts 10 days
+[Build] starts at [Spike]'s end
+[Release] happens at [Build]'s end
+@endgantt
+### wbs
+@startwbs
+* Release
+** Engine
+*** Bundle
+*** Tests
+** Docs
+@endwbs
+### json
+@startjson
+{
+  "name": "Diagram Studio",
+  "engines": ["plantuml", "mermaid"],
+  "native": { "version": "1.2026.9", "size": 142 }
+}
+@endjson
+### yaml
+@startyaml
+app: Diagram Studio
+engines:
+  - plantuml
+  - mermaid
+quicklook: true
+@endyaml
+### salt
+@startsalt
+{
+  Login    | "user     "
+  Password | "****     "
+  [Cancel] | [  OK   ]
+}
+@endsalt
+### c4-container
+@startuml
+!include <C4/C4_Container>
+Person(user, "User")
+System_Boundary(app, "Diagram Studio") {
+  Container(editor, "Editor", "SwiftUI")
+  Container(engine, "Renderer", "WKWebView", "plantuml.js")
+}
+Rel(user, editor, "Edits")
+Rel(editor, engine, "Renders")
+@enduml
+### theme
+@startuml
+!theme cerulean
+Alice -> Bob : Hello
+Bob --> Alice : Hi
+@enduml
+### awslib
+@startuml
+!include <awslib/AWSCommon>
+!include <awslib/Compute/EC2>
+!include <awslib/Storage/SimpleStorageService>
+EC2(web, "Web", "")
+SimpleStorageService(bucket, "Assets", "")
+web --> bucket
+@enduml
+### emoji-openiconic
+@startuml
+Alice -> Bob : <:smile:> hello <&heart>
+@enduml
+### syntax-error
+@startuml
+Alice -> Bob : ok
+this is not valid
+@enduml
+### sec-include-etc-hosts
+@startuml
+!include /etc/hosts
+Alice -> Bob
+@enduml
+### sec-include-local-file
+@startuml
+!include /tmp/puml-spike/common.puml
+Alice -> Bob
+@enduml
+### sec-include-https
+@startuml
+!include https://example.com/c4.puml
+Alice -> Bob
+@enduml
+### sec-includeurl
+@startuml
+!includeurl https://example.com/x.puml
+Alice -> Bob
+@enduml
+### sec-getenv
+@startuml
+Alice -> Bob : HOME=%getenv("HOME") USER=%getenv("USER")
+@enduml
+### sec-load-json-file
+@startuml
+!$d = %load_json("/tmp/puml-spike/data.json")
+Alice -> Bob : loaded %size($d)
+@enduml
+### sec-load-json-url
+@startuml
+!$d = %load_json("https://example.com/data.json")
+Alice -> Bob : loaded %size($d)
+@enduml
+### sec-file-exists
+@startuml
+Alice -> Bob : hosts-exists=%file_exists("/etc/hosts")
+@enduml
+### sec-img-file
+@startuml
+Alice -> Bob : <img:/tmp/puml-spike/icon.png>
+@enduml
+### sec-img-url
+@startuml
+Alice -> Bob : <img:https://plantuml.com/logo3.png>
+@enduml
+### sec-theme-from-dir
+@startuml
+!theme spacelab from /tmp
+Alice -> Bob
+@enduml
+### sec-link-javascript
+@startuml
+class A [[javascript:alert(1)]]
+class B [[https://example.com]]
+@enduml
