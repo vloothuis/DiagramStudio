@@ -1,7 +1,9 @@
 // Shows a diagram in the preview pane. The SVG is shown as an image, so
 // nothing in it can run scripts or load other resources. The app calls
-// `showDiagram` with new SVG and `setZoom` with the zoom; zero fits the
-// diagram to the pane. ⌘-scroll zooms and reports the zoom to the app.
+// `showDiagram` with new SVG, the zoom and the description that VoiceOver
+// reads for the image, and `setZoom` with the zoom; zero fits the diagram
+// to the pane. ⌘-scroll zooms and reports the zoom to the app. The pane
+// takes the keyboard focus, so the arrow keys scroll a large diagram.
 
 const viewport = document.getElementById('viewport')
 const image = document.getElementById('diagram')
@@ -29,8 +31,9 @@ window.setZoom = (zoom) => {
   image.style.height = `${size.height * scale}px`
 }
 
-window.showDiagram = (svg, zoom) => {
+window.showDiagram = (svg, zoom, description = 'Diagram') => {
   size = naturalSize(svg)
+  image.alt = description
   const previous = objectURL
   objectURL = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
   image.onload = () => {

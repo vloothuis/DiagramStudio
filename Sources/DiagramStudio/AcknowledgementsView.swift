@@ -74,6 +74,7 @@ private struct NoticeDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(notice.name).font(.title2.weight(.semibold)).textSelection(.enabled)
+                .accessibilityAddTraits(.isHeader)
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 6) {
                 if !notice.version.isEmpty { row("Version", notice.version) }
                 row("License", notice.license)
@@ -84,6 +85,8 @@ private struct NoticeDetail: View {
                         label("Website")
                         Link(notice.url, destination: url)
                             .help("Open \(notice.url) in your browser")
+                            .accessibilityLabel("Website")
+                            .accessibilityValue(notice.url)
                     }
                 }
             }
@@ -115,11 +118,15 @@ private struct NoticeDetail: View {
         GridRow {
             label(title)
             Text(value).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                // VoiceOver reads each row as one item, such as "Version, 3.2.2".
+                .accessibilityLabel(title)
+                .accessibilityValue(value)
         }
     }
 
     private func label(_ title: String) -> some View {
         Text(title).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+            .accessibilityHidden(true)
     }
 }
 

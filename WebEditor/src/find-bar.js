@@ -196,8 +196,8 @@ function createFindBar(query, handlers) {
       searchField,
       status,
       element('span', { className: 'find-bar-arrows' }, [
-        button('‹', 'Previous', handlers.previous),
-        button('›', 'Next', handlers.next),
+        button('‹', 'Previous Match', handlers.previous),
+        button('›', 'Next Match', handlers.next),
       ]),
       ignoreCase.label,
       wholeWords.label,
@@ -207,6 +207,7 @@ function createFindBar(query, handlers) {
     replaceRow,
   ])
   dom.setAttribute('role', 'search')
+  dom.setAttribute('aria-label', 'Find bar')
 
   function setReplace(visible, focus = false) {
     replaceToggle.input.checked = visible

@@ -26,6 +26,10 @@ struct MilkdownEditorView: NSViewRepresentable {
     let onDiagramFocus: (Int) -> Void
     let onDiagramBlur: () -> Void
     let onDiagramRenderFailure: (Int, String, Int?) -> Void
+    /// Reports a diagram that renders again after it failed.
+    var onDiagramRendered: (Int) -> Void = { _ in }
+    /// The editor's text size, as a factor of the page's size; see `EditorTextSize`.
+    var textScale = 1.0
     /// Reports the heading whose section holds the cursor or the top of the view, or -1 before the first heading.
     var onOutlineSection: (Int) -> Void = { _ in }
     /// Copies a diagram with a command from its context menu.
@@ -50,7 +54,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.imageHandler = imageHandler
         configuration.setURLSchemeHandler(imageHandler, forURLScheme: "diagramstudio")
         let controller = configuration.userContentController
-        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "outlineSection", "diagramContextMenu", "diagramPress", "viewState", "findString"] {
+        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "diagramRendered", "outlineSection", "diagramContextMenu", "diagramPress", "viewState", "findString"] {
             controller.add(context.coordinator, name: name)
         }
         let webView = EditorWebView(frame: .zero, configuration: configuration)
@@ -62,6 +66,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         }
         webView.navigationDelegate = context.coordinator
         webView.setValue(false, forKey: "drawsBackground")
+        if textScale != 1 { webView.pageZoom = textScale }
         context.coordinator.webView = webView
 
         if let page = WebPagePolicy.bundledPage("Milkdown") {
@@ -79,6 +84,8 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.onDiagramFocus = onDiagramFocus
         context.coordinator.onDiagramBlur = onDiagramBlur
         context.coordinator.onDiagramRenderFailure = onDiagramRenderFailure
+        context.coordinator.onDiagramRendered = onDiagramRendered
+        if webView.pageZoom != textScale { webView.pageZoom = textScale }
         context.coordinator.onOutlineSection = onOutlineSection
         context.coordinator.onDiagramCopy = onDiagramCopy
         context.coordinator.makeDrag = makeDrag
@@ -99,6 +106,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         var onDiagramFocus: (Int) -> Void
         var onDiagramBlur: () -> Void
         var onDiagramRenderFailure: (Int, String, Int?) -> Void
+        var onDiagramRendered: (Int) -> Void = { _ in }
         var onOutlineSection: (Int) -> Void
         var onDiagramCopy: (DiagramSource, DiagramClipboard.Format) -> Void = { _, _ in }
         var makeDrag: (DiagramSource, Int, DiagramDrag?) -> DiagramDrag? = { _, _, _ in nil }
@@ -232,6 +240,8 @@ struct MilkdownEditorView: NSViewRepresentable {
                       let index = failure["index"] as? Int,
                       let message = failure["message"] as? String else { return }
                 onDiagramRenderFailure(index, message, failure["line"] as? Int)
+            case "diagramRendered":
+                if let number = message.body as? NSNumber { onDiagramRendered(number.intValue) }
             default:
                 break
             }
@@ -343,6 +353,7 @@ private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
         let task = Task { [weak self] in
             guard let self else { return }
             let image: Data
+            var description: DiagramDescription?
             do {
                 guard let source = Self.source(from: urlSchemeTask.request.url) else {
                     throw RendererError.renderFailed("The diagram image URL could not be decoded.")
@@ -351,6 +362,7 @@ private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
                 guard urlSchemeTask.request.url?.host == "render", components.count >= 3 else {
                     throw RendererError.renderFailed("The requested diagram renderer is not available.")
                 }
+                description = DiagramDescription(source: source, renderer: components[1])
                 image = Data(try await render(source, components[1]).utf8)
             } catch {
                 image = Data(Self.errorSVG(error.localizedDescription, dark: webView.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua).utf8)
@@ -360,20 +372,19 @@ private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
             let response = URLResponse(url: url, mimeType: "image/svg+xml", expectedContentLength: image.count, textEncodingName: "utf-8")
             urlSchemeTask.didReceive(response)
             urlSchemeTask.didReceive(image)
+            // The page names the card after the description, for VoiceOver.
+            var payload: [String: Any] = ["url": url.absoluteString]
+            if let description { payload["description"] = ["label": description.label, "text": description.text] }
             if let svg = String(data: image, encoding: .utf8), svg.contains("data-diagramstudio-error=\"") {
                 let message = Self.errorMessage(from: svg)
-                var payload: [String: Any] = ["message": message, "url": urlSchemeTask.request.url?.absoluteString ?? ""]
+                payload["message"] = message
                 if let line = Self.errorLine(from: svg) ?? PlantUMLDiagnostics.lineNumber(in: message) { payload["line"] = line }
                 if let json = Self.jsonString(payload) {
                     _ = try? await webView.evaluateJavaScript("window.diagramStudio?.reportDiagramError(\(json))")
                 }
-            } else if let encodedURL = try? JSONEncoder().encode(url.absoluteString),
-                      let jsonURL = String(data: encodedURL, encoding: .utf8) {
-                // A valid render can finish after the source editor already cleared
-                // the previous error. Resolve the current card by its image URL so
-                // this success only clears the matching (current) diagram.
-                let script = "(() => { const clear = () => { const card = [...document.querySelectorAll('.plantuml-card')].find(card => card.querySelector('img')?.src === \(jsonURL)); if (!card) return; card.classList.remove('has-error', 'source-edited'); delete card.dataset.diagramError; delete card.dataset.diagramErrorLine; const indicator = card.querySelector('.plantuml-error-indicator'); if (indicator) indicator.hidden = true; }; requestAnimationFrame(clear); setTimeout(clear, 120); })()"
-                _ = try? await webView.evaluateJavaScript(script)
+            } else if let json = Self.jsonString(payload) {
+                // Clears an error that the card showed for this image.
+                _ = try? await webView.evaluateJavaScript("window.diagramStudio?.diagramRendered(\(json))")
             }
             urlSchemeTask.didFinish()
             tasks[key] = nil

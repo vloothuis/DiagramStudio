@@ -393,6 +393,24 @@ final class DebugControlServer {
             }
             return reply
         },
+        "accessibility-audit": { arguments in
+            // Checks the window's accessibility tree and the pages of its web
+            // views. See DebugAccessibilityAudit.
+            let window = try targetWindow(arguments)
+            let note = await DebugAccessibilityAudit.prepare()
+            let native = DebugAccessibilityAudit.native(window)
+            let web = await DebugAccessibilityAudit.web(window, webViews: webViews(in: window), name: editorName)
+            let webProblems = web.reduce(0) { $0 + (($1["problems"] as? [Any])?.count ?? 0) + ($1["error"] == nil ? 0 : 1) }
+            var reply: [String: Any] = ["window": describe(window), "elements": native.elements, "problems": native.problems, "web": web,
+                                        "problemCount": native.problems.count + webProblems]
+            if arguments["tree"] as? Bool == true { reply["tree"] = native.tree }
+            if let note { reply["note"] = note }
+            return reply
+        },
+        "announcements": { _ in
+            // What the app asked VoiceOver to announce, oldest first.
+            ["announcements": AccessibilityAnnouncer.history]
+        },
         "quit": { _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
             return [:]
@@ -429,7 +447,9 @@ final class DebugControlServer {
         let frame = window.frame
         return ["id": window.windowNumber, "title": window.title, "file": document?.fileURL?.path ?? NSNull(), "kind": kind,
                 "key": window.isKeyWindow, "main": window.isMainWindow, "edited": document?.isDocumentEdited ?? window.isDocumentEdited,
-                "frame": [frame.minX, frame.minY, frame.width, frame.height]]
+                "frame": [frame.minX, frame.minY, frame.width, frame.height],
+                // The class of the view with keyboard focus, for checks of the key view loop.
+                "firstResponder": window.firstResponder.map { String(describing: type(of: $0)) } ?? NSNull()]
     }
 
     /// The window of a document that just opened, once its view has

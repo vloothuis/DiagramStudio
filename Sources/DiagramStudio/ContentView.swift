@@ -42,6 +42,10 @@ struct ContentView: View {
     @State private var shareError: String?
     /// The window's appearance. Diagrams render dark in a dark window.
     @Environment(\.colorScheme) private var colorScheme
+    // The display settings in System Settings > Accessibility.
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+    @Environment(\.colorSchemeContrast) private var contrast
+    @AppStorage(EditorTextSize.key) private var editorTextSize = 1.0
 
     static let showsOutlineKey = "showsOutline"
 
@@ -81,6 +85,19 @@ struct ContentView: View {
         .onChange(of: isSelectionInspectorPresented) { _, presented in if !presented { model.clearDiagramFocus() } }
         .onChange(of: model.focusedDiagramID) { _, id in if restoredDiagram == nil { inspectedDiagram = id ?? -1 } }
         .onChange(of: model.markdownDiagrams.count) { restoreInspectedDiagram() }
+        // VoiceOver reads render errors and copy results, which appear
+        // without the focus moving to them.
+        .onChange(of: model.error) { _, error in
+            guard !model.isMarkdownDocument else { return }
+            if let error { announce("Preview unavailable. " + (model.errorLine.map { "Render error on line \($0)." } ?? error), about: "preview") }
+            else { AccessibilityAnnouncer.clear(announcementSubject("preview")) }
+        }
+        .onChange(of: copier.status) { _, status in
+            switch status {
+            case .copied(let message), .failed(let message): announce(message, about: "copy")
+            default: AccessibilityAnnouncer.clear(announcementSubject("copy"))
+            }
+        }
         .alert("Export", isPresented: Binding(get: { !alertMessage.isEmpty }, set: { if !$0 { alertMessage = "" } })) {
             Button("OK") { alertMessage = "" }
         } message: { Text(alertMessage) }
@@ -110,7 +127,10 @@ struct ContentView: View {
                 } else {
                     MilkdownEditorView(markdown: model.source, historyID: model.historyID, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, diagramRevision: model.diagramRevision, outlineReveal: outlineReveal, viewState: editorViewState, onFormattingState: { markdownFormatState = $0 }, onChange: { value, isUndoOrRedo in
                         model.markdownChanged(value, isUndoOrRedo: isUndoOrRedo)
-                    }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onOutlineSection: { outlineSection = $0 }, onDiagramCopy: { [model] diagram, format in copyDiagram(diagram.in(model.includeFolder), as: format) }, makeDrag: { [model] diagram, index, current in
+                    }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in
+                        model.diagramRenderFailed(id, message: message, line: line)
+                        announce("Diagram \(id + 1) could not be rendered. " + (line.map { "Error on line \($0)." } ?? message), about: "diagram \(id)")
+                    }, onDiagramRendered: { AccessibilityAnnouncer.clear(announcementSubject("diagram \($0)")) }, textScale: editorTextSize, onOutlineSection: { outlineSection = $0 }, onDiagramCopy: { [model] diagram, format in copyDiagram(diagram.in(model.includeFolder), as: format) }, makeDrag: { [model] diagram, index, current in
                         DiagramDrag.make(diagram.in(model.includeFolder), fileName: DiagramDragName.forMarkdownDiagram(diagram, index: index, fileURL: model.fileURL), registry: model.registry, reusing: current)
                     }, onViewState: { editorViewState = $0 }, onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
                 }
@@ -118,11 +138,14 @@ struct ContentView: View {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     paneHeader("SOURCE", detail: model.fileURL?.lastPathComponent ?? (model.document.kind == .mermaid ? "Untitled.mmd" : "Untitled.puml"))
-                    SourceCodeEditor(text: model.source, historyID: model.historyID, language: model.selectedRenderer, diagnostic: model.sourceDiagnostic, viewState: editorViewState, onViewState: { editorViewState = $0 }) { text, isUndoOrRedo in
+                    SourceCodeEditor(text: model.source, historyID: model.historyID, language: model.selectedRenderer, diagnostic: model.sourceDiagnostic, viewState: editorViewState, onViewState: { editorViewState = $0 }, textScale: editorTextSize) { text, isUndoOrRedo in
                         model.editSource(text, isUndoOrRedo: isUndoOrRedo)
                     }
                     .onChange(of: model.source) { _, value in model.scheduleRender(value) }
                 }
+                // Each pane is a group, so VoiceOver reads its header with its content.
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Source")
                 .frame(minWidth: 350)
                 Divider()
                 VStack(alignment: .leading, spacing: 0) {
@@ -130,7 +153,7 @@ struct ContentView: View {
                     if let error = model.error {
                         ContentUnavailableView("Preview unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
                     } else if !model.svg.isEmpty {
-                        SVGPreview(svg: model.svg, zoom: Binding(get: { CGFloat(previewZoom) }, set: { previewZoom = $0 }), makeDrag: { [model] current in
+                        SVGPreview(svg: model.svg, description: model.previewDescription?.text ?? "Diagram", zoom: Binding(get: { CGFloat(previewZoom) }, set: { previewZoom = $0 }), makeDrag: { [model] current in
                             let diagram = model.copyableDiagram
                             return DiagramDrag.make(diagram, fileName: diagram.map { DiagramDragName.forFile($0, fileURL: model.fileURL) } ?? "", registry: model.registry, reusing: current)
                         }) { format in copyDiagram(model.copyableDiagram, as: format) }
@@ -138,6 +161,8 @@ struct ContentView: View {
                         ContentUnavailableView("Waiting for preview", systemImage: "arrow.triangle.2.circlepath")
                     }
                 }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Preview")
                 .frame(minWidth: 350)
             }
             }
@@ -180,6 +205,11 @@ struct ContentView: View {
         }
         .lineLimit(1)
         .help(item.title)
+        // VoiceOver reads the kind after the title, such as "Heading level 2"
+        // or "Diagram, Mermaid flowchart".
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(item.title.isEmpty ? "Untitled Heading" : item.title)
+        .accessibilityValue(outlineRowValue(item))
         .contextMenu {
             if item.kind == .diagram, let diagram = model.markdownDiagram(item.index) {
                 ForEach(DiagramClipboard.Format.allCases, id: \.self) { format in
@@ -188,6 +218,21 @@ struct ContentView: View {
                 }
             }
         }
+    }
+
+    private func outlineRowValue(_ item: MarkdownOutlineItem) -> String {
+        guard item.kind == .diagram else { return "Heading level \(item.level)" }
+        guard let diagram = model.markdownDiagram(item.index) else { return "Diagram" }
+        return "Diagram, " + DiagramDescription(source: diagram.source, renderer: diagram.renderer).kind
+    }
+
+    /// Asks VoiceOver to read a message about a subject of this window.
+    private func announce(_ message: String, about subject: String) {
+        AccessibilityAnnouncer.announce(message, about: announcementSubject(subject), in: hostWindow.window)
+    }
+
+    private func announcementSubject(_ subject: String) -> String {
+        "\(ObjectIdentifier(hostWindow)) \(subject)"
     }
 
     private func copyDiagram(_ diagram: DiagramSource?, as format: DiagramClipboard.Format) {
@@ -221,8 +266,18 @@ struct ContentView: View {
         let error = model.error, svg = model.svg, isMarkdownDocument = model.isMarkdownDocument, markdownRendering = model.markdownRendering
         // The preview and the source editor show the full message of a render error.
         let errorStatus = model.errorLine.map { "Render error on line \($0)" } ?? error
+        let isReady = error == nil && (!svg.isEmpty || isMarkdownDocument && !markdownRendering)
         return HStack {
-            Circle().fill(error == nil && (!svg.isEmpty || isMarkdownDocument && !markdownRendering) ? Color.green : Color.orange).frame(width: 7, height: 7)
+            // With Differentiate Without Color the state also has a shape.
+            Group {
+                if differentiateWithoutColor {
+                    Image(systemName: error != nil ? "exclamationmark.triangle.fill" : isReady ? "checkmark.circle.fill" : "clock")
+                        .foregroundStyle(error != nil ? Color.orange : isReady ? Color.green : Color.secondary)
+                } else {
+                    Circle().fill(isReady ? Color.green : Color.orange).frame(width: 7, height: 7)
+                }
+            }
+            .accessibilityHidden(true)
             Text(errorStatus ?? (isMarkdownDocument ? (markdownRendering ? "Rendering diagrams…" : "Markdown document ready") : (!svg.isEmpty ? "Rendered locally" : "Rendering…")))
                 .lineLimit(1).truncationMode(.middle)
             Spacer()
@@ -316,11 +371,13 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.red.opacity(0.08))
                     }
-                    SourceCodeEditor(text: model.focusedDiagramCode, textID: block.id, language: block.renderer, diagnostic: model.focusedDiagramDiagnostic) { code, isUndoOrRedo in
+                    SourceCodeEditor(text: model.focusedDiagramCode, textID: block.id, language: block.renderer, diagnostic: model.focusedDiagramDiagnostic, textScale: editorTextSize) { code, isUndoOrRedo in
                         model.focusedDiagramCode = code
                         model.focusedDiagramCodeChanged(code, isUndoOrRedo: isUndoOrRedo)
                     }
                 }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Diagram Source")
             } else {
                 ContentUnavailableView("Nothing Selected", systemImage: "sidebar.right", description: Text("Select a diagram or another supported item to inspect it."))
             }
@@ -379,7 +436,7 @@ struct ContentView: View {
     private var markdownToolbar: some ToolbarContent {
         if model.isMarkdownDocument, model.focusedDiagramID == nil, markdownEditorError == nil {
             ToolbarItemGroup(placement: .automatic) {
-                Picker("", selection: Binding(get: { markdownFormatState.blockStyle }, set: { value in
+                Picker("Text Style", selection: Binding(get: { markdownFormatState.blockStyle }, set: { value in
                     if value == "paragraph" { sendMarkdownCommand("paragraph") }
                     else if value == "code-block" { sendMarkdownCommand("codeBlock") }
                     else if value.hasPrefix("heading-") { sendMarkdownCommand("heading", payload: String(value.dropFirst("heading-".count))) }
@@ -389,6 +446,7 @@ struct ContentView: View {
                     Text("Code Block").tag("code-block")
                 }
                 .pickerStyle(.menu)
+                .labelsHidden()
                 .frame(width: 145)
                 .help("Text style")
             }
@@ -418,9 +476,11 @@ struct ContentView: View {
                     Label("Table", systemImage: "tablecells")
                         .padding(.horizontal, 7).padding(.vertical, 4)
                         .background(markdownFormatState.inTable ? Color.accentColor.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                        .overlay { activeBorder(markdownFormatState.inTable, cornerRadius: 6) }
                 }
                 .menuStyle(.borderlessButton)
                 .help("Insert or edit a GFM table")
+                .accessibilityValue(markdownFormatState.inTable ? "In a table" : "")
             }
             ToolbarItemGroup(placement: .automatic) {
                 formatButton("Horizontal rule", symbol: "minus", command: "horizontalRule")
@@ -459,9 +519,20 @@ struct ContentView: View {
                 .frame(width: 25, height: 23)
                 .foregroundStyle(active ? Color.accentColor : Color.primary)
                 .background(active ? Color.accentColor.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+                .overlay { activeBorder(active, cornerRadius: 5) }
         }
         .help(title)
         .accessibilityLabel(title)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    /// A border that marks an active format by its shape, not only by its
+    /// colour, with Differentiate Without Color or Increase Contrast.
+    @ViewBuilder
+    private func activeBorder(_ active: Bool, cornerRadius: CGFloat) -> some View {
+        if active && (differentiateWithoutColor || contrast == .increased) {
+            RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(Color.accentColor, lineWidth: 1.5)
+        }
     }
 
     private func sendMarkdownCommand(_ command: String, payload: String = "") {
@@ -489,19 +560,31 @@ struct ContentView: View {
             Spacer()
             Text(detail).font(.system(size: 10)).foregroundStyle(.secondary)
         }.padding(.horizontal, 14).padding(.vertical, 9).background(.quaternary.opacity(0.35))
+        // VoiceOver reads the header as one heading, such as "Source, Login.puml",
+        // and not the capitals letter by letter.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title.capitalized), \(detail)")
+        .accessibilityAddTraits(.isHeader)
     }
 
     private var previewHeader: some View {
         HStack(spacing: 7) {
-            Text("PREVIEW").font(.system(size: 10, weight: .semibold, design: .rounded)).tracking(1.2)
-            Text(model.error == nil ? "Live" : "Error").font(.system(size: 10)).foregroundStyle(.secondary)
+            HStack(spacing: 7) {
+                Text("PREVIEW").font(.system(size: 10, weight: .semibold, design: .rounded)).tracking(1.2)
+                Text(model.error == nil ? "Live" : "Error").font(.system(size: 10)).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(model.error == nil ? "Preview, Live" : "Preview, Error")
+            .accessibilityAddTraits(.isHeader)
             Spacer()
             Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: -1) } label: { Image(systemName: "minus.magnifyingglass") }
-                .help("Zoom out").disabled(model.svg.isEmpty || !PreviewZoom.canZoomOut(previewZoom))
+                .help("Zoom out").accessibilityLabel("Zoom Out").disabled(model.svg.isEmpty || !PreviewZoom.canZoomOut(previewZoom))
             Text(previewZoom <= 0 ? "Fit" : "\(Int(previewZoom * 100))%")
                 .font(.system(size: 10, design: .monospaced)).frame(minWidth: 38)
+                .accessibilityLabel("Zoom")
+                .accessibilityValue(previewZoom <= 0 ? "Fit" : "\(Int(previewZoom * 100)) percent")
             Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: 1) } label: { Image(systemName: "plus.magnifyingglass") }
-                .help("Zoom in").disabled(model.svg.isEmpty || !PreviewZoom.canZoomIn(previewZoom))
+                .help("Zoom in").accessibilityLabel("Zoom In").disabled(model.svg.isEmpty || !PreviewZoom.canZoomIn(previewZoom))
             Button("Fit") { previewZoom = PreviewZoom.fit }.help("Fit diagram to preview pane").disabled(model.svg.isEmpty)
             Button("100%") { previewZoom = PreviewZoom.actualSize }.help("Show diagram at actual size").disabled(model.svg.isEmpty)
         }
@@ -551,6 +634,8 @@ struct HostingWindowReader: NSViewRepresentable {
 
 struct SVGPreview: NSViewRepresentable {
     let svg: String
+    /// What VoiceOver reads for the diagram; see `DiagramDescription`.
+    var description = "Diagram"
     @Binding var zoom: CGFloat
     /// Prepares a drag of the diagram when the user presses it. It gets the
     /// current drag, to reuse it.
@@ -580,7 +665,7 @@ struct SVGPreview: NSViewRepresentable {
         context.coordinator.zoomBinding = $zoom
         context.coordinator.onCopy = onCopy
         context.coordinator.makeDrag = makeDrag
-        context.coordinator.update(svg: svg, zoom: zoom)
+        context.coordinator.update(svg: svg, zoom: zoom, description: description)
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
@@ -591,15 +676,15 @@ struct SVGPreview: NSViewRepresentable {
         weak var previewView: DiagramMenuWebView?
         var makeDrag: (DiagramDrag?) -> DiagramDrag? = { _ in nil }
         private var isLoaded = false
-        private var desired: (svg: String, zoom: CGFloat) = ("", 0)
+        private var desired: (svg: String, zoom: CGFloat, description: String) = ("", 0, "Diagram")
         /// What the page shows, so the same SVG is not sent again.
-        private var shown: (svg: String, zoom: CGFloat)?
+        private var shown: (svg: String, zoom: CGFloat, description: String)?
 
-        func update(svg: String, zoom: CGFloat) {
-            desired = (svg, zoom)
+        func update(svg: String, zoom: CGFloat, description: String) {
+            desired = (svg, zoom, description)
             guard isLoaded, let webView else { return }
-            if shown?.svg != svg {
-                webView.callAsyncJavaScript("showDiagram(svg, zoom)", arguments: ["svg": svg, "zoom": Double(zoom)], in: nil, in: .page)
+            if shown?.svg != svg || shown?.description != description {
+                webView.callAsyncJavaScript("showDiagram(svg, zoom, description)", arguments: ["svg": svg, "zoom": Double(zoom), "description": description], in: nil, in: .page)
             } else if shown?.zoom != zoom {
                 webView.evaluateJavaScript("window.setZoom(\(Double(zoom)))")
             }
@@ -623,7 +708,7 @@ struct SVGPreview: NSViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             isLoaded = true
             shown = nil
-            update(svg: desired.svg, zoom: desired.zoom)
+            update(svg: desired.svg, zoom: desired.zoom, description: desired.description)
         }
     }
 }
@@ -636,6 +721,7 @@ extension DiagramAppearance {
 
 struct SettingsView: View {
     @AppStorage(DiagramAppearanceSetting.key) private var appearance = DiagramAppearanceSetting.system
+    @AppStorage(EditorTextSize.key) private var editorTextSize = 1.0
     @State private var cacheSize = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -644,6 +730,13 @@ struct SettingsView: View {
             }
             .fixedSize()
             Text("Applies to the preview and to diagrams in Markdown documents. Exports are always light.")
+                .font(.caption).foregroundStyle(.secondary)
+            Divider()
+            Picker("Editor text size:", selection: $editorTextSize) {
+                ForEach(EditorTextSize.sizes, id: \.scale) { Text($0.name).tag($0.scale) }
+            }
+            .fixedSize()
+            Text("Applies to the Markdown editor and the source editors.")
                 .font(.caption).foregroundStyle(.secondary)
             Divider()
             HStack {
