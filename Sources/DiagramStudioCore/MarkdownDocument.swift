@@ -51,12 +51,13 @@ package struct MarkdownDiagramParser {
             let codeStart = NSMaxRange(match.range)
             let candidates = closings[fence] ?? []
             var index = next[fence] ?? 0
-            // The code may be empty, but the newline before the closing comes after it.
-            while index < candidates.count, candidates[index].location - 1 < codeStart { index += 1 }
+            // The code may be empty. The closing may then follow the opening
+            // line directly, as in a fence that was just typed.
+            while index < candidates.count, candidates[index].location < codeStart { index += 1 }
             next[fence] = index
             guard index < candidates.count else { continue }
             let closing = candidates[index]
-            var codeEnd = closing.location - 1
+            var codeEnd = max(codeStart, closing.location - 1)
             if codeEnd > codeStart, text.character(at: codeEnd - 1) == 0x0D { codeEnd -= 1 }
             let range = NSRange(location: codeStart, length: codeEnd - codeStart)
             let blockRange = NSRange(location: match.range.location, length: NSMaxRange(closing) - match.range.location)

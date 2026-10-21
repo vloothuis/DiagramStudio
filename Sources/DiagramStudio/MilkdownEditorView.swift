@@ -359,7 +359,7 @@ private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
                     throw RendererError.renderFailed("The diagram image URL could not be decoded.")
                 }
                 let components = urlSchemeTask.request.url?.pathComponents ?? []
-                guard urlSchemeTask.request.url?.host == "render", components.count >= 3 else {
+                guard urlSchemeTask.request.url?.host == "render", components.count >= 2 else {
                     throw RendererError.renderFailed("The requested diagram renderer is not available.")
                 }
                 // A long source takes a while to read, so it is described off
@@ -404,9 +404,10 @@ private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
 
     private static func source(from url: URL?) -> String? {
         guard let url else { return nil }
-        guard url.host == "render", url.pathComponents.count >= 3 else { return nil }
+        guard url.host == "render", url.pathComponents.count >= 2 else { return nil }
+        // An empty diagram has an empty token, which URL drops from the path.
+        guard url.pathComponents.count >= 3 else { return "" }
         var token = url.pathComponents[2]
-        guard !token.isEmpty else { return nil }
         token = token.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         token += String(repeating: "=", count: (4 - token.count % 4) % 4)
         guard let data = Data(base64Encoded: token) else { return nil }

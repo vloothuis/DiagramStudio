@@ -2,7 +2,8 @@
 // nothing in it can run scripts or load other resources. The app calls
 // `showDiagram` with new SVG, the zoom and the description that VoiceOver
 // reads for the image, and `setZoom` with the zoom; zero fits the diagram
-// to the pane. ⌘-scroll zooms and reports the zoom to the app. The pane
+// to the pane. ⌘-scroll zooms and reports the zoom to the app, and Fit
+// reports the scale that it shows. The pane
 // takes the keyboard focus, so the arrow keys scroll a large diagram.
 
 const viewport = document.getElementById('viewport')
@@ -27,6 +28,8 @@ window.setZoom = (zoom) => {
   if (!size.width || !size.height) return
   scale = fitMode ? Math.min((viewport.clientWidth - 28) / size.width, (viewport.clientHeight - 28) / size.height) : zoom
   scale = Math.max(0.1, Math.min(scale, 4))
+  // The app's Zoom In and Zoom Out start from the scale that Fit shows.
+  if (fitMode) window.webkit?.messageHandlers?.fitScale?.postMessage(scale)
   image.style.width = `${size.width * scale}px`
   image.style.height = `${size.height * scale}px`
 }

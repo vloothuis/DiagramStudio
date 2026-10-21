@@ -218,6 +218,12 @@ frame="$(client document "{\"window\": $notes}" | field frame.0)"
 [[ "$frame" == "$notes_frame" ]] || fail "the window moved from x $notes_frame to $frame"
 [[ "$(client windows | field active)" == false ]] || fail "the app became active"
 
+# At launch the system can restore a window and open its file again. The
+# second document closes, so the file shows in one window.
+count="$(client open "{\"path\": \"$work/notes.md\", \"duplicate\": true}" | field documents)"
+[[ "$count" == 1 ]] || fail "notes.md is open in $count documents"
+echo "notes.md: opened twice, shown in one window"
+
 # Leave no windows for the next run.
 close_all
 quit

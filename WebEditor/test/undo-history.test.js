@@ -4,8 +4,8 @@ import { EditorState } from '@codemirror/state'
 import { history, redo, redoDepth, undo, undoDepth } from '@codemirror/commands'
 import { Schema } from '@milkdown/kit/prose/model'
 import { EditorState as ProseState } from '@milkdown/kit/prose/state'
-import { history as proseHistory, undo as proseUndo, undoDepth as proseUndoDepth } from '@milkdown/kit/prose/history'
-import { codeMirrorChangeName, createDiagramChanges, createUndoNames, proseMirrorChangeName } from '../src/undo-history.js'
+import { closeHistory, history as proseHistory, undo as proseUndo, undoDepth as proseUndoDepth } from '@milkdown/kit/prose/history'
+import { changeNameMeta, codeMirrorChangeName, commandChangeName, createDiagramChanges, createPendingName, createUndoNames, inputChangeName, keyChangeName, proseMirrorChangeName } from '../src/undo-history.js'
 
 // A CodeMirror editor without a view. It records the names of its changes
 // as the source editor does.
@@ -105,4 +105,72 @@ test('Changes from one visit to a diagram are one undo step', () => {
   assert.equal(code(), 'ABD')
   undoOnce()
   assert.equal(code(), 'A')
+})
+
+test('Paste, Cut, Edit > Delete and formatting have their own names', () => {
+  assert.equal(inputChangeName('insertFromPaste'), 'Paste')
+  assert.equal(inputChangeName('deleteByCut'), 'Cut')
+  assert.equal(inputChangeName('deleteContent'), 'Delete')
+  assert.equal(inputChangeName('deleteContentBackward'), '')
+  assert.equal(inputChangeName('insertText'), '')
+  assert.equal(keyChangeName({ metaKey: true, key: 'b' }), 'Bold')
+  assert.equal(keyChangeName({ metaKey: true, key: 'i' }), 'Italic')
+  assert.equal(keyChangeName({ metaKey: true, shiftKey: true, key: 'B' }), '')
+  assert.equal(keyChangeName({ ctrlKey: true, key: 'b' }), '')
+  assert.equal(commandChangeName('bold'), 'Bold')
+  assert.equal(commandChangeName('heading'), 'Paragraph Style')
+  assert.equal(commandChangeName('insertMermaid'), 'Insert Diagram')
+  assert.equal(commandChangeName('unknown'), '')
+})
+
+test('A pending name names the next change, and only that one', () => {
+  const later = []
+  const pending = createPendingName(action => later.push(action))
+  const state = ProseState.create({ schema })
+  pending.set('Paste')
+  assert.equal(proseMirrorChangeName(state.tr.insertText('x', 1), true, pending.take()), 'Paste')
+  assert.equal(proseMirrorChangeName(state.tr.insertText('y', 1), true, pending.take()), 'Typing')
+  // Without a change, the name ends after a moment.
+  pending.set('Bold')
+  later.forEach(action => action())
+  assert.equal(pending.take(), '')
+})
+
+// A Markdown editor without a view that names its steps as the app's
+// editor does: a named change closes the step before and after it.
+function namedMarkdownEditor() {
+  const names = createUndoNames()
+  const doc = schema.node('doc', null, [schema.node('paragraph', null, [schema.text('a')])])
+  let state = ProseState.create({ doc, plugins: [proseHistory()] })
+  const apply = (transaction, kind = 'edit') => {
+    const previousUndoDepth = proseUndoDepth(state)
+    state = state.apply(transaction)
+    names.record(kind, proseMirrorChangeName(transaction, true), { undoDepth: proseUndoDepth(state), redoDepth: 0, previousUndoDepth })
+  }
+  return {
+    type(text) { apply(state.tr.insertText(text, state.doc.content.size - 1)) },
+    paste(text) {
+      state = state.apply(closeHistory(state.tr))
+      apply(state.tr.insertText(text, state.doc.content.size - 1).setMeta(changeNameMeta, 'Paste'))
+      state = state.apply(closeHistory(state.tr))
+    },
+    undo() { proseUndo(state, transaction => apply(transaction, 'undo')) },
+    get text() { return state.doc.textContent },
+    get undoName() { return names.state(proseUndoDepth(state), 0).undoName },
+  }
+}
+
+test('A paste right after typing is its own undo step', () => {
+  const editor = namedMarkdownEditor()
+  editor.type('b')
+  editor.paste('PASTED')
+  assert.equal(editor.undoName, 'Paste')
+  editor.type('c')
+  assert.equal(editor.undoName, 'Typing')
+  editor.undo()
+  assert.equal(editor.text, 'abPASTED')
+  assert.equal(editor.undoName, 'Paste')
+  editor.undo()
+  assert.equal(editor.text, 'ab')
+  assert.equal(editor.undoName, 'Typing')
 })

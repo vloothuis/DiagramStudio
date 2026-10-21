@@ -95,6 +95,13 @@ struct DiagramDocumentTests {
         #expect(document.replacingCode(of: block, with: "B -> C") == "x\n```plantuml\nB -> C\n```\ny")
         #expect(DiagramDocument(text: "x", kind: .markdown).replacingCode(of: block, with: "B") == nil)
     }
+
+    @Test func fillsEmptyBlock() throws {
+        let document = DiagramDocument(text: "x\n```plantuml\n```\ny", kind: .markdown)
+        let block = try #require(MarkdownDiagramParser().parse(document.text).first)
+        #expect(document.replacingCode(of: block, with: "A -> B") == "x\n```plantuml\nA -> B\n```\ny")
+        #expect(document.replacingCode(of: block, with: "") == document.text)
+    }
 }
 
 @MainActor

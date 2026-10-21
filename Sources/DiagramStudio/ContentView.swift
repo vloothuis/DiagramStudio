@@ -14,6 +14,8 @@ struct ContentView: View {
     // when the app restores the window.
     /// The preview's zoom for this window. See `PreviewZoom`.
     @SceneStorage("previewZoom") private var previewZoom: Double = PreviewZoom.fit
+    /// The scale that the preview page fitted the diagram to, for zooming from Fit.
+    @State private var previewFitScale: CGFloat = PreviewZoom.actualSize
     /// The editor's scroll position and selection. See `EditorViewState`.
     @SceneStorage("editorViewState") private var editorViewState = ""
     /// The Markdown diagram that the inspector shows, or -1.
@@ -151,7 +153,7 @@ struct ContentView: View {
                     if let error = model.error {
                         ContentUnavailableView("Preview unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
                     } else if !model.svg.isEmpty {
-                        SVGPreview(svg: model.svg, description: model.previewDescription?.text ?? "Diagram", zoom: Binding(get: { CGFloat(previewZoom) }, set: { previewZoom = $0 }), makeDrag: { [model] current in
+                        SVGPreview(svg: model.svg, description: model.previewDescription?.text ?? "Diagram", zoom: Binding(get: { CGFloat(previewZoom) }, set: { previewZoom = $0 }), fitScale: $previewFitScale, makeDrag: { [model] current in
                             let diagram = model.copyableDiagram
                             return DiagramDrag.make(diagram, fileName: diagram.map { DiagramDragName.forFile($0, fileURL: model.fileURL) } ?? "", registry: model.registry, reusing: current)
                         }) { format in copyDiagram(model.copyableDiagram, as: format) }
@@ -314,8 +316,11 @@ struct ContentView: View {
             canCopyDiagram: model.copyableDiagram != nil,
             canPrint: model.printContent != nil,
             canShareDocument: model.fileURL != nil,
+            // Reading the text here would update the window on each edit.
+            canShareMarkdown: model.isMarkdownDocument,
             canReturnToDocument: isSelectionInspectorPresented,
             previewZoom: showsPreview ? CGFloat(previewZoom) : nil,
+            previewFitScale: previewFitScale,
             export: { exporter.export($0) },
             copyDiagram: { copyDiagram(model.copyableDiagram, as: .image) },
             pageSetup: { if let window = hostWindow.window { printer.runPageLayout(on: window) } },
@@ -342,6 +347,7 @@ struct ContentView: View {
         HostingWindowReader { window in
             hostWindow.window = window
             DispatchQueue.main.async {
+                if OpenDocuments.closeIfOpenTwice(hostWindow.document) { return }
                 adoptUntitledFileType()
                 watchFile()
             }
@@ -403,7 +409,8 @@ struct ContentView: View {
         adoptUntitledFileType()
         watchFile()
         #if DEBUG
-        DebugControlServer.register(hostWindow, model: model, previewZoom: { CGFloat(previewZoom) }, setPreviewZoom: { previewZoom = $0 })
+        DebugControlServer.register(hostWindow, model: model, previewZoom: { CGFloat(previewZoom) }, previewFitScale: { previewFitScale },
+                                    setPreviewZoom: { previewZoom = $0 })
         #endif
         restoreInspectedDiagram()
         model.renderDocument()
@@ -485,10 +492,10 @@ struct ContentView: View {
             }
             toolbarItem(.zoom) {
                 ControlGroup {
-                    Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: -1) } label: { Label("Zoom Out", systemImage: "minus.magnifyingglass") }
-                        .disabled(!showsPreview || !PreviewZoom.canZoomOut(previewZoom))
-                    Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: 1) } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
-                        .disabled(!showsPreview || !PreviewZoom.canZoomIn(previewZoom))
+                    Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: -1, fitScale: previewFitScale) } label: { Label("Zoom Out", systemImage: "minus.magnifyingglass") }
+                        .disabled(!showsPreview || !PreviewZoom.canZoomOut(previewZoom, fitScale: previewFitScale))
+                    Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: 1, fitScale: previewFitScale) } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
+                        .disabled(!showsPreview || !PreviewZoom.canZoomIn(previewZoom, fitScale: previewFitScale))
                 } label: {
                     Label(DocumentToolbarItem.zoom.title, systemImage: DocumentToolbarItem.zoom.symbol)
                 }
@@ -595,20 +602,20 @@ struct ContentView: View {
         toolbarItem(.print) { toolbarButton(.print) { printDocument() }.disabled(model.printContent == nil) }
     }
 
-    /// Share offers the document's file and the diagram that Copy Diagram
-    /// copies, in every window. See `DiagramSharer` for where the picker opens.
+    /// Share offers the document's file, a Markdown document as a PDF or
+    /// Word file, and the diagram that Copy Diagram copies, in every window. See `DiagramSharer` for where the picker opens.
     private var shareItem: some CustomizableToolbarContent {
         let actions = documentActions
         return toolbarItem(.share, placement: .primaryAction) {
             Menu {
-                ForEach(DiagramShare.Item.allCases, id: \.self) { item in
+                ForEach(DiagramShare.Item.available, id: \.self) { item in
                     Button(item.menuTitle) { share(item) }.disabled(!actions.canShare(item))
                 }
             } label: {
                 Label(DocumentToolbarItem.share.title, systemImage: DocumentToolbarItem.share.symbol)
             }
             .help(DocumentToolbarItem.share.help)
-            .disabled(!DiagramShare.Item.allCases.contains(where: actions.canShare))
+            .disabled(!DiagramShare.Item.available.contains(where: actions.canShare))
         }
     }
 
@@ -654,14 +661,14 @@ struct ContentView: View {
             .accessibilityLabel(model.error == nil ? "Preview, Live" : "Preview, Error")
             .accessibilityAddTraits(.isHeader)
             Spacer()
-            Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: -1) } label: { Image(systemName: "minus.magnifyingglass") }
-                .help("Zoom out").accessibilityLabel("Zoom Out").disabled(model.svg.isEmpty || !PreviewZoom.canZoomOut(previewZoom))
+            Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: -1, fitScale: previewFitScale) } label: { Image(systemName: "minus.magnifyingglass") }
+                .help("Zoom out").accessibilityLabel("Zoom Out").disabled(model.svg.isEmpty || !PreviewZoom.canZoomOut(previewZoom, fitScale: previewFitScale))
             Text(previewZoom <= 0 ? "Fit" : "\(Int(previewZoom * 100))%")
                 .font(.system(size: 10, design: .monospaced)).frame(minWidth: 38)
                 .accessibilityLabel("Zoom")
                 .accessibilityValue(previewZoom <= 0 ? "Fit" : "\(Int(previewZoom * 100)) percent")
-            Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: 1) } label: { Image(systemName: "plus.magnifyingglass") }
-                .help("Zoom in").accessibilityLabel("Zoom In").disabled(model.svg.isEmpty || !PreviewZoom.canZoomIn(previewZoom))
+            Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: 1, fitScale: previewFitScale) } label: { Image(systemName: "plus.magnifyingglass") }
+                .help("Zoom in").accessibilityLabel("Zoom In").disabled(model.svg.isEmpty || !PreviewZoom.canZoomIn(previewZoom, fitScale: previewFitScale))
             Button("Fit") { previewZoom = PreviewZoom.fit }.help("Fit diagram to preview pane").disabled(model.svg.isEmpty)
             Button("100%") { previewZoom = PreviewZoom.actualSize }.help("Show diagram at actual size").disabled(model.svg.isEmpty)
         }
@@ -714,6 +721,8 @@ struct SVGPreview: NSViewRepresentable {
     /// What VoiceOver reads for the diagram; see `DiagramDescription`.
     var description = "Diagram"
     @Binding var zoom: CGFloat
+    /// The scale that the page fitted the diagram to, which it reports.
+    @Binding var fitScale: CGFloat
     /// Prepares a drag of the diagram when the user presses it. It gets the
     /// current drag, to reuse it.
     var makeDrag: (DiagramDrag?) -> DiagramDrag? = { _ in nil }
@@ -724,6 +733,7 @@ struct SVGPreview: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(context.coordinator, name: "zoom")
+        configuration.userContentController.add(context.coordinator, name: "fitScale")
         configuration.userContentController.add(context.coordinator, name: "diagramPress")
         let view = DiagramMenuWebView(frame: .zero, configuration: configuration)
         view.copyAction = { [weak coordinator = context.coordinator] in coordinator?.onCopy }
@@ -740,6 +750,7 @@ struct SVGPreview: NSViewRepresentable {
     }
     func updateNSView(_ view: WKWebView, context: Context) {
         context.coordinator.zoomBinding = $zoom
+        context.coordinator.fitScaleBinding = $fitScale
         context.coordinator.onCopy = onCopy
         context.coordinator.makeDrag = makeDrag
         context.coordinator.update(svg: svg, zoom: zoom, description: description)
@@ -749,6 +760,7 @@ struct SVGPreview: NSViewRepresentable {
         weak var webView: WKWebView?
         var page: URL?
         var zoomBinding: Binding<CGFloat>?
+        var fitScaleBinding: Binding<CGFloat>?
         var onCopy: ((DiagramClipboard.Format) -> Void)?
         weak var previewView: DiagramMenuWebView?
         var makeDrag: (DiagramDrag?) -> DiagramDrag? = { _ in nil }
@@ -774,8 +786,11 @@ struct SVGPreview: NSViewRepresentable {
                 previewView.pendingDrag = makeDrag(previewView.pendingDrag)
                 return
             }
-            guard message.name == "zoom", let number = message.body as? NSNumber else { return }
-            zoomBinding?.wrappedValue = CGFloat(number.doubleValue)
+            guard let number = message.body as? NSNumber else { return }
+            if message.name == "zoom" { zoomBinding?.wrappedValue = CGFloat(number.doubleValue) }
+            if message.name == "fitScale", fitScaleBinding?.wrappedValue != CGFloat(number.doubleValue) {
+                fitScaleBinding?.wrappedValue = CGFloat(number.doubleValue)
+            }
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {

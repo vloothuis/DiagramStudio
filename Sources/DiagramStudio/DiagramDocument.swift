@@ -78,6 +78,10 @@ struct DiagramDocument: Equatable {
     func replacingCode(of block: MarkdownDiagramBlock, with code: String) -> String? {
         let nsText = text as NSString
         guard NSMaxRange(block.range) <= nsText.length else { return nil }
-        return nsText.replacingCharacters(in: block.range, with: code)
+        // In an empty block the closing fence may follow the opening line
+        // directly. New code then needs its own line.
+        let atClosing = block.range.length == 0 && block.range.location < nsText.length
+            && ![0x0A, 0x0D].contains(nsText.character(at: block.range.location))
+        return nsText.replacingCharacters(in: block.range, with: atClosing && !code.isEmpty ? code + "\n" : code)
     }
 }

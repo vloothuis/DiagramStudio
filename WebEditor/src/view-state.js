@@ -32,12 +32,16 @@ export function createViewStateReporter(read, report, delay = 250, schedule = se
 
 // Scrolls `scroller` to `scrollTop`. Diagrams load after the text and change
 // the height of the page, so the position is set again as images load, until
-// the user scrolls, types or clicks, or a few seconds have passed.
+// the user scrolls, types or clicks, or a few seconds have passed. An editor
+// may also measure its lines after the first layout, which changes the
+// height too, so the position is set again while the height changes.
 // Image load events do not reach the window, so the document listens.
 export function holdScrollPosition(scroller, scrollTop, target = document) {
-  const apply = () => { scroller.scrollTop = scrollTop }
+  let stopped = false
+  const apply = () => { if (!stopped) scroller.scrollTop = scrollTop }
   const inputs = ['wheel', 'keydown', 'mousedown']
   const stop = () => {
+    stopped = true
     target.removeEventListener('load', apply, true)
     for (const name of inputs) target.removeEventListener(name, stop, true)
   }
@@ -46,4 +50,16 @@ export function holdScrollPosition(scroller, scrollTop, target = document) {
   setTimeout(stop, 4000)
   apply()
   requestAnimationFrame(apply)
+  // Timers, not animation frames, as a window in the background may get no
+  // frames.
+  let height = scroller.scrollHeight
+  const watch = () => {
+    if (stopped) return
+    if (scroller.scrollHeight !== height || scroller.scrollTop !== scrollTop) {
+      height = scroller.scrollHeight
+      apply()
+    }
+    setTimeout(watch, 50)
+  }
+  setTimeout(watch, 50)
 }

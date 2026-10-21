@@ -15,6 +15,14 @@ export function diagramCardLabel(description, failed) {
   return failed ? `${description.label}, could not be rendered` : description.text
 }
 
+// The name of a card with no source yet, and the text that it shows.
+export function emptyDiagramLabel(language) {
+  return `Empty ${fallbackDiagramLabel(language)}`
+}
+export function emptyDiagramText(language) {
+  return `${emptyDiagramLabel(language)}. Click to edit.`
+}
+
 // The id of the hidden text that tells what a card does.
 export const diagramCardHintID = 'diagram-card-hint'
 export const diagramCardHint = 'Opens the diagram source in the inspector.'

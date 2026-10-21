@@ -3,9 +3,9 @@ import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/classic.css'
 import { SchemaReady, commandsCtx, editorViewCtx, editorViewOptionsCtx, parserCtx, prosePluginsCtx } from '@milkdown/kit/core'
-import { isHistoryTransaction, redo as proseRedo, redoDepth as proseRedoDepth, undo as proseUndo, undoDepth as proseUndoDepth } from '@milkdown/kit/prose/history'
+import { closeHistory, isHistoryTransaction, redo as proseRedo, redoDepth as proseRedoDepth, undo as proseUndo, undoDepth as proseUndoDepth } from '@milkdown/kit/prose/history'
 import { keymap as proseKeymap } from '@milkdown/kit/prose/keymap'
-import { Plugin, TextSelection } from '@milkdown/kit/prose/state'
+import { NodeSelection, Plugin, TextSelection } from '@milkdown/kit/prose/state'
 import { $view, replaceAll } from '@milkdown/kit/utils'
 import {
   addBlockTypeCommand,
@@ -39,7 +39,7 @@ import {
 } from '@milkdown/kit/preset/gfm'
 import { wrapInHeadingCommand } from '@milkdown/kit/preset/commonmark'
 import './style.css'
-import { Compartment, EditorSelection, EditorState, StateEffect, StateField } from '@codemirror/state'
+import { Annotation, Compartment, EditorSelection, EditorState, StateEffect, StateField } from '@codemirror/state'
 import { EditorView, Decoration, keymap, lineNumbers, highlightActiveLine, highlightSpecialChars, placeholder, drawSelection } from '@codemirror/view'
 import { autocompletion } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands'
@@ -51,11 +51,13 @@ import { plantUMLCompletions, snippetText, templates } from './plantuml-completi
 import { mermaidCompletions, mermaidTemplates, mermaidTokenizer } from './mermaid-language.js'
 import { matchHeading, sectionAt } from './outline.js'
 import { codeMirrorKillKeymap, createKillRing, proseMirrorKillBindings } from './kill-ring.js'
-import { codeMirrorChangeName, createDiagramChanges, createUndoNames, proseMirrorChangeName } from './undo-history.js'
+import { codeMirrorChangeName, commandChangeName, createDiagramChanges, createPendingName, createUndoNames, inputChangeName, keyChangeName, proseMirrorChangeName } from './undo-history.js'
 import { createViewStateReporter, holdScrollPosition, normalizeViewState } from './view-state.js'
 import { createFindQuery, createFinder } from './find-bar.js'
 import { findInMarkdown, markdownFindStatus, markdownQuery, markdownSearch, replaceAllInMarkdown, replaceInMarkdown, setMarkdownQuery } from './markdown-find.js'
-import { diagramCardHint, diagramCardHintID, diagramCardLabel, fallbackDiagramLabel } from './accessibility.js'
+import { diagramCardHint, diagramCardHintID, diagramCardLabel, emptyDiagramLabel, emptyDiagramText, fallbackDiagramLabel } from './accessibility.js'
+import { diagramBlockPlugins } from './diagram-blocks.js'
+import { typingStylePlugin } from './typing-style.js'
 
 let crepe
 let markdown = ''
@@ -157,7 +159,7 @@ function sourceEditorState(source, selection) {
       // automatic substitutions such as smart quotes in its text.
       // Edit > Find shows the shared find bar as CodeMirror's search panel.
       // The menu has the Find keys, so the page leaves them to it.
-      lineNumbers(), history(), sourceSearch, keymap.of([...codeMirrorKillKeymap(killRing), ...sourceSearchKeymap, ...defaultKeymap, ...historyKeymap]),
+      lineNumbers(), history(), sourceSearch, sourceNamedChanges, keymap.of([...codeMirrorKillKeymap(killRing), ...sourceSearchKeymap, ...defaultKeymap, ...historyKeymap]),
       highlightSpecialChars(), highlightActiveLine(), diagnosticLineField, lintGutter(),
       // The standard completion keys: Ctrl-Space opens the list, Return
       // accepts, Escape closes, and Tab moves between snippet fields. Snippet
@@ -173,7 +175,7 @@ function sourceEditorState(source, selection) {
         const isUserEvent = event => update.transactions.some(transaction => transaction.isUserEvent(event))
         const kind = isUserEvent('undo') ? 'undo' : isUserEvent('redo') ? 'redo' : 'edit'
         const change = update.transactions.find(transaction => transaction.docChanged)
-        undoNames.record(kind, codeMirrorChangeName(change), { undoDepth: undoDepth(update.state), redoDepth: redoDepth(update.state), previousUndoDepth: undoDepth(update.startState) })
+        undoNames.record(kind, change.annotation(sourceChangeName) ?? codeMirrorChangeName(change), { undoDepth: undoDepth(update.state), redoDepth: redoDepth(update.state), previousUndoDepth: undoDepth(update.startState) })
         notify('diagramSourceChanged', { index: sourceEditorIndex, source: update.state.sliceDoc(), isUndoOrRedo: kind !== 'edit' })
         reportUndoState(undoNames.state(undoDepth(update.state), redoDepth(update.state)))
       }),
@@ -257,8 +259,38 @@ const sourceSearch = [
   }),
   EditorState.transactionExtender.of(transaction => transaction.isUserEvent('input.replace') ? { annotations: isolateHistory.of('full') } : null),
 ]
+
+// Edit > Delete in the source editor. WebKit deletes the selection with a
+// `deleteContent` input event, which CodeMirror reads as an ordinary
+// deletion. The change gets the name Delete. It is its own undo step, as
+// Paste and Cut are, so typing just before or after it is not undone with it.
+const sourceDeleteName = createPendingName()
+const sourceChangeName = Annotation.define()
+const sourceNamedChanges = [
+  EditorView.domEventHandlers({
+    beforeinput(event) { if (inputChangeName(event.inputType) === 'Delete') sourceDeleteName.set('Delete') },
+  }),
+  EditorState.transactionExtender.of((transaction) => {
+    if (!transaction.docChanged || transaction.isUserEvent('undo') || transaction.isUserEvent('redo')) return null
+    const name = sourceDeleteName.take()
+    if (name) return { annotations: [isolateHistory.of('full'), sourceChangeName.of(name)] }
+    return transaction.isUserEvent('input.paste') || transaction.isUserEvent('delete.cut') ? { annotations: isolateHistory.of('full') } : null
+  }),
+]
 // The Edit menu has ⌘F, ⌘G and ⇧⌘G, and the find bar handles Escape.
-const sourceSearchKeymap = searchKeymap.filter(binding => !['Mod-f', 'Mod-g', 'F3', 'Escape'].includes(binding.key))
+const sourceSearchKeymap = [
+  ...searchKeymap.filter(binding => !['Mod-f', 'Mod-g', 'F3', 'Escape'].includes(binding.key)),
+  { key: 'Mod-e', run: () => useSelectionForFind(sourceFinder) },
+]
+
+// Edit > Use Selection for Find (⌘E). The page handles the key itself, so
+// it works however the key reaches the web view, and shares the selection
+// on the find pasteboard through the app.
+function useSelectionForFind(finder) {
+  const search = finder?.perform('useSelection')
+  if (search) notify('findString', search)
+  return true
+}
 
 function initializeSourceEditor() {
   // VoiceOver names the web view after the page's title.
@@ -290,11 +322,13 @@ function initializeSourceEditor() {
           holdScrollPosition(sourceEditor.scrollDOM, restored.scrollTop)
         }
       } else if (typeof payload.source === 'string') {
-        const scrollTop = sourceEditor.scrollDOM.scrollTop
+        // The snapshot keeps the top line in place. A new state starts with
+        // estimated line heights, so a scroll offset alone would move it.
+        const scroll = sourceEditor.scrollSnapshot()
         const head = Math.min(sourceEditor.state.selection.main.head, payload.source.length)
         sourceEditor.setState(sourceEditorState(payload.source, switched ? undefined : EditorSelection.cursor(head)))
         if (switched) sourceEditor.focus()
-        else sourceEditor.scrollDOM.scrollTop = scrollTop
+        else sourceEditor.dispatch({ effects: scroll })
       }
       if (typeof payload.source === 'string') {
         undoNames.reset()
@@ -335,15 +369,38 @@ let commandKeyDown = false
 // Prepares the changes that the diagram inspector makes.
 const diagramChange = createDiagramChanges()
 
+// The name that the next change of the Markdown editor gets, such as Paste.
+const pendingChangeName = createPendingName()
+
+// Gives the next change a name and its own undo step: the step before it
+// ends now, and markdownUndoPlugin ends the named step after the change.
+function nameNextChange(view, name) {
+  pendingChangeName.set(name)
+  view.dispatch(closeHistory(view.state.tr))
+}
+
 // Names the Markdown editor's undo steps and reports them to the app. It
-// comes before the key maps, so it sees a key before they handle it.
+// comes before the key maps, so it sees a key before they handle it. Paste,
+// Cut, Edit > Delete and the formatting commands are steps of their own, as
+// in TextEdit, so a paste right after typing is not undone with the typing.
 function markdownUndoPlugin() {
   return new Plugin({
     props: {
-      handleKeyDown(_view, event) {
+      handleKeyDown(view, event) {
         commandKeyDown = event.metaKey || event.ctrlKey
         queueMicrotask(() => { commandKeyDown = false })
+        const name = keyChangeName(event)
+        if (name) nameNextChange(view, name)
         return false
+      },
+      handleDOMEvents: {
+        paste(view) { nameNextChange(view, 'Paste'); return false },
+        cut(view) { nameNextChange(view, 'Cut'); return false },
+        beforeinput(view, event) {
+          const name = inputChangeName(event.inputType)
+          if (name) nameNextChange(view, name)
+          return false
+        },
       },
     },
     appendTransaction(transactions, oldState, newState) {
@@ -354,8 +411,12 @@ function markdownUndoPlugin() {
       const isHistory = transactions.some(isHistoryTransaction)
       const kind = !isHistory ? 'edit' : undoDepth < proseUndoDepth(oldState) ? 'undo' : 'redo'
       changedByHistory ||= isHistory
-      undoNames.record(kind, proseMirrorChangeName(change, !commandKeyDown), { undoDepth, redoDepth, previousUndoDepth: proseUndoDepth(oldState) })
+      const name = proseMirrorChangeName(change, !commandKeyDown, isHistory ? '' : pendingChangeName.take())
+      undoNames.record(kind, name, { undoDepth, redoDepth, previousUndoDepth: proseUndoDepth(oldState) })
       reportUndoState(undoNames.state(undoDepth, redoDepth))
+      // Typing after a named change starts a new step. The changes of one
+      // visit to a diagram stay one step.
+      if (!isHistory && name && name !== 'Typing' && name !== 'Diagram Change') return closeHistory(newState.tr)
     },
   })
 }
@@ -393,6 +454,9 @@ function diagramLanguage(node) {
   const language = String(node.attrs.language || '').toLowerCase()
   return diagramLanguages.includes(language) ? language : null
 }
+
+// Whether a node is a diagram block, which shows as a card.
+const isDiagramBlock = node => node.type.name === 'code_block' && diagramLanguage(node) !== null
 
 // Numbers the cards, for the ids of their error messages.
 let nextCardID = 0
@@ -436,12 +500,86 @@ function withCard(url, action, attempt = 0) {
   else if (attempt < 60) setTimeout(() => withCard(url, action, attempt + 1), 50)
 }
 
+// How long a diagram waits after the last change to its source before it
+// renders again. Typing in the inspector then renders once per pause.
+const diagramRenderDelay = 400
+
+// Set while a card selects itself, so the focus that moves to the editor
+// does not end the focus on the diagram.
+let selectingCard = false
+
 function makeCodeBlockView() {
-  return (node, _view, getPos) => {
+  return (node, view, getPos) => {
     const isDiagram = diagramLanguage(node) !== null
     const dom = document.createElement(isDiagram ? 'div' : 'pre')
     let contentDOM
     let currentNode = node
+    // The source that the card shows or loads, the URL that loads before it
+    // replaces the shown image, and the timer of the next render.
+    let shownSource = null
+    let pendingURL = null
+    let renderTimer = 0
+
+    const cardIndex = () => [...document.querySelectorAll('.plantuml-card')].indexOf(dom)
+    const clearError = () => {
+      dom.querySelector('.plantuml-error').hidden = true
+      dom.querySelector('.plantuml-error-indicator').hidden = true
+      dom.classList.remove('has-error', 'source-edited')
+      delete dom.dataset.diagramError
+      delete dom.dataset.diagramErrorLine
+    }
+    // Shows the current source: a placeholder when it is empty, or else its
+    // image. A new image loads first, so the card keeps the last image until
+    // the new one is ready and does not flash or change its height.
+    const showSource = () => {
+      clearTimeout(renderTimer)
+      renderTimer = 0
+      const source = currentNode.textContent
+      const language = diagramLanguage(currentNode)
+      if (source === shownSource) return
+      shownSource = source
+      const image = dom.querySelector('img')
+      const placeholder = dom.querySelector('.plantuml-placeholder')
+      if (source.trim() === '') {
+        pendingURL = null
+        image.hidden = true
+        image.removeAttribute('src')
+        placeholder.textContent = emptyDiagramText(language)
+        placeholder.hidden = false
+        clearError()
+        dom.setAttribute('aria-label', emptyDiagramLabel(language))
+        dom.setAttribute('aria-describedby', diagramCardHintID)
+        return
+      }
+      const url = isDiagramStudioApp ? diagramImageURL(source, language) : browserPlaceholder
+      const swap = () => {
+        pendingURL = null
+        placeholder.hidden = true
+        image.hidden = false
+        image.src = url
+        clearError()
+        describeKnownCard(dom, url, language)
+      }
+      if (!image.getAttribute('src') || !isDiagramStudioApp) return swap()
+      pendingURL = url
+      const loader = new Image()
+      loader.onload = loader.onerror = () => { if (pendingURL === url) swap() }
+      loader.src = url
+    }
+    // Selects the card's diagram as a whole, like a selected image, so that
+    // Delete, Backspace, Cut and Copy act on it.
+    const selectCard = () => {
+      const pos = typeof getPos === 'function' ? getPos() : undefined
+      if (pos == null || !view.editable) return
+      const { selection } = view.state
+      if (selection instanceof NodeSelection && selection.from === pos) return
+      selectingCard = true
+      try {
+        view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)))
+      } finally {
+        setTimeout(() => { selectingCard = false })
+      }
+    }
 
     if (isDiagram) {
       // VoiceOver reads the card as a button named after the diagram, which
@@ -457,6 +595,12 @@ function makeCodeBlockView() {
       image.alt = label
       image.loading = 'lazy'
       dom.append(image)
+      // An empty diagram, as just after typing its fence, shows this text
+      // instead of an image.
+      const placeholder = document.createElement('div')
+      placeholder.className = 'plantuml-placeholder'
+      placeholder.hidden = true
+      dom.append(placeholder)
       const errorMessage = document.createElement('div')
       errorMessage.className = 'plantuml-error'
       errorMessage.id = `diagram-error-${nextCardID += 1}`
@@ -473,7 +617,8 @@ function makeCodeBlockView() {
       errorIndicator.innerHTML = '<span aria-hidden="true">⚠</span> Diagram failed to render · Open source'
       errorIndicator.addEventListener('click', event => {
         event.stopPropagation()
-        const index = [...document.querySelectorAll('.plantuml-card')].indexOf(dom)
+        selectCard()
+        const index = cardIndex()
         if (index >= 0) notify('diagramFocus', index)
       })
       dom.append(errorIndicator)
@@ -481,8 +626,11 @@ function makeCodeBlockView() {
       sourceHost.className = 'plantuml-source-editor'
       sourceHost.hidden = true
       dom.append(sourceHost)
+      // The focus on a card, by a click or the Tab key, selects its diagram.
+      dom.addEventListener('focus', selectCard)
       dom.addEventListener('click', () => {
-        const index = [...document.querySelectorAll('.plantuml-card')].indexOf(dom)
+        selectCard()
+        const index = cardIndex()
         if (index >= 0) notify('diagramFocus', index)
       })
       // The app replaces WebKit's menu with its copy commands for this diagram.
@@ -494,7 +642,7 @@ function makeCodeBlockView() {
       // PNG, PDF and a file instead. A diagram that failed does not drag.
       image.addEventListener('mousedown', (event) => {
         if (event.button !== 0) return
-        const index = [...document.querySelectorAll('.plantuml-card')].indexOf(dom)
+        const index = cardIndex()
         const rendered = !dom.classList.contains('has-error') && index >= 0
         notify('diagramPress', rendered ? { source: currentNode.textContent, renderer: diagramLanguage(currentNode), index } : null)
       })
@@ -503,7 +651,8 @@ function makeCodeBlockView() {
         else event.dataTransfer.effectAllowed = 'copy'
       })
       // Return and Space open the diagram, as a click does. Escape ends the
-      // focus on it and closes the inspector.
+      // focus on it and closes the inspector. Other keys go to the editor,
+      // which acts on the selected diagram, as Delete removes it.
       dom.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
@@ -513,10 +662,7 @@ function makeCodeBlockView() {
           notify('diagramBlur', true)
         }
       })
-      image.src = isDiagramStudioApp
-        ? diagramImageURL(currentNode.textContent, diagramLanguage(currentNode))
-        : browserPlaceholder
-      describeKnownCard(dom, image.src, diagramLanguage(currentNode))
+      showSource()
       // The native renderer returns an SVG image for both success and failure.
       // An <img> load event therefore cannot tell whether the diagram rendered;
       // clearing errors here can race with (or hide) a real render failure.
@@ -535,30 +681,32 @@ function makeCodeBlockView() {
       contentDOM,
       update(updatedNode) {
         if (updatedNode.type !== currentNode.type || (diagramLanguage(updatedNode) !== null) !== isDiagram) return false
+        const languageChanged = diagramLanguage(updatedNode) !== diagramLanguage(currentNode)
         currentNode = updatedNode
-        if (isDiagram) {
-          const image = dom.querySelector('img')
-          const nextURL = isDiagramStudioApp
-            ? diagramImageURL(currentNode.textContent, diagramLanguage(currentNode))
-            : browserPlaceholder
-          if (image && image.src !== nextURL) {
-            image.src = nextURL
-            // This error belongs to the previous source. A failure for the new
-            // URL will add it back through reportDiagramError.
-            dom.querySelector('.plantuml-error').hidden = true
-            dom.querySelector('.plantuml-error-indicator').hidden = true
-            dom.classList.remove('has-error', 'source-edited')
-            delete dom.dataset.diagramError
-            delete dom.dataset.diagramErrorLine
-            describeKnownCard(dom, nextURL, diagramLanguage(currentNode))
-          }
+        if (isDiagram && (currentNode.textContent !== shownSource || languageChanged)) {
+          if (languageChanged) shownSource = null
+          // The card renders once the source has not changed for a moment.
+          clearTimeout(renderTimer)
+          renderTimer = setTimeout(showSource, diagramRenderDelay)
         }
         return true
       },
       selectNode() { dom.classList.add('selected') },
       deselectNode() { dom.classList.remove('selected') },
-      stopEvent(event) { return isDiagram && dom.contains(event.target) },
-      ignoreMutation(mutation) { return isDiagram && (mutation.type === 'selection' || mutation.target === dom || mutation.target === dom.querySelector('.plantuml-error')) },
+      stopEvent(event) {
+        if (!isDiagram || !dom.contains(event.target)) return false
+        // The editor handles keys on a card, except the ones that open and close it.
+        if (event.type.startsWith('key')) return ['Enter', ' ', 'Escape'].includes(event.key)
+        return true
+      },
+      ignoreMutation(mutation) { return isDiagram && (mutation.type === 'selection' || dom.contains(mutation.target)) },
+      destroy() {
+        clearTimeout(renderTimer)
+        pendingURL = null
+        // A card that had the focus, as when Delete removed it, gives the
+        // focus back to the editor.
+        if (isDiagram && dom.contains(document.activeElement)) setTimeout(() => view.focus())
+      },
     }
   }
 }
@@ -603,7 +751,7 @@ const reportMarkdownViewState = createViewStateReporter(markdownViewState, json 
 // stays at the top of the window, so the editor keeps matches below it.
 let markdownFinder = null
 function createMarkdownFinder() {
-  const isDiagram = node => node.type.name === 'code_block' && diagramLanguage(node) !== null
+  const isDiagram = isDiagramBlock
   const withView = action => crepe.editor.action(ctx => action(ctx.get(editorViewCtx)))
   let query = markdownQuery(createFindQuery(), isDiagram)
   let bar = null
@@ -744,7 +892,7 @@ async function initialize() {
   crepe.editor.use((ctx) => async () => {
     await ctx.wait(SchemaReady)
     // WebKit handles the other Emacs-style keys of Cocoa text, such as ⌃T and ⌃O.
-    ctx.update(prosePluginsCtx, plugins => [markdownUndoPlugin(), proseKeymap(proseMirrorKillBindings(killRing)), markdownSearch(), ...plugins, new Plugin({
+    ctx.update(prosePluginsCtx, plugins => [markdownUndoPlugin(), typingStylePlugin(), ...diagramBlockPlugins(isDiagramBlock), proseKeymap({ ...proseMirrorKillBindings(killRing), 'Mod-e': () => useSelectionForFind(markdownFinder) }), markdownSearch(), ...plugins, new Plugin({
       view: () => ({
         update: (view, previous) => {
           reportFormattingState(ctx)
@@ -769,7 +917,7 @@ async function initialize() {
   document.body.append(hint)
   // A click or keyboard focus anywhere outside a diagram ends the focus on a diagram.
   const blurDiagram = (event) => {
-    if (!event.target.closest?.('.plantuml-card')) notify('diagramBlur', true)
+    if (!selectingCard && !event.target.closest?.('.plantuml-card')) notify('diagramBlur', true)
   }
   document.addEventListener('mousedown', blurDiagram)
   // A press outside a diagram's image leaves drags to WebKit, such as a drag of selected text.
@@ -846,7 +994,12 @@ async function initialize() {
     // The app reports each render with the image's URL and the diagram's
     // description. A failed render shows the error on the card.
     reportDiagramError(payload) {
-      rememberDiagram(payload.url, payload.description, true)
+      // A diagram that fails before the app can describe it is named after
+      // its language.
+      const language = /^diagramstudio:\/\/render\/([^/]+)/.exec(payload.url)?.[1]
+      const fallback = fallbackDiagramLabel(language)
+      const description = payload.description ?? { label: fallback, text: fallback }
+      rememberDiagram(payload.url, description, true)
       withCard(payload.url, (card, index) => {
         const message = card.querySelector('.plantuml-error')
         message.textContent = payload.message
@@ -858,7 +1011,7 @@ async function initialize() {
         card.classList.add('has-error')
         card.dataset.diagramError = payload.message
         card.dataset.diagramErrorLine = payload.line || ''
-        if (payload.description) describeCard(card, payload.description, true)
+        describeCard(card, description, true)
         notify('diagramRenderFailed', { index, message: payload.message, line: payload.line || null })
       })
     },
@@ -945,6 +1098,8 @@ async function initialize() {
         const commands = ctx.get(commandsCtx)
         const view = ctx.get(editorViewCtx)
         const node = (schema) => schema.type(ctx)
+        const changeName = commandChangeName(name)
+        if (changeName) nameNextChange(view, changeName)
         switch (name) {
           case 'bold': commands.call(toggleStrongCommand.key); break
           case 'italic': commands.call(toggleEmphasisCommand.key); break

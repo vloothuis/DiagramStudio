@@ -109,6 +109,27 @@ func open(_ text: String) {
     spin(0.3)
 }
 
+/// Selects characters of the first line or paragraph.
+func select(_ from: Int, _ to: Int) {
+    if mode == "code" {
+        _ = js("const view = document.querySelector('.cm-content').cmTile.root.view; view.focus(); view.dispatch({selection: {anchor: \(from), head: \(to)}})")
+    } else {
+        _ = js("const root = document.querySelector('.ProseMirror'); root.focus(); const text = root.querySelector('p').firstChild; getSelection().setBaseAndExtent(text, \(from), text, \(to))")
+    }
+    spin(0.2)
+}
+
+/// Sends a paste or cut event with its own data to the editor, as WebKit
+/// does for Edit > Paste and Edit > Cut, without the general pasteboard.
+func clipboard(_ type: String, _ text: String = "") {
+    let target = mode == "code" ? ".cm-content" : ".ProseMirror"
+    _ = js("""
+    const data = new DataTransfer(); data.setData('text/plain', \(json(text)));
+    document.querySelector('\(target)').dispatchEvent(new ClipboardEvent('\(type)', { clipboardData: data, bubbles: true, cancelable: true }));
+    """)
+    spin(0.2)
+}
+
 /// The editor's text. The Markdown editor's text is what it last reported,
 /// or the opened text. It reports changes after a short delay.
 var text: String {
@@ -167,6 +188,36 @@ for editor in ["code", "markdown"] {
     check("opening the same text again starts a new history", menu, "- / -")
     press("cmd+z")
     check("⌘Z after reopening keeps the text", text, "helloabc")
+
+    // Named steps. The paste and the cut come as DOM events with their own
+    // data, so the check does not touch the user's clipboard.
+    open("hello")
+    press("a")
+    clipboard("paste", "P")
+    check("a paste right after typing is named Paste", menu, "Undo Paste / -")
+    press("c")
+    check("typing after a paste is named Typing", menu, "Undo Typing / -")
+    press("cmd+z")
+    check("⌘Z undoes only the typing after the paste", text, "helloaP")
+    check("the paste is the step before", menu, "Undo Paste / Redo Typing")
+    press("cmd+z")
+    check("⌘Z then undoes the paste", text, "helloa")
+    select(1, 3)
+    clipboard("cut")
+    check("a cut is named Cut", menu, "Undo Cut / -")
+    select(0, 1)
+    NSApp.sendAction(NSSelectorFromString("delete:"), to: webView, from: nil)
+    spin(0.2)
+    check("Edit > Delete is named Delete", text, "loa")
+    check("Edit > Delete is named Delete", menu, "Undo Delete / -")
+    if editor == "markdown" {
+        select(0, 2)
+        press("cmd+b")
+        check("⌘B on a selection is named Bold", menu, "Undo Bold / -")
+        _ = js("window.diagramStudio.command('italic')")
+        spin(0.2)
+        check("the toolbar's Italic is named Italic", menu, "Undo Italic / -")
+    }
 }
 
 // Diagram inspector changes reach the Markdown editor one by one. A visit to
