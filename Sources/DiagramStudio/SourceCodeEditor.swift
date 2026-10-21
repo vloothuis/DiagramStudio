@@ -36,6 +36,8 @@ struct SourceCodeEditor: NSViewRepresentable {
     var viewState = ""
     /// Called with the scroll position and selection when they change. See `EditorViewState`.
     var onViewState: ((String) -> Void)? = nil
+    /// The editor's text size, as a factor of the page's size; see `EditorTextSize`.
+    var textScale = 1.0
     /// Called with the edited text, and whether the edit was an undo or redo.
     let onChange: (_ text: String, _ isUndoOrRedo: Bool) -> Void
 
@@ -50,6 +52,7 @@ struct SourceCodeEditor: NSViewRepresentable {
         configuration.userContentController.add(context.coordinator, name: "findString")
         let webView = SourceEditorWebView(frame: .zero, configuration: configuration)
         webView.setValue(false, forKey: "drawsBackground")
+        if textScale != 1 { webView.pageZoom = textScale }
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
         if let page = WebPagePolicy.bundledPage("Milkdown") {
@@ -65,6 +68,7 @@ struct SourceCodeEditor: NSViewRepresentable {
     func updateNSView(_ webView: SourceEditorWebView, context: Context) {
         context.coordinator.onChange = onChange
         context.coordinator.onViewState = onViewState
+        if webView.pageZoom != textScale { webView.pageZoom = textScale }
         context.coordinator.offerViewState(viewState)
         context.coordinator.update(text: text, id: textID, historyID: historyID, language: language, diagnostic: diagnostic)
     }

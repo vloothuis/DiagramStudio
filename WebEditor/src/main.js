@@ -2,7 +2,7 @@ import './page-errors.js'
 import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/classic.css'
-import { SchemaReady, commandsCtx, editorViewCtx, parserCtx, prosePluginsCtx } from '@milkdown/kit/core'
+import { SchemaReady, commandsCtx, editorViewCtx, editorViewOptionsCtx, parserCtx, prosePluginsCtx } from '@milkdown/kit/core'
 import { isHistoryTransaction, redo as proseRedo, redoDepth as proseRedoDepth, undo as proseUndo, undoDepth as proseUndoDepth } from '@milkdown/kit/prose/history'
 import { keymap as proseKeymap } from '@milkdown/kit/prose/keymap'
 import { Plugin, TextSelection } from '@milkdown/kit/prose/state'
@@ -55,6 +55,7 @@ import { codeMirrorChangeName, createDiagramChanges, createUndoNames, proseMirro
 import { createViewStateReporter, holdScrollPosition, normalizeViewState } from './view-state.js'
 import { createFindQuery, createFinder } from './find-bar.js'
 import { findInMarkdown, markdownFindStatus, markdownQuery, markdownSearch, replaceAllInMarkdown, replaceInMarkdown, setMarkdownQuery } from './markdown-find.js'
+import { diagramCardHint, diagramCardHintID, diagramCardLabel, fallbackDiagramLabel } from './accessibility.js'
 
 let crepe
 let markdown = ''
@@ -164,6 +165,7 @@ function sourceEditorState(source, selection) {
       EditorState.allowMultipleSelections.of(true), drawSelection(),
       languageSupport(sourceEditorLanguage),
       EditorView.lineWrapping,
+      // VoiceOver reads the editor as a text area with this name.
       appearance.of(EditorView.darkTheme.of(darkAppearance.matches)),
       EditorView.updateListener.of(update => {
         if (update.selectionSet) reportSourceViewState()
@@ -259,6 +261,8 @@ const sourceSearch = [
 const sourceSearchKeymap = searchKeymap.filter(binding => !['Mod-f', 'Mod-g', 'F3', 'Escape'].includes(binding.key))
 
 function initializeSourceEditor() {
+  // VoiceOver names the web view after the page's title.
+  document.title = 'Source Editor'
   window.diagramStudio = {
     ready: true,
     // Text from the app, such as a file that was opened, reverted or changed
@@ -277,6 +281,8 @@ function initializeSourceEditor() {
         document.body.replaceChildren(host)
         sourceEditor = new EditorView({ parent: host, state: sourceEditorState(payload.source ?? '') })
         sourceEditor.scrollDOM.addEventListener('scroll', reportSourceViewState, { passive: true })
+        // VoiceOver reads the editor as a text area with this name.
+        sourceEditor.contentDOM.setAttribute('aria-label', 'Diagram source')
         sourceEditor.focus()
         const restored = normalizeViewState(payload.viewState, sourceEditor.state.doc.length)
         if (restored) {
@@ -388,6 +394,48 @@ function diagramLanguage(node) {
   return diagramLanguages.includes(language) ? language : null
 }
 
+// Numbers the cards, for the ids of their error messages.
+let nextCardID = 0
+
+// Names a card and its image after the diagram's description. A card that
+// failed to render is described by its error message too.
+function describeCard(card, description, failed) {
+  card.setAttribute('aria-label', diagramCardLabel(description, failed))
+  card.querySelector('img').alt = failed ? `${description.label}, could not be rendered` : description.text
+  const error = card.querySelector('.plantuml-error')
+  card.setAttribute('aria-describedby', failed ? `${error.id} ${diagramCardHintID}` : diagramCardHintID)
+}
+
+// The descriptions that the app reported, by image URL. WebKit may show a
+// card's image from its cache without asking the app again, as when the
+// editor rebuilds the card, so a new card looks its description up here.
+const renderedDiagrams = new Map()
+
+function rememberDiagram(url, description, failed) {
+  if (!description) return
+  renderedDiagrams.delete(url)
+  renderedDiagrams.set(url, { description, failed })
+  // Keeps the most recent few hundred, as an edit adds one per change.
+  if (renderedDiagrams.size > 500) renderedDiagrams.delete(renderedDiagrams.keys().next().value)
+}
+
+// Names a card after the description of the diagram at the URL, or after
+// its language until the app has described it.
+function describeKnownCard(card, url, language) {
+  const known = renderedDiagrams.get(url)
+  const fallback = fallbackDiagramLabel(language)
+  describeCard(card, known?.description ?? { label: fallback, text: fallback }, known?.failed ?? false)
+}
+
+// The card whose image has the URL, once the editor shows it. Calls back
+// with nothing after three seconds.
+function withCard(url, action, attempt = 0) {
+  const cards = [...document.querySelectorAll('.plantuml-card')]
+  const card = cards.find(item => item.querySelector('img')?.src === url)
+  if (card) action(card, cards.indexOf(card))
+  else if (attempt < 60) setTimeout(() => withCard(url, action, attempt + 1), 50)
+}
+
 function makeCodeBlockView() {
   return (node, _view, getPos) => {
     const isDiagram = diagramLanguage(node) !== null
@@ -396,24 +444,32 @@ function makeCodeBlockView() {
     let currentNode = node
 
     if (isDiagram) {
+      // VoiceOver reads the card as a button named after the diagram, which
+      // the app describes when it renders it. See describeCard.
+      const label = fallbackDiagramLabel(diagramLanguage(node))
       dom.className = 'plantuml-card'
       dom.tabIndex = 0
       dom.setAttribute('role', 'button')
-      dom.setAttribute('aria-label', 'Open diagram source and preview')
+      dom.setAttribute('aria-label', label)
+      dom.setAttribute('aria-describedby', diagramCardHintID)
       const image = document.createElement('img')
       image.className = 'plantuml-image'
-      image.alt = 'Diagram'
+      image.alt = label
       image.loading = 'lazy'
       dom.append(image)
       const errorMessage = document.createElement('div')
       errorMessage.className = 'plantuml-error'
+      errorMessage.id = `diagram-error-${nextCardID += 1}`
       errorMessage.hidden = true
       dom.append(errorMessage)
+      // The card itself opens the source, so the indicator is for the
+      // pointer only and stays out of the focus order and VoiceOver.
       const errorIndicator = document.createElement('button')
       errorIndicator.type = 'button'
       errorIndicator.className = 'plantuml-error-indicator'
       errorIndicator.hidden = true
-      errorIndicator.setAttribute('aria-label', 'Diagram failed to render. Open source and error details.')
+      errorIndicator.tabIndex = -1
+      errorIndicator.setAttribute('aria-hidden', 'true')
       errorIndicator.innerHTML = '<span aria-hidden="true">⚠</span> Diagram failed to render · Open source'
       errorIndicator.addEventListener('click', event => {
         event.stopPropagation()
@@ -446,15 +502,21 @@ function makeCodeBlockView() {
         if (dom.classList.contains('has-error')) event.preventDefault()
         else event.dataTransfer.effectAllowed = 'copy'
       })
+      // Return and Space open the diagram, as a click does. Escape ends the
+      // focus on it and closes the inspector.
       dom.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
           dom.click()
+        } else if (event.key === 'Escape') {
+          event.preventDefault()
+          notify('diagramBlur', true)
         }
       })
       image.src = isDiagramStudioApp
         ? diagramImageURL(currentNode.textContent, diagramLanguage(currentNode))
         : browserPlaceholder
+      describeKnownCard(dom, image.src, diagramLanguage(currentNode))
       // The native renderer returns an SVG image for both success and failure.
       // An <img> load event therefore cannot tell whether the diagram rendered;
       // clearing errors here can race with (or hide) a real render failure.
@@ -488,6 +550,7 @@ function makeCodeBlockView() {
             dom.classList.remove('has-error', 'source-edited')
             delete dom.dataset.diagramError
             delete dom.dataset.diagramErrorLine
+            describeKnownCard(dom, nextURL, diagramLanguage(currentNode))
           }
         }
         return true
@@ -598,6 +661,7 @@ function reportViewportSection(view) {
 }
 
 async function initialize() {
+  document.title = 'Markdown Editor'
   const nodeView = $view(codeBlockSchema.node, () => makeCodeBlockView())
   crepe = new Crepe({
     root: '#editor',
@@ -612,6 +676,11 @@ async function initialize() {
     },
   })
   crepe.editor.use(nodeView)
+  // VoiceOver reads the editor as a text area with this name.
+  crepe.editor.config(ctx => ctx.update(editorViewOptionsCtx, options => ({
+    ...options,
+    attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Markdown document' },
+  })))
   // Like code blocks, inline code gets no spelling checks or substitutions.
   crepe.editor.config(ctx => ctx.set(inlineCodeAttr.key, () => ({ spellcheck: 'false' })))
   // ⌘E is Use Selection for Find on the Mac, so it no longer makes inline
@@ -692,6 +761,12 @@ async function initialize() {
     })])
   })
   await crepe.create()
+  // The text that VoiceOver reads after a diagram card's name.
+  const hint = document.createElement('p')
+  hint.id = diagramCardHintID
+  hint.hidden = true
+  hint.textContent = diagramCardHint
+  document.body.append(hint)
   // A click or keyboard focus anywhere outside a diagram ends the focus on a diagram.
   const blurDiagram = (event) => {
     if (!event.target.closest?.('.plantuml-card')) notify('diagramBlur', true)
@@ -768,31 +843,44 @@ async function initialize() {
       diagramRevision += 1
       reloadImages(document.querySelectorAll('.plantuml-card img'))
     },
+    // The app reports each render with the image's URL and the diagram's
+    // description. A failed render shows the error on the card.
     reportDiagramError(payload) {
-      const applyError = (attempt = 0) => {
-        const cards = [...document.querySelectorAll('.plantuml-card')]
-        const card = cards.find((item) => item.querySelector('img')?.src === payload.url)
-        if (!card) {
-          if (attempt < 60) setTimeout(() => applyError(attempt + 1), 50)
-          return
-        }
-        const index = cards.indexOf(card)
+      rememberDiagram(payload.url, payload.description, true)
+      withCard(payload.url, (card, index) => {
         const message = card.querySelector('.plantuml-error')
-        if (!message || index < 0) return
         message.textContent = payload.message
         message.hidden = true
         const indicator = card.querySelector('.plantuml-error-indicator')
-        if (indicator) {
-          indicator.hidden = false
-          indicator.setAttribute('title', payload.message)
-        }
+        indicator.hidden = false
+        indicator.setAttribute('title', payload.message)
         card.classList.remove('source-edited')
         card.classList.add('has-error')
         card.dataset.diagramError = payload.message
         card.dataset.diagramErrorLine = payload.line || ''
+        if (payload.description) describeCard(card, payload.description, true)
         notify('diagramRenderFailed', { index, message: payload.message, line: payload.line || null })
-      }
-      applyError()
+      })
+    },
+    // A render can finish after the source editor already cleared the
+    // previous error, so this clears only the card that shows the URL, now
+    // and once more after the editor has updated it.
+    diagramRendered(payload) {
+      rememberDiagram(payload.url, payload.description, false)
+      withCard(payload.url, (card, index) => {
+        const clear = () => {
+          if (card.querySelector('img')?.src !== payload.url) return
+          const failed = card.classList.contains('has-error')
+          card.classList.remove('has-error', 'source-edited')
+          delete card.dataset.diagramError
+          delete card.dataset.diagramErrorLine
+          card.querySelector('.plantuml-error-indicator').hidden = true
+          if (payload.description) describeCard(card, payload.description, false)
+          if (failed) notify('diagramRendered', index)
+        }
+        requestAnimationFrame(clear)
+        setTimeout(clear, 120)
+      })
     },
     // Changes the code of a diagram from the inspector. `session` names the
     // visit to the diagram; its changes are one undo step.

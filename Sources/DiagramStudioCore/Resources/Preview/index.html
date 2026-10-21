@@ -4,16 +4,17 @@
     <meta charset="UTF-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Diagram Studio Preview</title>
+    <title>Preview</title>
     <style>
       html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
-      #viewport { width: 100%; height: 100%; overflow: auto; }
+      #viewport { width: 100%; height: 100%; overflow: auto; box-sizing: border-box; }
+      #viewport:focus-visible { outline: -webkit-focus-ring-color auto 3px; outline-offset: -3px; }
       #stage { display: grid; place-items: center; min-width: 100%; min-height: 100%; width: max-content; height: max-content; padding: 12px; box-sizing: border-box; }
       #diagram { display: block; max-width: none; max-height: none; }
     </style>
   </head>
   <body>
-    <div id="viewport"><div id="stage"><img id="diagram" alt="Diagram" hidden /></div></div>
+    <div id="viewport" tabindex="0" role="group" aria-label="Diagram preview"><div id="stage"><img id="diagram" alt="Diagram" hidden /></div></div>
     <script src="./preview.js"></script>
   </body>
 </html>

@@ -401,7 +401,7 @@ struct DiagramText {
 
 /// A regular expression that is compiled once. `NSRegularExpression` is
 /// much faster than Swift's `Regex` on many short lines.
-private struct Pattern {
+struct Pattern {
     let expression: NSRegularExpression
 
     init(_ pattern: String) {
@@ -411,6 +411,11 @@ private struct Pattern {
 
     func matches(in text: String) -> [NSTextCheckingResult] {
         expression.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length))
+    }
+
+    /// Whether the text has a match.
+    func occurs(in text: String) -> Bool {
+        expression.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil
     }
 
     /// The groups of the first match, with nil for a group that did not

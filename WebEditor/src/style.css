@@ -24,7 +24,7 @@ body { color: CanvasText; background: Canvas; }
 .plantuml-card { display: block; margin: 1.4em 0; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; text-align: center; }
 .milkdown .ProseMirror .plantuml-card { position: relative; left: 50%; width: min(200%, calc(100vw - 48px)); max-width: calc(100vw - 48px); transform: translateX(-50%); }
 .plantuml-card:hover, .plantuml-card.selected { border: 0; outline: none; background: transparent; }
-.plantuml-card:focus-visible { outline: 2px solid #657eff; outline-offset: 3px; }
+.plantuml-card:focus-visible { outline: -webkit-focus-ring-color auto 3px; outline-offset: 3px; }
 .plantuml-image { display: block; width: auto; height: auto; max-width: 100%; max-height: 72vh; margin: 0 auto; object-fit: contain; }
 .plantuml-error { margin: 8px auto 0; max-width: 760px; padding: 10px 12px; border: 1px solid color-mix(in srgb, #d33 48%, transparent); border-radius: 8px; background: color-mix(in srgb, #d33 8%, Canvas); color: color-mix(in srgb, #b22 88%, CanvasText); text-align: left; font: 12px/1.5 ui-monospace, SFMono-Regular, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .plantuml-error-indicator { display: block; margin: 8px auto 0; padding: 6px 10px; border: 1px solid color-mix(in srgb, #d33 48%, transparent); border-radius: 7px; background: color-mix(in srgb, #d33 8%, Canvas); color: color-mix(in srgb, #b22 88%, CanvasText); cursor: pointer; font: 12px/1.4 -apple-system, sans-serif; }
@@ -39,7 +39,7 @@ body { color: CanvasText; background: Canvas; }
 .cm-source-editor .cm-diagnostic-line { background: color-mix(in srgb, #c62828 10%, transparent); }
 .cm-source-editor .cm-keyword { color: #7b2cbf; font-weight: 600; }
 .cm-source-editor .cm-string { color: #187a35; }
-.cm-source-editor .cm-comment { color: #777; font-style: italic; }
+.cm-source-editor .cm-comment { color: #6b6b6b; font-style: italic; }
 .cm-source-editor .cm-number { color: #a3367f; }
 .cm-source-editor .cm-variableName { color: #1559a6; }
 .cm-source-editor .cm-operator { color: #b45309; font-weight: 600; }
@@ -71,3 +71,25 @@ body.find-bar-open #editor { padding-top: calc(28px + var(--find-bar-height, 0px
 .ProseMirror-search-match, .cm-source-editor .cm-editor .cm-searchMatch { background: color-mix(in srgb, #ffd60a 40%, transparent); outline: none; border-radius: 2px; }
 .ProseMirror-active-search-match, .cm-source-editor .cm-editor .cm-searchMatch.cm-searchMatch-selected { background: #ffd60a; color: #000; }
 .plantuml-hint { margin-top: 12px; color: GrayText; text-align: right; font: 11px -apple-system, sans-serif; }
+/* Increase Contrast in System Settings > Accessibility > Display. */
+@media (prefers-contrast: more) {
+  .milkdown h1 { border-bottom-color: color-mix(in srgb, CanvasText 50%, transparent); }
+  .milkdown blockquote { border-left-color: CanvasText; color: CanvasText; }
+  .milkdown th, .milkdown td { border-color: color-mix(in srgb, CanvasText 60%, transparent); }
+  .plantuml-error, .plantuml-error-indicator { border-color: #c00; color: CanvasText; }
+  .plantuml-card.has-error .plantuml-image { outline-color: #c00; }
+  .find-bar { border-bottom-color: CanvasText; }
+  .find-bar-status, .plantuml-hint, .cm-source-editor .cm-gutters { color: CanvasText; }
+  .cm-source-editor .cm-gutters { border-right-color: CanvasText; }
+  .cm-source-editor .cm-comment { color: #555; }
+  .ProseMirror-search-match, .cm-source-editor .cm-editor .cm-searchMatch { outline: 1px solid CanvasText; }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  .plantuml-error, .plantuml-error-indicator { border-color: #ff6b6b; }
+  .plantuml-card.has-error .plantuml-image { outline-color: #ff6b6b; }
+  .cm-source-editor .cm-comment { color: #c0c0c0; }
+}
+/* Reduce Motion: no animated scrolling, transitions or animations. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+}

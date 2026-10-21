@@ -142,6 +142,17 @@ final class DiagramDocumentModel: ObservableObject {
         return markdownDiagrams.first { $0.id == focusedDiagramID }
     }
 
+    /// What VoiceOver reads for the diagram in the preview, from the source
+    /// that it shows. It is kept, because the view asks for it often.
+    var previewDescription: DiagramDescription? {
+        guard let input = svgInput else { return nil }
+        if let cached = previewDescriptionCache, cached.input == input { return cached.description }
+        let description = DiagramDescription(source: input.source, renderer: input.renderer)
+        previewDescriptionCache = (input, description)
+        return description
+    }
+    private var previewDescriptionCache: (input: RenderInput, description: DiagramDescription)?
+
     /// The diagram that Edit > Copy Diagram copies: the diagram file, or the
     /// focused diagram of a Markdown document. Nil when there is none.
     var copyableDiagram: DiagramSource? {
