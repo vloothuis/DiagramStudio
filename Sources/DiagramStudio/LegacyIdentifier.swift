@@ -22,14 +22,14 @@ enum LegacyIdentifier {
     }
 }
 
-/// Removes what earlier versions kept for the native PlantUML engine, which
-/// they downloaded: the engine, the records of its server processes and the
-/// settings for its location. The app now bundles PlantUML.
-enum LegacyPlantUMLEngine {
-    static let settingsKeys = ["plantumlNativePath", "plantumlJarPath"]
-    /// Folders in Application Support that only the old engine used. Pandoc
-    /// is in `DiagramStudio/engines/pandoc` and stays.
-    static let folders = ["DiagramStudio/engines/plantuml", "DiagramStudio/servers"]
+/// Removes the engines that earlier versions downloaded: the native PlantUML
+/// engine with the records of its server processes, and pandoc. It also
+/// removes the settings for their locations. The app now bundles PlantUML
+/// and pandoc. A pandoc on the PATH or from Homebrew is not touched.
+enum LegacyEngines {
+    static let settingsKeys = ["plantumlNativePath", "plantumlJarPath", "pandocPath"]
+    /// Folders in Application Support that only the old engines used.
+    static let folders = ["DiagramStudio/engines/plantuml", "DiagramStudio/servers", "DiagramStudio/engines/pandoc"]
 
     static func remove(defaults: UserDefaults = .standard,
                        applicationSupport: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first) {

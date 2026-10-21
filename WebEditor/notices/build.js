@@ -1,10 +1,10 @@
 // Writes the third-party notices of the app to <resources>/Notices/notices.json.
-// <resources> is a folder with the built Milkdown, Mermaid, PlantUML, Document
-// and Preview folders, such as Sources/DiagramStudioCore/Resources.
+// <resources> is a folder with the built Milkdown, Mermaid, PlantUML, Pandoc,
+// Document and Preview folders, such as Sources/DiagramStudioCore/Resources.
 //
 // Each shipped file must be the app's own or come from a known source:
-// - milkdown.js, milkdown.css and document-html.js: the npm packages whose
-//   modules Vite puts in the bundle.
+// - milkdown.js, milkdown.css, document-html.js and the pandoc worker.js: the
+//   npm packages whose modules Vite puts in the bundle.
 // - mermaid.min.js: the packages in the source map that ships with it.
 // - purify.min.js and the PlantUML engine files: their npm packages.
 // - the PlantUML standard library bundles: the library named in each bundle.
@@ -12,6 +12,11 @@
 // Every bundled component needs a licence text. The script fails when one has
 // none, or when a shipped file has no source. It reads nothing from the
 // network, so the same packages always give the same file.
+//
+// Each notice lists the resource folders that contain the component. The app
+// leaves out a notice when its folders are not in the bundle, such as Pandoc
+// in the App Store build. "{sourceURL}" in a note becomes sourceURL from
+// components.json: where the source code of copyleft components is published.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -35,21 +40,26 @@ const uses = {
   Document: 'Document export',
   Mermaid: 'Mermaid diagrams',
   PlantUML: 'PlantUML diagrams',
+  Pandoc: 'Word and OpenDocument export',
 }
 
 // The app's own files.
 const ownFiles = new Set([
   'Milkdown/index.html', 'Mermaid/index.html', 'Mermaid/renderer.js',
   'PlantUML/index.html', 'PlantUML/renderer.js', 'PlantUML/worker.js', 'PlantUML/worker-dom.js',
+  'Pandoc/index.html', 'Pandoc/converter.js',
   'Preview/index.html', 'Preview/preview.js',
 ])
 
 // Components by name, each with its versions and the folders that use it.
 const components = new Map()
 function add(name, fields, folder) {
-  const component = components.get(name) ?? { name, versions: new Set(), uses: new Set(), ...fields }
+  const component = components.get(name) ?? { name, versions: new Set(), uses: new Set(), folders: new Set(), ...fields }
   if (fields.version) component.versions.add(fields.version)
-  if (folder) component.uses.add(uses[folder])
+  if (folder) {
+    component.uses.add(uses[folder])
+    component.folders.add(folder)
+  }
   components.set(name, component)
 }
 
@@ -218,7 +228,7 @@ const shipped = fs.globSync('*/**', { cwd: resources, withFileTypes: true })
   .sort()
 const covered = new Set(ownFiles)
 
-for (const [file, configFile] of [['Milkdown/milkdown.js', 'vite.config.js'], ['Document/document-html.js', 'vite.document.config.js']]) {
+for (const [file, configFile] of [['Milkdown/milkdown.js', 'vite.config.js'], ['Document/document-html.js', 'vite.document.config.js'], ['Pandoc/worker.js', 'vite.pandoc.config.js']]) {
   if (!shipped.includes(file)) continue
   addPackages(await vitePackages(configFile), file.split('/')[0])
   covered.add(file)
@@ -268,7 +278,10 @@ for (const component of config.components) {
     bundled: component.bundled,
     licenseText: component.licenseFile ? readLicense(component.licenseFile) : '',
   }, null)
-  for (const file of files) components.get(component.name).uses.add(uses[file.split('/')[0]])
+  for (const file of files) {
+    components.get(component.name).uses.add(uses[file.split('/')[0]])
+    components.get(component.name).folders.add(file.split('/')[0])
+  }
 }
 
 for (const file of shipped.filter((file) => !covered.has(file))) {
@@ -281,7 +294,8 @@ const notices = [...components.values()].map((component) => ({
   copyright: component.copyright,
   url: component.url,
   usedIn: [...component.uses].sort(),
-  ...(component.note ? { note: component.note } : {}),
+  folders: [...component.folders].sort(),
+  ...(component.note ? { note: component.note.replaceAll('{sourceURL}', config.sourceURL) } : {}),
   bundled: component.bundled !== false,
   licenseText: component.licenseText,
 })).sort((a, b) => sortKey(a.name).localeCompare(sortKey(b.name), 'en') || a.name.localeCompare(b.name, 'en'))
@@ -290,6 +304,7 @@ for (const notice of notices) {
   if (!notice.licenseText) errors.push(`${notice.name} ${notice.version} has no licence text. Add a licence file to notices/licenses and to packages in components.json.`)
   if (!notice.license) errors.push(`${notice.name} ${notice.version} has no licence name. Add it to packages in components.json.`)
 }
+if (!/^https:\/\//.test(config.sourceURL ?? '')) errors.push('Set sourceURL in notices/components.json.')
 if (errors.length) {
   for (const error of errors) console.error(error)
   process.exit(1)
@@ -302,3 +317,6 @@ function sortKey(name) {
 fs.mkdirSync(path.join(resources, 'Notices'), { recursive: true })
 fs.writeFileSync(path.join(resources, 'Notices', 'notices.json'), JSON.stringify({ components: notices }, null, 1) + '\n')
 console.log(`Wrote the notices of ${notices.length} components.`)
+if (new URL(config.sourceURL).hostname.endsWith('.invalid')) {
+  console.warn(`sourceURL in notices/components.json is a placeholder: ${config.sourceURL}`)
+}

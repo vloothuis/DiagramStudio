@@ -16,7 +16,7 @@
    "url": "https://graphviz.org",
    "licenseFile": "graphviz.txt",
    "files": ["PlantUML/viz-global.js"],
-   "note": "Graphviz is included in object code form: Viz.js compiles it to WebAssembly in viz-global.js. Its source code is available from https://gitlab.com/graphviz/graphviz/-/tree/14.1.1 and https://graphviz.org/download/source/. Any provisions of the license of Diagram Studio that differ from the Eclipse Public License are offered by Diagram Studio alone and not by the Graphviz contributors."
+   "note": "Graphviz is included in object code form: Viz.js compiles it to WebAssembly in viz-global.js. Its source code is available from {sourceURL}, https://gitlab.com/graphviz/graphviz/-/tree/14.1.1 and https://graphviz.org/download/source/. Any provisions of the license of Diagram Studio that differ from the Eclipse Public License are offered by Diagram Studio alone and not by the Graphviz contributors."
   },
   {
    "name": "Expat",
@@ -70,13 +70,16 @@
   },
   {
    "name": "pandoc",
+   "version": "3.10",
    "license": "GPL-2.0-or-later",
    "copyright": "Copyright (c) 2006-2026 John MacFarlane and contributors",
    "url": "https://pandoc.org",
-   "bundled": false,
-   "note": "Diagram Studio does not include pandoc. pandoc is a separate program under the GNU General Public License, version 2 or later. For Word and OpenDocument export, Diagram Studio uses a pandoc that is installed, or downloads the unchanged official release from https://github.com/jgm/pandoc/releases. Its source code and license are at https://github.com/jgm/pandoc."
+   "licenseFile": "pandoc.txt",
+   "files": ["Pandoc/pandoc.wasm"],
+   "note": "pandoc is included in object code form: pandoc.wasm is the unchanged official WebAssembly build of pandoc 3.10, from the pandoc-wasm package. Diagram Studio runs it as a separate program for Word and OpenDocument export. It contains Haskell libraries under licences that are compatible with the GPL; pandoc.cabal in the source names them. The complete corresponding source code, with build instructions, is available from {sourceURL}, from https://hackage.haskell.org/package/pandoc-3.10 and from https://github.com/jgm/pandoc/tree/3.10. The App Store version of Diagram Studio does not include pandoc."
   }
  ],
+ "sourceURL": "https://example.invalid/diagram-studio/source",
  "stdlib": {
   "c4": {
    "name": "C4-PlantUML",
@@ -133,11 +136,12 @@
  },
  "packages": {
   "chevrotain-allstar": { "license": "MIT", "url": "https://github.com/langium/chevrotain-allstar", "licenseFile": "npm-chevrotain-allstar.txt" },
-  "elkjs": { "note": "elkjs is the Eclipse Layout Kernel compiled to JavaScript. Mermaid includes it in object code form in mermaid.min.js. Its source code is available from https://github.com/kieler/elkjs and https://github.com/eclipse-elk/elk. Any provisions of the license of Diagram Studio that differ from the Eclipse Public License are offered by Diagram Studio alone and not by the ELK contributors." },
+  "elkjs": { "note": "elkjs is the Eclipse Layout Kernel compiled to JavaScript. Mermaid includes it in object code form in mermaid.min.js. Its source code is available from {sourceURL}, https://github.com/kieler/elkjs and https://github.com/eclipse-elk/elk. Any provisions of the license of Diagram Studio that differ from the Eclipse Public License are offered by Diagram Studio alone and not by the ELK contributors." },
   "fastdom": { "license": "MIT", "url": "https://github.com/wilsonpage/fastdom", "licenseFile": "npm-fastdom.txt", "comment": "The package has no licence file. The text is the licence section of its README." },
   "js-yaml": { "license": "MIT", "url": "https://github.com/nodeca/js-yaml", "licenseFile": "npm-js-yaml.txt" },
   "khroma": { "license": "MIT", "comment": "The package names no licence in package.json. Its licence file is MIT." },
   "langium": { "license": "MIT", "url": "https://langium.org", "licenseFile": "npm-langium.txt" },
+  "pandoc-wasm": { "license": "MIT", "copyright": "Copyright (c) Tweag I/O Limited, Johannes Wilm, and pandoc-wasm contributors.", "comment": "package.json names the licence of pandoc. The JavaScript in the package is MIT; its LICENSE file says so.", "note": "The JavaScript of pandoc-wasm loads pandoc.wasm, which is listed as pandoc." },
   "path-browserify": { "license": "MIT", "url": "https://github.com/browserify/path-browserify", "licenseFile": "npm-path-browserify.txt" },
   "remark-math": { "licenseFile": "npm-remark-math.txt", "comment": "The package has no licence file. The text is the licence of its repository." },
   "vscode-jsonrpc": { "license": "MIT", "url": "https://github.com/microsoft/vscode-languageserver-node", "licenseFile": "npm-vscode-jsonrpc.txt" },

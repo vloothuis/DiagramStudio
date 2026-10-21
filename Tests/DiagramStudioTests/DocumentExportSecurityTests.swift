@@ -130,24 +130,22 @@ struct ExportImagePolicyTests {
 }
 
 struct PandocExportTests {
-    @Test func findsTheDownloadedPandocFirst() throws {
-        let defaults = try #require(UserDefaults(suiteName: "DiagramStudioTests-\(UUID().uuidString)"))
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("DiagramStudio-pandoc-\(UUID().uuidString)/3.1")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
-        let executable = folder.appendingPathComponent("pandoc")
-        try Data("#!/bin/sh\n".utf8).write(to: executable)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
-        defaults.set(executable.path, forKey: PandocExecutable.downloadedPathKey)
-        #expect(PandocExecutable.find(defaults: defaults, environment: [:]) == PandocExecutable(path: executable.path, isDownloaded: true))
-        #expect(PandocExecutable.find(defaults: defaults, environment: [:])?.version == "3.1")
-        // A missing download falls back to a pandoc on the PATH.
-        defaults.set("/nonexistent/pandoc", forKey: PandocExecutable.downloadedPathKey)
-        #expect(PandocExecutable.find(defaults: defaults, environment: ["PATH": folder.path])?.path.hasPrefix(folder.path) == true)
+    /// The allowed images go to pandoc as files, one for each image.
+    @Test func movesDataURLImagesToFiles() throws {
+        let png = "data:image/png;base64,\(CraftedDocument.png.base64EncodedString())"
+        func image(_ source: String) -> String { #"{"t":"Image","c":[["",[],[]],[],["\#(source)",""]]}"# }
+        let json = #"{"pandoc-api-version":[1,23],"meta":{},"blocks":[{"t":"Para","c":[\#([image(png), image(png), image("data:image/JPEG;base64,/9j/4A=="), image("data:image/png,%89PNG")].joined(separator: ","))]}]}"#
+        let (result, files) = try DocumentExporter.extractingImages(fromPandocJSON: Data(json.utf8))
+        #expect(files == ["image-1.png": CraftedDocument.png, "image-2.jpg": Data([0xFF, 0xD8, 0xFF, 0xE0])])
+        let text = String(decoding: result, as: UTF8.self)
+        #expect(text.components(separatedBy: #""image-1.png""#).count == 3)
+        #expect(text.contains(#""image-2.jpg""#))
+        // A data URL that is not base64 stays as it is.
+        #expect(!text.contains("base64") && text.contains("%89PNG"))
     }
 
-    /// Exports the crafted document with a real pandoc, when one is installed.
-    @Test(.enabled(if: PandocExecutable.find() != nil), arguments: [DocumentExporter.Format.docx, .odt])
+    /// Exports the crafted document with the bundled pandoc.
+    @Test(.enabled(if: PandocEngine.isBundled), arguments: [DocumentExporter.Format.docx, .odt])
     func embedsOnlyAllowedImages(format: DocumentExporter.Format) async throws {
         let document = try CraftedDocument()
         defer { document.remove() }
@@ -155,8 +153,9 @@ struct PandocExportTests {
         try await DocumentExporter().export(markdown: document.markdown, baseDirectory: document.directory, format: format, to: output)
         let listing = try Self.unzip(["-l", output.path])
         let media = listing.split(separator: "\n").filter { $0.contains("media/") || $0.contains("Pictures/") }
-        // The logo is embedded twice, through two names; pandoc may share one file.
-        #expect((1...2).contains(media.count), "\(listing)")
+        // The logo is embedded twice, through two names. pandoc passes one
+        // file to Word and one for each image to OpenDocument.
+        #expect(media.count == (format == .docx ? 1 : 2), "\(listing)")
         let contents = try Self.unzip(["-p", output.path])
         #expect(!contents.contains(CraftedDocument.secret))
         #expect(!contents.contains("broadcasthost"))

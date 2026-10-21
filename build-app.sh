@@ -3,32 +3,52 @@
 # and make it the default editor for Markdown, PlantUML and Mermaid files.
 # Pass --debug to build "Diagram Studio Debug.app" from a debug build instead.
 # Only a debug build has the debug control server; see README.md.
+# Pass --app-store to leave out pandoc, which is under the GPL, and with it
+# Word and OpenDocument export. The app is then named "... App Store.app",
+# and SwiftPM builds it in .build/app-store with the APP_STORE condition.
 set -euo pipefail
 cd "$(dirname "$0")"
 install=false
 configuration=release
-app="Diagram Studio.app"
+appStore=false
 for argument in "$@"; do
   case "$argument" in
     --install) install=true ;;
-    --debug) configuration=debug; app="Diagram Studio Debug.app" ;;
+    --debug) configuration=debug ;;
+    --app-store) appStore=true ;;
     *) echo "Unknown option $argument" >&2; exit 1 ;;
   esac
 done
-if $install && [[ "$configuration" == debug ]]; then
-  echo "Install a release build, not a debug build." >&2
+if $install && { [[ "$configuration" == debug ]] || $appStore; }; then
+  echo "Install a release build without --debug and --app-store." >&2
   exit 1
 fi
-swift build -c "$configuration"
+app="Diagram Studio"
+[[ "$configuration" == debug ]] && app="$app Debug"
+$appStore && app="$app App Store"
+app="$app.app"
+buildPath=.build
+if $appStore; then
+  buildPath=.build/app-store
+  swift build -c "$configuration" --scratch-path "$buildPath" -Xswiftc -DAPP_STORE
+else
+  # pandoc.wasm is not in git. The script takes it from the pinned
+  # pandoc-wasm package and checks its digest.
+  sh WebEditor/pandoc/wasm.sh Sources/DiagramStudioCore/Resources/Pandoc/pandoc.wasm
+  swift build -c "$configuration"
+fi
 mkdir -p "$app/Contents/MacOS"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 # Replace rather than overwrite: writing over a binary macOS has already run
 # invalidates its cached code signature, and the app is killed at launch.
 rm -f "$app/Contents/MacOS/DiagramStudio"
-cp .build/$configuration/DiagramStudio "$app/Contents/MacOS/DiagramStudio"
+cp $buildPath/$configuration/DiagramStudio "$app/Contents/MacOS/DiagramStudio"
 mkdir -p "$app/Contents/Resources"
 rm -rf "$app/Contents/Resources/DiagramStudio_DiagramStudio.bundle" "$app/Contents/Resources/DiagramStudio_DiagramStudioCore.bundle"
-cp -R .build/$configuration/DiagramStudio_DiagramStudioCore.bundle "$app/Contents/Resources/"
+cp -R $buildPath/$configuration/DiagramStudio_DiagramStudioCore.bundle "$app/Contents/Resources/"
+if $appStore; then
+  rm -rf "$app/Contents/Resources/DiagramStudio_DiagramStudioCore.bundle/Contents/Resources/Pandoc"
+fi
 
 # The Quick Look extension, with the resources it uses: the Mermaid and
 # PlantUML renderers and the Markdown renderer. The app's notices cover it.
@@ -36,10 +56,11 @@ appex="$app/Contents/PlugIns/DiagramStudioQuickLook.appex"
 rm -rf "$appex"
 mkdir -p "$appex/Contents/MacOS" "$appex/Contents/Resources"
 cp Resources/QuickLook/Info.plist "$appex/Contents/Info.plist"
-cp .build/$configuration/DiagramStudioQuickLook "$appex/Contents/MacOS/DiagramStudioQuickLook"
+cp $buildPath/$configuration/DiagramStudioQuickLook "$appex/Contents/MacOS/DiagramStudioQuickLook"
 bundle="$appex/Contents/Resources/DiagramStudio_DiagramStudioCore.bundle"
-cp -R .build/$configuration/DiagramStudio_DiagramStudioCore.bundle "$bundle"
-rm -rf "$bundle/Contents/Resources/Milkdown" "$bundle/Contents/Resources/Preview" "$bundle/Contents/Resources/Notices"
+cp -R $buildPath/$configuration/DiagramStudio_DiagramStudioCore.bundle "$bundle"
+rm -rf "$bundle/Contents/Resources/Milkdown" "$bundle/Contents/Resources/Preview" "$bundle/Contents/Resources/Notices" \
+  "$bundle/Contents/Resources/Pandoc"
 
 iconset="$(mktemp -d)/AppIcon.iconset"
 mkdir -p "$iconset"
@@ -97,7 +118,7 @@ if ! xcrun --find appintentsmetadataprocessor >/dev/null 2>&1; then
 fi
 buildDirectory=Release
 [[ "$configuration" == debug ]] && buildDirectory=Debug
-objects=".build/out/Intermediates.noindex/DiagramStudio.build/$buildDirectory/DiagramStudio-p.build/Objects-normal/$(uname -m)"
+objects="$buildPath/out/Intermediates.noindex/DiagramStudio.build/$buildDirectory/DiagramStudio-p.build/Objects-normal/$(uname -m)"
 sourceList="$objects/DiagramStudio.SwiftFileList"
 constantList="$(dirname "$iconset")/constvalues.txt"
 # A whole-module build writes one file; other builds write one per source file.
@@ -139,6 +160,10 @@ codesign --force --sign - "$bundle"
 codesign --force --sign - --entitlements "$entitlements" "$appex"
 codesign --force --sign - "$app"
 Scripts/check-quicklook-extension.sh "$app"
+if $appStore && [[ -n "$(find "$app" -iname '*pandoc*' -print -quit)" ]]; then
+  echo "$app contains pandoc files." >&2
+  exit 1
+fi
 echo "Built $app $version ($build)"
 
 if $install; then

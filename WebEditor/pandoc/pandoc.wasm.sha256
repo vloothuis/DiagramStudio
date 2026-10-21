@@ -1,0 +1,4 @@
+# The SHA-256 digest of src/pandoc.wasm in the pandoc-wasm package that
+# package-lock.json pins. It is the same file as pandoc/pandoc.wasm in
+# pandoc-3.10.wasm.zip of the official pandoc 3.10 release on GitHub.
+b47c9de52b5b45f103c2dac6fea52591aeafe3dd6cafed13331b67575233a2ff  pandoc.wasm

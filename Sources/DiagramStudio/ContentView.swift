@@ -21,10 +21,6 @@ struct ContentView: View {
     /// The diagram to show in the inspector once the document's diagrams are known.
     @State private var restoredDiagram: Int?
     @State private var alertMessage = ""
-    /// The export that waits for the user to download pandoc.
-    @State private var pandocPrompt: DocumentExporter.Format?
-    /// The export that continues when the pandoc download finishes.
-    @State private var pandocDownloadExport: DocumentExporter.Format?
     @State private var markdownEditorError: String?
     @State private var markdownCommand = ""
     @State private var markdownCommandPayload = ""
@@ -50,7 +46,7 @@ struct ContentView: View {
     static let showsOutlineKey = "showsOutline"
 
     private var exporter: DiagramExporter {
-        DiagramExporter(model: model, onError: { alertMessage = $0 }, onPandocMissing: { pandocPrompt = $0 })
+        DiagramExporter(model: model, onError: { alertMessage = $0 })
     }
 
     var body: some View {
@@ -303,18 +299,6 @@ struct ContentView: View {
             .alert("Share", isPresented: Binding(get: { shareError != nil }, set: { if !$0 { shareError = nil } })) {
                 Button("OK") { shareError = nil }
             } message: { Text(shareError ?? "") }
-            .alert("Download pandoc?", isPresented: Binding(get: { pandocPrompt != nil }, set: { if !$0 { pandocPrompt = nil } }), presenting: pandocPrompt) { format in
-                Button("Download") { pandocDownloadExport = format }
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text((PandocExecutable.outdatedNote().map { $0 + "\n\n" } ?? "") + "Word and OpenDocument export needs pandoc, a free document converter. Diagram Studio can download the official pandoc release for this Mac from GitHub (about 40 MB), check it, and keep it in its Application Support folder. If you install pandoc with Homebrew instead, Diagram Studio uses that.\n\nHTML and PDF export do not need pandoc.")
-            }
-            .sheet(item: $pandocDownloadExport) { format in
-                PandocDownloadView {
-                    pandocDownloadExport = nil
-                    exporter.exportDocument(format)
-                } onClose: { pandocDownloadExport = nil }
-            }
     }
 
     @ViewBuilder
@@ -650,67 +634,6 @@ extension DiagramAppearance {
     }
 }
 
-/// Shows the pandoc download that an export waits for. It calls `onReady`
-/// when pandoc is ready, so the export continues.
-struct PandocDownloadView: View {
-    let onReady: () -> Void
-    let onClose: () -> Void
-    @ObservedObject private var setup = PandocSetup.shared
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Downloading pandoc").font(.headline)
-            if let progress = setup.progress {
-                ProgressView(value: progress)
-                Text("\(setup.status) \(Int(progress * 100))%").font(.caption).foregroundStyle(.secondary)
-            } else {
-                Text(setup.status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-            }
-            HStack {
-                Spacer()
-                if setup.isDownloading {
-                    Button("Cancel", role: .cancel) { setup.cancel() }
-                } else {
-                    Button("Close", role: .cancel) { onClose() }
-                }
-            }
-        }
-        .padding(20)
-        .frame(width: 400)
-        .task {
-            if await setup.install() { onReady() }
-        }
-    }
-}
-
-/// Settings for the pandoc that Word and OpenDocument export use.
-private struct PandocSettings: View {
-    @ObservedObject private var setup = PandocSetup.shared
-
-    var body: some View {
-        Text("Word and OpenDocument export").font(.subheadline.weight(.medium))
-        Text("These exports use pandoc, a free document converter under the GPL. HTML and PDF export do not need it.")
-            .font(.caption).foregroundStyle(.secondary)
-        HStack {
-            Button(setup.isDownloading ? "Downloading…" : (setup.executable?.isDownloaded == true ? "Update pandoc" : "Download pandoc")) {
-                Task { await setup.install() }
-            }.disabled(setup.isDownloading)
-            if let progress = setup.progress {
-                ProgressView(value: progress).frame(width: 120)
-                Button("Cancel") { setup.cancel() }
-            } else if let executable = setup.executable {
-                Text(executable.isDownloaded ? "pandoc \(executable.version ?? "") is installed" : "Using \(executable.path)").foregroundStyle(.secondary)
-            } else {
-                Text("pandoc is not installed").foregroundStyle(.secondary)
-            }
-        }
-        if setup.executable == nil, let note = PandocExecutable.outdatedNote() {
-            Text(note).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-        }
-        if !setup.status.isEmpty { Text(setup.status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
-    }
-}
-
 struct SettingsView: View {
     @AppStorage(DiagramAppearanceSetting.key) private var appearance = DiagramAppearanceSetting.system
     @State private var cacheSize = 0
@@ -722,8 +645,6 @@ struct SettingsView: View {
             .fixedSize()
             Text("Applies to the preview and to diagrams in Markdown documents. Exports are always light.")
                 .font(.caption).foregroundStyle(.secondary)
-            Divider()
-            PandocSettings()
             Divider()
             HStack {
                 Text("Rendered diagrams are cached on disk: \(ByteCountFormatter.string(fromByteCount: Int64(cacheSize), countStyle: .file))")

@@ -36,11 +36,38 @@ struct ThirdPartyNoticesTests {
         #expect(graphviz.licenseText.hasPrefix("Eclipse Public License - v 1.0"))
     }
 
-    @Test func pandocIsDownloadedNotIncluded() throws {
+    /// pandoc is included with the GPL, and the notes of copyleft components
+    /// say where their source code is published.
+    @Test(.enabled(if: PandocEngine.isBundled)) func pandocIsIncludedWithItsSource() throws {
         let pandoc = try #require(notices.first { $0.name == "pandoc" })
-        #expect(!pandoc.bundled)
+        #expect(pandoc.bundled && pandoc.version == "3.10" && pandoc.folders == ["Pandoc"])
         #expect(pandoc.license == "GPL-2.0-or-later")
-        #expect(pandoc.note?.contains("does not include pandoc") == true)
+        #expect(pandoc.usedIn == ["Word and OpenDocument export"])
+        #expect(pandoc.licenseText.contains("GNU GENERAL PUBLIC LICENSE") && pandoc.licenseText.contains("Version 2, June 1991"))
+        let wrapper = try #require(notices.first { $0.name == "pandoc-wasm" })
+        #expect(wrapper.license == "MIT" && wrapper.folders == ["Pandoc"])
+        #expect(notices.contains { $0.name == "@bjorn3/browser_wasi_shim" && $0.license == "MIT OR Apache-2.0" })
+        for name in ["pandoc", "Graphviz", "elkjs"] {
+            let note = try #require(notices.first { $0.name == name }?.note)
+            #expect(!note.contains("{sourceURL}") && note.contains("https://"), "\(name)")
+        }
+        let note = try #require(pandoc.note)
+        let start = try #require(note.range(of: "available from ")).upperBound
+        let sourceURL = note[start...].prefix { $0 != "," }
+        #expect(sourceURL.hasPrefix("https://"))
+        #expect(notices.first { $0.name == "Graphviz" }?.note?.contains(sourceURL) == true)
+    }
+
+    /// Without the Pandoc folder, as in the App Store build, the notices of
+    /// pandoc and its loader are left out, and the others stay.
+    @Test func leavesOutComponentsThatAreNotBundled() throws {
+        let resources = FileManager.default.temporaryDirectory.appendingPathComponent("notices-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: resources.appendingPathComponent("Mermaid"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: resources) }
+        let notices = try ThirdPartyNotices.load(resources: resources)
+        #expect(notices.contains { $0.name == "mermaid" } && notices.contains { $0.name == "elkjs" })
+        #expect(!notices.contains { $0.name == "pandoc" || $0.name == "pandoc-wasm" || $0.name == "Graphviz" })
+        #expect(notices.allSatisfy { $0.folders.contains("Mermaid") || $0.folders.isEmpty })
     }
 
     @Test func searchMatchesNamesLicencesAndUses() {

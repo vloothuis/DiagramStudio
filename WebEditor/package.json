@@ -5,9 +5,10 @@
   "private": true,
   "scripts": {
     "test": "node --test",
-    "build": "vite build --outDir ../Sources/DiagramStudioCore/Resources/Milkdown --emptyOutDir && cp index.html ../Sources/DiagramStudioCore/Resources/Milkdown/index.html && npm run build:mermaid && npm run build:plantuml && npm run build:document && npm run build:notices",
+    "build": "vite build --outDir ../Sources/DiagramStudioCore/Resources/Milkdown --emptyOutDir && cp index.html ../Sources/DiagramStudioCore/Resources/Milkdown/index.html && npm run build:mermaid && npm run build:plantuml && npm run build:pandoc && npm run build:document && npm run build:notices",
     "build:mermaid": "rm -rf ../Sources/DiagramStudioCore/Resources/Mermaid && mkdir -p ../Sources/DiagramStudioCore/Resources/Mermaid && cp mermaid/index.html mermaid/renderer.js node_modules/mermaid/dist/mermaid.min.js node_modules/dompurify/dist/purify.min.js ../Sources/DiagramStudioCore/Resources/Mermaid/",
     "build:plantuml": "sh plantuml/build.sh ../Sources/DiagramStudioCore/Resources/PlantUML",
+    "build:pandoc": "vite build --config vite.pandoc.config.js --outDir ../Sources/DiagramStudioCore/Resources/Pandoc --emptyOutDir && sh pandoc/build.sh ../Sources/DiagramStudioCore/Resources/Pandoc",
     "build:document": "vite build --config vite.document.config.js --outDir ../Sources/DiagramStudioCore/Resources/Document --emptyOutDir",
     "build:notices": "node notices/build.js ../Sources/DiagramStudioCore/Resources"
   },
@@ -34,6 +35,7 @@
     "mdast-util-to-hast": "^13.2.1",
     "mermaid": "^12.2.0",
     "micromark-extension-gfm": "^3.0.0",
+    "pandoc-wasm": "1.1.0",
     "prosemirror-search": "^1.1.1"
   },
   "devDependencies": {

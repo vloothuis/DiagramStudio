@@ -122,34 +122,3 @@ struct PreviewPageTests {
         #expect(state["svgElements"] as? Int == 0)
     }
 }
-
-struct PandocVersionTests {
-    @Test func readsTheVersion() {
-        #expect(PandocExecutable.parseVersion("pandoc 3.1.2\nFeatures: +server +lua\n") == [3, 1, 2])
-        #expect(PandocExecutable.parseVersion("pandoc.exe 2.9.2.1\n") == [2, 9, 2, 1])
-        #expect(PandocExecutable.parseVersion("something else") == nil)
-        #expect(PandocExecutable.isSupported([2, 15]) && PandocExecutable.isSupported([3, 0]) && PandocExecutable.isSupported(nil))
-        #expect(!PandocExecutable.isSupported([2, 14, 2]) && !PandocExecutable.isSupported([1, 19]))
-    }
-
-    @Test func skipsAPandocWithoutSandbox() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("DiagramStudio-pandoc-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: root) }
-        func pandoc(_ folder: String, version: String) throws -> URL {
-            let directory = root.appendingPathComponent(folder)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let executable = directory.appendingPathComponent("pandoc")
-            try Data("#!/bin/sh\necho 'pandoc \(version)'\n".utf8).write(to: executable)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
-            return directory
-        }
-        let old = try pandoc("old", version: "2.9.2.1"), new = try pandoc("new", version: "3.1")
-        let defaults = try #require(UserDefaults(suiteName: "DiagramStudioTests-\(UUID().uuidString)"))
-        // The PATH comes before Homebrew's folders.
-        #expect(PandocExecutable.find(defaults: defaults, environment: ["PATH": "\(old.path):\(new.path)"])?.path == new.appendingPathComponent("pandoc").path)
-        let outdated = try #require(PandocExecutable.outdated(environment: ["PATH": old.path]))
-        #expect(outdated.path == old.appendingPathComponent("pandoc").path && outdated.version == "2.9.2.1")
-        #expect(PandocExecutable.outdatedNote(environment: ["PATH": old.path])?.contains("Exports need pandoc 2.15 or later") == true)
-        #expect(PandocExecutable.outdated(environment: ["PATH": new.path])?.path.hasPrefix(root.path) != true)
-    }
-}

@@ -32,17 +32,31 @@ enum ShortcutImageFormat: String, AppEnum {
     ]
 }
 
-/// The document formats of Export Document. The raw value is the file extension.
+/// The document formats of Export Document. The raw value is the file
+/// extension. Shortcuts reads the cases from the metadata that the build
+/// writes, so the App Store build, which has no pandoc, leaves out Word and
+/// OpenDocument at compile time.
 enum ShortcutDocumentFormat: String, AppEnum {
+    #if APP_STORE
+    case pdf, html
+    #else
     case pdf, html, docx, odt
+    #endif
 
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Document Format"
+    #if APP_STORE
+    static var caseDisplayRepresentations: [ShortcutDocumentFormat: DisplayRepresentation] = [
+        .pdf: "PDF",
+        .html: "HTML",
+    ]
+    #else
     static var caseDisplayRepresentations: [ShortcutDocumentFormat: DisplayRepresentation] = [
         .pdf: "PDF",
         .html: "HTML",
         .docx: "Word Document",
         .odt: "OpenDocument Text",
     ]
+    #endif
 }
 
 /// The kinds of document that New Diagram creates.
@@ -130,9 +144,6 @@ struct ShortcutActions {
         guard !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ShortcutError("The document is empty, so there is nothing to export.")
         }
-        if [.docx, .odt].contains(format), PandocExecutable.find() == nil {
-            throw ShortcutError("Exporting Word and OpenDocument files needs pandoc 2.15 or later. Open Diagram Studio and download it in Settings, or install it with Homebrew.")
-        }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("DiagramStudio-shortcut-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -141,9 +152,13 @@ struct ShortcutActions {
             switch format {
             case .pdf: try await HTMLDocumentExporter(registry: registry).exportPDF(markdown: markdown, baseDirectory: baseDirectory, title: title, to: output)
             case .html: try await HTMLDocumentExporter(registry: registry).exportHTML(markdown: markdown, baseDirectory: baseDirectory, title: title, to: output)
+            #if !APP_STORE
             case .docx: try await DocumentExporter(registry: registry).export(markdown: markdown, baseDirectory: baseDirectory, format: .docx, to: output)
             case .odt: try await DocumentExporter(registry: registry).export(markdown: markdown, baseDirectory: baseDirectory, format: .odt, to: output)
+            #endif
             }
+        } catch DocumentExportError.pandocMissing {
+            throw ShortcutError("This copy of Diagram Studio cannot export Word and OpenDocument files.")
         } catch {
             throw Self.exportFailed
         }
@@ -218,7 +233,11 @@ struct RenderDiagramIntent: AppIntent {
 /// Exports a Markdown document as PDF, HTML, Word or OpenDocument.
 struct ExportDocumentIntent: AppIntent {
     static var title: LocalizedStringResource = "Export Document"
-    static var description = IntentDescription("Exports a Markdown document with its diagrams as PDF or HTML. Word and OpenDocument need pandoc. A diagram file exports as a document with just that diagram.")
+    #if APP_STORE
+    static var description = IntentDescription("Exports a Markdown document with its diagrams as PDF or HTML. A diagram file exports as a document with just that diagram.")
+    #else
+    static var description = IntentDescription("Exports a Markdown document with its diagrams as PDF, HTML, Word or OpenDocument. A diagram file exports as a document with just that diagram.")
+    #endif
     static var openAppWhenRun = false
 
     @Parameter(title: "Document", description: "A Markdown, PlantUML or Mermaid file.", supportedTypeIdentifiers: ["public.plain-text"])
