@@ -316,7 +316,8 @@ struct ContentView: View {
             canCopyDiagram: model.copyableDiagram != nil,
             canPrint: model.printContent != nil,
             canShareDocument: model.fileURL != nil,
-            canShareMarkdown: model.isMarkdownDocument && !model.document.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            // Reading the text here would update the window on each edit.
+            canShareMarkdown: model.isMarkdownDocument,
             canReturnToDocument: isSelectionInspectorPresented,
             previewZoom: showsPreview ? CGFloat(previewZoom) : nil,
             previewFitScale: previewFitScale,

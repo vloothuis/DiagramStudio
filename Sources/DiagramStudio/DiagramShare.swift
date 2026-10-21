@@ -84,7 +84,7 @@ struct DiagramShare {
             guard let documentURL else { throw RendererError.renderFailed("Save the document to share it.") }
             return [documentURL]
         case .documentPDF, .documentWord:
-            guard canShare(item), let markdown else { throw RendererError.renderFailed("There is no Markdown text to share.") }
+            guard canShare(item), let markdown else { throw RendererError.renderFailed("The document is empty, so there is nothing to share.") }
             let baseDirectory = documentURL?.deletingLastPathComponent()
             let url = try Self.newFile(named: documentName, extension: item == .documentPDF ? "pdf" : "docx", in: directory)
             do {

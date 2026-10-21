@@ -12,8 +12,8 @@ struct DocumentActions {
     var canPrint: Bool
     /// Whether the document has a file to share. Untitled documents have none.
     var canShareDocument: Bool
-    /// Whether the document is Markdown with text, which can be shared as a
-    /// PDF or Word file.
+    /// Whether the document is Markdown, which can be shared as a PDF or
+    /// Word file. An empty document reports that it has nothing to share.
     var canShareMarkdown: Bool
     /// Whether the inspector is open, for example with a selected diagram.
     var canReturnToDocument: Bool
