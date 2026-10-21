@@ -26,6 +26,22 @@ struct DiagramExporter {
             case .pdfDocument: "PDF Document…"
             }
         }
+
+        /// SVG, PNG and PDF export the preview of a diagram file. A Markdown
+        /// document has no preview, so only the document exports apply.
+        func isAvailable(isMarkdownDocument: Bool) -> Bool {
+            switch self {
+            case .svg, .png, .pdf: !isMarkdownDocument
+            case .docx, .odt, .htmlDocument, .pdfDocument: true
+            }
+        }
+
+        /// The export that ⇧⌘E runs: a PDF of a Markdown document, which
+        /// prints and shares the same everywhere, or a PNG of a diagram,
+        /// which slides, wikis and chat apps all accept.
+        static func primary(isMarkdownDocument: Bool) -> Kind {
+            isMarkdownDocument ? .pdfDocument : .png
+        }
     }
 
     func export(_ kind: Kind) {

@@ -24,21 +24,46 @@ private struct NewMermaidDiagramButton: View {
     }
 }
 
-/// Diagram > Render with. It marks the renderer of the active diagram file.
+/// Diagram > Render With. It marks the renderer of the active diagram file.
 /// In a Markdown document each fence names its renderer, so it is disabled.
+/// The renderers get ⌃⌘1, ⌃⌘2 and so on in menu order.
 private struct RendererMenu: View {
     @FocusedValue(\.documentActions) private var actions
     private let registry = RendererRegistry()
 
     var body: some View {
-        Picker("Render with", selection: Binding(get: { actions?.selectedRenderer ?? "" }, set: { id in
-            actions?.selectRenderer(id)
-        })) {
-            ForEach(registry.ids, id: \.self) { id in
-                Text(registry.displayName(for: id)).tag(id)
+        Menu("Render With") {
+            ForEach(Array(registry.ids.enumerated()), id: \.element) { index, id in
+                Toggle(registry.displayName(for: id), isOn: Binding(get: { actions?.selectedRenderer == id }, set: { _ in
+                    actions?.selectRenderer(id)
+                }))
+                .keyboardShortcut(index < 9 ? KeyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.control, .command]) : nil)
             }
         }
         .disabled(actions == nil || actions?.isMarkdownDocument == true)
+    }
+}
+
+/// View > Actual Size, Zoom to Fit, Zoom In and Zoom Out for the preview of
+/// the active diagram file. The shortcuts match Preview. ⌘= also zooms in;
+/// see `PreviewZoom.zoomInEvent(for:)`.
+private struct ZoomButtons: View {
+    @FocusedValue(\.documentActions) private var actions
+
+    var body: some View {
+        let zoom = actions?.previewZoom
+        Button("Actual Size") { actions?.setPreviewZoom(PreviewZoom.actualSize) }
+            .keyboardShortcut("0", modifiers: .command)
+            .disabled(zoom == nil)
+        Button("Zoom to Fit") { actions?.setPreviewZoom(PreviewZoom.fit) }
+            .keyboardShortcut("9", modifiers: .command)
+            .disabled(zoom == nil)
+        Button("Zoom In") { if let zoom { actions?.setPreviewZoom(PreviewZoom.zoomed(zoom, by: 1)) } }
+            .keyboardShortcut("+", modifiers: .command)
+            .disabled(zoom.map(PreviewZoom.canZoomIn) != true)
+        Button("Zoom Out") { if let zoom { actions?.setPreviewZoom(PreviewZoom.zoomed(zoom, by: -1)) } }
+            .keyboardShortcut("-", modifiers: .command)
+            .disabled(zoom.map(PreviewZoom.canZoomOut) != true)
     }
 }
 
@@ -81,27 +106,34 @@ private struct PrintButtons: View {
     }
 }
 
-/// File > Export for the active document window.
+/// File > Export for the active document window. Diagram exports are disabled
+/// in a Markdown document. ⇧⌘E runs the primary export of the document kind.
 private struct ExportMenu: View {
     @FocusedValue(\.documentActions) private var actions
 
     var body: some View {
+        let isMarkdownDocument = actions?.isMarkdownDocument == true
+        let primary = DiagramExporter.Kind.primary(isMarkdownDocument: isMarkdownDocument)
         Menu("Export") {
             ForEach(DiagramExporter.Kind.allCases, id: \.self) { kind in
                 if kind == .docx { Divider() }
                 Button(kind.menuTitle) { actions?.export(kind) }
+                    .keyboardShortcut(kind == primary ? KeyboardShortcut("e", modifiers: [.command, .shift]) : nil)
+                    .disabled(!kind.isAvailable(isMarkdownDocument: isMarkdownDocument))
             }
         }
         .disabled(actions == nil)
     }
 }
 
-/// Diagram > Return to Markdown Document closes the inspector of the active window.
+/// Diagram > Return to Markdown Document closes the inspector of the active
+/// window. ⌥⌘I is the shortcut that hides the inspector in Apple's apps.
 private struct ReturnToDocumentButton: View {
     @FocusedValue(\.documentActions) private var actions
 
     var body: some View {
         Button("Return to Markdown Document") { actions?.returnToDocument() }
+            .keyboardShortcut("i", modifiers: [.command, .option])
             .disabled(actions?.canReturnToDocument != true)
     }
 }
@@ -111,6 +143,8 @@ private struct ReturnToDocumentButton: View {
 /// again when files opened and it is still untouched.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // ⌘= reaches View > Zoom In as ⌘+.
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { PreviewZoom.zoomInEvent(for: $0) ?? $0 }
         let launchDocuments = NSDocumentController.shared.documents.filter { $0.fileURL == nil }
         guard !launchDocuments.isEmpty else { return }
         DispatchQueue.main.async {
@@ -149,6 +183,10 @@ struct DiagramStudioApp: App {
             CommandGroup(after: .pasteboard) { CopyDiagramButton() }
             CommandGroup(replacing: .printItem) { PrintButtons() }
             CommandGroup(before: .sidebar) { ShowOutlineButton() }
+            CommandGroup(after: .sidebar) {
+                Divider()
+                ZoomButtons()
+            }
             CommandGroup(replacing: .importExport) { ExportMenu() }
             CommandMenu("Diagram") {
                 RendererMenu()

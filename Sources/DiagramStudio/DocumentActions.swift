@@ -12,6 +12,9 @@ struct DocumentActions {
     var canPrint: Bool
     /// Whether the inspector is open, for example with a selected diagram.
     var canReturnToDocument: Bool
+    /// The zoom of a diagram file's preview, or nil when no diagram shows.
+    /// See `PreviewZoom`.
+    var previewZoom: CGFloat?
 
     var export: @MainActor (DiagramExporter.Kind) -> Void
     /// Copies the diagram file, or the selected diagram, as an image.
@@ -21,6 +24,7 @@ struct DocumentActions {
     var selectRenderer: @MainActor (String) -> Void
     /// Closes the inspector, which ends the diagram selection.
     var returnToDocument: @MainActor () -> Void
+    var setPreviewZoom: @MainActor (CGFloat) -> Void
 }
 
 private struct DocumentActionsKey: FocusedValueKey {

@@ -10,7 +10,8 @@ struct ContentView: View {
     /// The document's file, or nil while it is untitled.
     let fileURL: URL?
     @State private var hostWindow = WeakWindow()
-    @State private var previewZoom: CGFloat = 0 // zero means fit-to-pane
+    /// The preview's zoom for this window. See `PreviewZoom`.
+    @State private var previewZoom = PreviewZoom.fit
     @State private var alertMessage = ""
     /// The export that waits for the user to download pandoc.
     @State private var pandocPrompt: DocumentExporter.Format?
@@ -237,12 +238,19 @@ struct ContentView: View {
             canCopyDiagram: model.copyableDiagram != nil,
             canPrint: model.printContent != nil,
             canReturnToDocument: isSelectionInspectorPresented,
+            previewZoom: showsPreview ? previewZoom : nil,
             export: { exporter.export($0) },
             copyDiagram: { copyDiagram(model.copyableDiagram, as: .image) },
             pageSetup: { if let window = hostWindow.window { printer.runPageLayout(on: window) } },
             print: { printDocument() },
             selectRenderer: { model.selectRenderer($0) },
-            returnToDocument: { isSelectionInspectorPresented = false })
+            returnToDocument: { isSelectionInspectorPresented = false },
+            setPreviewZoom: { previewZoom = $0 })
+    }
+
+    /// Whether a diagram file's preview shows a diagram that can zoom.
+    private var showsPreview: Bool {
+        !model.isMarkdownDocument && model.error == nil && !model.svg.isEmpty
     }
 
     /// Kept apart from `body` so its modifier chain stays small enough to type-check.
@@ -434,28 +442,23 @@ struct ContentView: View {
             Text("PREVIEW").font(.system(size: 10, weight: .semibold, design: .rounded)).tracking(1.2)
             Text(model.error == nil ? "Live" : "Needs setup").font(.system(size: 10)).foregroundStyle(.secondary)
             Spacer()
-            Button { adjustZoom(-1) } label: { Image(systemName: "minus.magnifyingglass") }
-                .help("Zoom out").disabled(model.svg.isEmpty)
+            Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: -1) } label: { Image(systemName: "minus.magnifyingglass") }
+                .help("Zoom out").disabled(model.svg.isEmpty || !PreviewZoom.canZoomOut(previewZoom))
             Text(previewZoom <= 0 ? "Fit" : "\(Int(previewZoom * 100))%")
                 .font(.system(size: 10, design: .monospaced)).frame(minWidth: 38)
-            Button { adjustZoom(1) } label: { Image(systemName: "plus.magnifyingglass") }
-                .help("Zoom in").disabled(model.svg.isEmpty)
-            Button("Fit") { previewZoom = 0 }.help("Fit diagram to preview pane").disabled(model.svg.isEmpty)
-            Button("100%") { previewZoom = 1 }.help("Show diagram at actual size").disabled(model.svg.isEmpty)
+            Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: 1) } label: { Image(systemName: "plus.magnifyingglass") }
+                .help("Zoom in").disabled(model.svg.isEmpty || !PreviewZoom.canZoomIn(previewZoom))
+            Button("Fit") { previewZoom = PreviewZoom.fit }.help("Fit diagram to preview pane").disabled(model.svg.isEmpty)
+            Button("100%") { previewZoom = PreviewZoom.actualSize }.help("Show diagram at actual size").disabled(model.svg.isEmpty)
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(.quaternary.opacity(0.35))
     }
 
-    private func adjustZoom(_ direction: Int) {
-        let current = previewZoom <= 0 ? 1.0 : previewZoom
-        previewZoom = min(4, max(0.1, current + CGFloat(direction) * 0.1))
-    }
-
     private func focusDiagram(_ id: Int) {
         guard model.focusDiagram(id) else { return }
-        previewZoom = 0
+        previewZoom = PreviewZoom.fit
         isSelectionInspectorPresented = true
     }
 
