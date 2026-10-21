@@ -50,7 +50,9 @@ done
 
 # Quick Look runs only extensions in the App Sandbox, which an ad-hoc
 # signature allows. The app is signed last, so its signature covers the
-# extension.
+# extension. codesign rejects Finder info and other extended attributes,
+# which Finder and file providers can leave on the bundle.
+/usr/bin/xattr -cr "$app"
 codesign --force --sign - "$bundle"
 codesign --force --sign - --entitlements Resources/QuickLook/QuickLook.entitlements "$appex"
 codesign --force --sign - "$app"
