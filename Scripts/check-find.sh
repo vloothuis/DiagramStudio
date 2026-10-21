@@ -15,8 +15,19 @@ work="$(cd "$(mktemp -d)" && pwd -P)"
 export DIAGRAMSTUDIO_DEBUG_PORT=0 DIAGRAMSTUDIO_DEBUG_PORT_FILE="$work/port"
 pid=""
 saved_find="$(pbpaste -pboard find 2>/dev/null || true)"
+# Quits the app that this script launched: through the server, or by its
+# PID when the server does not answer. Other copies of the app keep running.
+stop_app() {
+  [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null || return 0
+  Scripts/debug-client.sh quit >/dev/null 2>&1 || true
+  for _ in $(seq 50); do
+    kill -0 "$pid" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  kill "$pid" 2>/dev/null || true
+}
 cleanup() {
-  if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null || true; fi
+  stop_app
   printf '%s' "$saved_find" | pbcopy -pboard find
   rm -rf "$work"
 }

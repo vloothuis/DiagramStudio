@@ -141,6 +141,12 @@ Each task is small enough for one branch. The order puts quick wins and foundati
 ### Phase 3: System integration
 
 8. **Drag out diagrams.** Let users drag a rendered diagram from the preview into other apps as PNG, PDF or SVG. Drop `.puml`, `.mmd` and `.md` files onto the window or the Dock icon to open them. *Done when* dragging into Keynote, Pages and Finder works.
+
+   The rule. Drag the diagram in a diagram file's preview, or a rendered diagram in a Markdown document, to another app. The drag carries the same light PNG (twice the diagram's size), PDF and TIFF as Copy Image, then a promised PNG file, then the SVG. The SVG is left out when it has HTML labels, as most Mermaid diagrams do, because many apps draw those labels without text. Finder and Mail get the file. A diagram file's image is named after the document; a Markdown diagram after its title, or "Notes Diagram 2". The data renders when you press the diagram, from the render cache when it can. Dropped `.puml`, `.mmd`, `.md` and the other document files open in their own windows, on the editors and the preview too. The editors keep their own drops for text and images, but do not take the app's own diagram drags. The Dock icon opens the same files through the document types in `Info.plist`.
+
+   The debug server's `drag` command builds a diagram's drag items on a named pasteboard and writes the promised file, and `swift test` checks the items, the file and its name. Check by hand with the app in front: drag the preview and a Markdown diagram to Finder, Keynote, Pages, Mail and TextEdit; drop a `.mmd` file on a window, on the Markdown editor and on the Dock icon; drop text and an image on the Markdown editor.
+
+   Known limits. The file is always a PNG. A drag that starts before the render has finished offers only the file until the render is done.
 9. **Add Share.** Put a Share button in the toolbar and Share items in the File menu for the document and the selected diagram. *Done when* the standard share sheet offers both.
 10. **Add App Intents for Shortcuts.** Provide intents to render a diagram file to an image, export a document to PDF or HTML, and create a new diagram from text. *Done when* the actions appear in Shortcuts and work without opening a window.
 11. **Add a Services provider.** Add "Render Diagram as Image" for selected PlantUML or Mermaid text, and "New Diagram from Selection". *Done when* both items show in the Services menu of other apps.
