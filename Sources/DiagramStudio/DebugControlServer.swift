@@ -411,6 +411,37 @@ final class DebugControlServer {
             // What the app asked VoiceOver to announce, oldest first.
             ["announcements": AccessibilityAnnouncer.history]
         },
+        "toolbar": { arguments in
+            let window = try targetWindow(arguments)
+            guard let toolbar = window.toolbar else { throw DebugError("The window has no toolbar.") }
+            // Changes the toolbar as the customisation palette does, so
+            // AppKit saves the result in the same way.
+            if let mode = arguments["displayMode"] as? String {
+                let modes: [String: NSToolbar.DisplayMode] = ["default": .default, "iconAndLabel": .iconAndLabel, "iconOnly": .iconOnly, "labelOnly": .labelOnly]
+                guard let displayMode = modes[mode] else { throw DebugError("The display mode must be one of \(modes.keys.sorted()).") }
+                toolbar.displayMode = displayMode
+            }
+            if let index = arguments["remove"] as? Int {
+                guard toolbar.items.indices.contains(index) else { throw DebugError("No item at \(index).") }
+                toolbar.removeItem(at: index)
+            }
+            if let identifier = arguments["insert"] as? String {
+                let index = arguments["index"] as? Int ?? toolbar.items.count
+                guard (0...toolbar.items.count).contains(index) else { throw DebugError("The index must be 0 to \(toolbar.items.count).") }
+                toolbar.insertItem(withItemIdentifier: NSToolbarItem.Identifier(identifier), at: index)
+            }
+            // Closes the sheet of View > Customize Toolbar, as its Done button does.
+            if arguments["endCustomization"] as? Bool == true, let sheet = window.attachedSheet { window.endSheet(sheet) }
+            let visible = Set((toolbar.visibleItems ?? []).map(ObjectIdentifier.init))
+            let modes: [NSToolbar.DisplayMode: String] = [.default: "default", .iconAndLabel: "iconAndLabel", .iconOnly: "iconOnly", .labelOnly: "labelOnly"]
+            return ["identifier": toolbar.identifier, "visible": toolbar.isVisible, "customizable": toolbar.allowsUserCustomization,
+                    "autosaves": toolbar.autosavesConfiguration, "displayMode": modes[toolbar.displayMode] ?? "unknown",
+                    "customizing": toolbar.customizationPaletteIsRunning, "sheet": window.attachedSheet.map { ["class": "\(type(of: $0))", "id": $0.windowNumber] as [String: Any] } ?? NSNull(),
+                    "items": toolbar.items.map { item in
+                        ["identifier": item.itemIdentifier.rawValue, "label": item.label, "paletteLabel": item.paletteLabel,
+                         "toolTip": item.toolTip ?? NSNull(), "enabled": item.isEnabled, "overflow": !visible.contains(ObjectIdentifier(item))] as [String: Any]
+                    }]
+        },
         "quit": { _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
             return [:]
@@ -520,12 +551,15 @@ final class DebugControlServer {
 
     /// The item at a path of titles, such as ["Edit", "Undo"]. A title that
     /// ends in "…" may leave it out. Undo and Redo match their changing
-    /// titles, such as "Undo Typing".
+    /// titles, such as "Undo Typing". Titles that follow the window, such as
+    /// "Hide Toolbar", match the window's state.
     private static func menuItem(_ arguments: [String: Any]) throws -> NSMenuItem {
         guard let path = arguments["path"] as? [String], !path.isEmpty else { throw DebugError("Give a menu path, such as [\"Edit\", \"Undo\"].") }
         guard var menu = NSApp.mainMenu else { throw DebugError("The app has no main menu.") }
+        let window = try? targetWindow(arguments)
         for (depth, title) in path.enumerated() {
             update(menu)
+            if depth == path.count - 1, let window { for item in menu.items { _ = isEnabled(item, in: window) } }
             guard let item = menu.items.first(where: { matches($0.title, title) }) else {
                 throw DebugError("No menu item \(title) in \(menu.title.isEmpty ? "the menu bar" : menu.title). Items: \(menu.items.map(\.title).filter { !$0.isEmpty })")
             }

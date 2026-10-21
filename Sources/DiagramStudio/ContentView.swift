@@ -44,7 +44,6 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     // The display settings in System Settings > Accessibility.
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
-    @Environment(\.colorSchemeContrast) private var contrast
     @AppStorage(EditorTextSize.key) private var editorTextSize = 1.0
 
     static let showsOutlineKey = "showsOutline"
@@ -60,10 +59,9 @@ struct ContentView: View {
             selectionInspector
                 .inspectorColumnWidth(min: 280, ideal: 360, max: 560)
         }
-        .toolbar {
-            markdownToolbar
-            shareToolbarItem
-        }
+        // Each document kind has its own customisable toolbar. A Markdown
+        // window also has the split view's sidebar button for the outline.
+        .toolbar(id: currentToolbar.id) { documentToolbar }
         .toolbarRole(.editor)
         // Dropped documents open in their own windows. The web views handle
         // drops on the editors and the preview themselves.
@@ -432,11 +430,13 @@ struct ContentView: View {
         document.fileType = model.document.kind.contentType.identifier
     }
 
+    /// The toolbar of the document's kind. Each item has an identifier, so
+    /// users can customise the toolbar; see `DocumentToolbarItem`.
     @ToolbarContentBuilder
-    private var markdownToolbar: some ToolbarContent {
-        if model.isMarkdownDocument, model.focusedDiagramID == nil, markdownEditorError == nil {
-            ToolbarItemGroup(placement: .automatic) {
-                Picker("Text Style", selection: Binding(get: { markdownFormatState.blockStyle }, set: { value in
+    private var documentToolbar: some CustomizableToolbarContent {
+        if model.isMarkdownDocument {
+            toolbarItem(.textStyle) {
+                Picker(DocumentToolbarItem.textStyle.title, selection: Binding(get: { markdownFormatState.blockStyle }, set: { value in
                     if value == "paragraph" { sendMarkdownCommand("paragraph") }
                     else if value == "code-block" { sendMarkdownCommand("codeBlock") }
                     else if value.hasPrefix("heading-") { sendMarkdownCommand("heading", payload: String(value.dropFirst("heading-".count))) }
@@ -446,24 +446,13 @@ struct ContentView: View {
                     Text("Code Block").tag("code-block")
                 }
                 .pickerStyle(.menu)
-                .labelsHidden()
                 .frame(width: 145)
-                .help("Text style")
+                .help(DocumentToolbarItem.textStyle.help)
+                .accessibilityLabel(DocumentToolbarItem.textStyle.title)
+                .disabled(!canFormat)
             }
-            ToolbarItemGroup(placement: .automatic) {
-                formatButton("Bold", symbol: "bold", command: "bold", active: markdownFormatState.bold)
-                formatButton("Italic", symbol: "italic", command: "italic", active: markdownFormatState.italic)
-                formatButton("Strikethrough", symbol: "strikethrough", command: "strikethrough", active: markdownFormatState.strikethrough)
-                formatButton("Inline code", symbol: "chevron.left.forwardslash.chevron.right", command: "inlineCode", active: markdownFormatState.inlineCode)
-                formatButton("Link", symbol: "link", command: "link", active: markdownFormatState.link)
-            }
-            ToolbarItemGroup(placement: .automatic) {
-                formatButton("Bulleted list", symbol: "list.bullet", command: "bulletList", active: markdownFormatState.bulletList)
-                formatButton("Numbered list", symbol: "list.number", command: "orderedList", active: markdownFormatState.orderedList)
-                formatButton("Task list", symbol: "checklist", command: "taskList", active: markdownFormatState.taskList)
-                formatButton("Block quote", symbol: "text.quote", command: "quote", active: markdownFormatState.blockquote)
-            }
-            ToolbarItem(placement: .automatic) {
+            formatItems
+            toolbarItem(.table) {
                 Menu {
                     Button("Insert 3 × 3 Table") { sendMarkdownCommand("insertTable") }
                     Divider()
@@ -473,65 +462,153 @@ struct ContentView: View {
                     Button("Add Column After") { sendMarkdownCommand("addColAfter") }.disabled(!markdownFormatState.inTable)
                     Button("Delete Selected Cells") { sendMarkdownCommand("deleteCells") }.disabled(!markdownFormatState.inTable)
                 } label: {
-                    Label("Table", systemImage: "tablecells")
-                        .padding(.horizontal, 7).padding(.vertical, 4)
-                        .background(markdownFormatState.inTable ? Color.accentColor.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-                        .overlay { activeBorder(markdownFormatState.inTable, cornerRadius: 6) }
+                    Label(DocumentToolbarItem.table.title, systemImage: DocumentToolbarItem.table.symbol)
                 }
-                .menuStyle(.borderlessButton)
-                .help("Insert or edit a GFM table")
+                .help(DocumentToolbarItem.table.help)
                 .accessibilityValue(markdownFormatState.inTable ? "In a table" : "")
+                .disabled(!canFormat)
             }
-            ToolbarItemGroup(placement: .automatic) {
-                formatButton("Horizontal rule", symbol: "minus", command: "horizontalRule")
-                Button { sendMarkdownCommand("insertPlantUML") } label: {
-                    Label("PlantUML", systemImage: "point.3.connected.trianglepath.dotted")
+            toolbarItem(.horizontalRule) { toolbarButton(.horizontalRule) { sendMarkdownCommand("horizontalRule") }.disabled(!canFormat) }
+            insertItems
+            documentItems
+            toolbarItem(.inspector, placement: .primaryAction) { toolbarButton(.inspector) { isSelectionInspectorPresented.toggle() } }
+            shareItem
+        } else {
+            toolbarItem(.renderer) {
+                Picker(DocumentToolbarItem.renderer.title, selection: Binding(get: { model.selectedRenderer }, set: { model.selectRenderer($0) })) {
+                    ForEach(model.registry.ids, id: \.self) { Text(model.registry.displayName(for: $0)).tag($0) }
                 }
-                .help("Insert a ready-to-render PlantUML diagram")
-                Button { sendMarkdownCommand("insertMermaid") } label: {
-                    Label("Mermaid", systemImage: "flowchart")
-                }
-                .help("Insert a ready-to-render Mermaid diagram")
+                .pickerStyle(.menu)
+                .frame(width: 110)
+                .help(DocumentToolbarItem.renderer.help)
+                .accessibilityLabel(DocumentToolbarItem.renderer.title)
             }
+            toolbarItem(.zoom) {
+                ControlGroup {
+                    Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: -1) } label: { Label("Zoom Out", systemImage: "minus.magnifyingglass") }
+                        .disabled(!showsPreview || !PreviewZoom.canZoomOut(previewZoom))
+                    Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: 1) } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
+                        .disabled(!showsPreview || !PreviewZoom.canZoomIn(previewZoom))
+                } label: {
+                    Label(DocumentToolbarItem.zoom.title, systemImage: DocumentToolbarItem.zoom.symbol)
+                }
+                .help(DocumentToolbarItem.zoom.help)
+            }
+            documentItems
+            shareItem
         }
+    }
+
+    /// The inline and paragraph formats. A builder takes at most ten items.
+    @ToolbarContentBuilder
+    private var formatItems: some CustomizableToolbarContent {
+        formatItem(.bold, command: "bold", active: markdownFormatState.bold)
+        formatItem(.italic, command: "italic", active: markdownFormatState.italic)
+        formatItem(.strikethrough, command: "strikethrough", active: markdownFormatState.strikethrough)
+        formatItem(.inlineCode, command: "inlineCode", active: markdownFormatState.inlineCode)
+        formatItem(.link, command: "link", active: markdownFormatState.link)
+        formatItem(.bulletList, command: "bulletList", active: markdownFormatState.bulletList)
+        formatItem(.numberedList, command: "orderedList", active: markdownFormatState.orderedList)
+        formatItem(.taskList, command: "taskList", active: markdownFormatState.taskList)
+        formatItem(.quote, command: "quote", active: markdownFormatState.blockquote)
+    }
+
+    /// The items that insert a diagram: a menu with both kinds, or a button
+    /// for each.
+    @ToolbarContentBuilder
+    private var insertItems: some CustomizableToolbarContent {
+        toolbarItem(.insertDiagram) {
+            Menu {
+                Button("PlantUML") { sendMarkdownCommand("insertPlantUML") }
+                Button("Mermaid") { sendMarkdownCommand("insertMermaid") }
+            } label: {
+                Label(DocumentToolbarItem.insertDiagram.title, systemImage: DocumentToolbarItem.insertDiagram.symbol)
+            }
+            .help(DocumentToolbarItem.insertDiagram.help)
+            .disabled(!canFormat)
+        }
+        toolbarItem(.insertPlantUML) { toolbarButton(.insertPlantUML) { sendMarkdownCommand("insertPlantUML") }.disabled(!canFormat) }
+        toolbarItem(.insertMermaid) { toolbarButton(.insertMermaid) { sendMarkdownCommand("insertMermaid") }.disabled(!canFormat) }
+    }
+
+    /// Copy Diagram, Export and Print, which both kinds offer.
+    @ToolbarContentBuilder
+    private var documentItems: some CustomizableToolbarContent {
+        copyDiagramItem
+        exportItem
+        printItem
+    }
+
+    /// The toolbar that this window shows.
+    private var currentToolbar: DocumentToolbarItem.Toolbar { .init(isMarkdownDocument: model.isMarkdownDocument) }
+
+    /// The formatting items work in the Markdown editor, not while the
+    /// inspector edits a diagram.
+    private var canFormat: Bool { markdownEditorError == nil && model.focusedDiagramID == nil }
+
+    /// An item that the toolbar shows, or keeps in the palette, as its
+    /// default set says.
+    private func toolbarItem<Content: View>(_ item: DocumentToolbarItem, placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) -> some CustomizableToolbarContent {
+        ToolbarItem(id: item.rawValue, placement: placement, content: content)
+            .defaultCustomization(item.isShownByDefault(in: currentToolbar) ? .automatic : .hidden)
+    }
+
+    /// A button with the item's title and symbol. The toolbar shows the title
+    /// in Icon and Text mode, and VoiceOver reads it.
+    private func toolbarButton(_ item: DocumentToolbarItem, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label(item.title, systemImage: item.symbol) }
+            .help(item.help)
+    }
+
+    /// A format that is on while the selection has it, such as Bold.
+    private func formatItem(_ item: DocumentToolbarItem, command: String, active: Bool) -> some CustomizableToolbarContent {
+        toolbarItem(item) {
+            Toggle(isOn: Binding(get: { active }, set: { _ in sendMarkdownCommand(command) })) {
+                Label(item.title, systemImage: item.symbol)
+            }
+            .help(item.help)
+            .disabled(!canFormat)
+        }
+    }
+
+    private var copyDiagramItem: some CustomizableToolbarContent {
+        toolbarItem(.copyDiagram) { toolbarButton(.copyDiagram) { copyDiagram(model.copyableDiagram, as: .image) }.disabled(model.copyableDiagram == nil) }
+    }
+
+    private var exportItem: some CustomizableToolbarContent {
+        let isMarkdownDocument = model.isMarkdownDocument
+        return toolbarItem(.export) {
+            Menu {
+                ForEach(DiagramExporter.Kind.allCases, id: \.self) { kind in
+                    if kind == .firstDocumentExport { Divider() }
+                    Button(kind.menuTitle) { exporter.export(kind) }
+                        .disabled(!kind.isAvailable(isMarkdownDocument: isMarkdownDocument))
+                }
+            } label: {
+                Label(DocumentToolbarItem.export.title, systemImage: DocumentToolbarItem.export.symbol)
+            }
+            .help(DocumentToolbarItem.export.help)
+        }
+    }
+
+    private var printItem: some CustomizableToolbarContent {
+        toolbarItem(.print) { toolbarButton(.print) { printDocument() }.disabled(model.printContent == nil) }
     }
 
     /// Share offers the document's file and the diagram that Copy Diagram
     /// copies, in every window. See `DiagramSharer` for where the picker opens.
-    private var shareToolbarItem: some ToolbarContent {
+    private var shareItem: some CustomizableToolbarContent {
         let actions = documentActions
-        return ToolbarItem(placement: .primaryAction) {
+        return toolbarItem(.share, placement: .primaryAction) {
             Menu {
                 ForEach(DiagramShare.Item.allCases, id: \.self) { item in
                     Button(item.menuTitle) { share(item) }.disabled(!actions.canShare(item))
                 }
             } label: {
-                Label("Share", systemImage: "square.and.arrow.up")
+                Label(DocumentToolbarItem.share.title, systemImage: DocumentToolbarItem.share.symbol)
             }
-            .help("Share the document or the diagram")
+            .help(DocumentToolbarItem.share.help)
             .disabled(!DiagramShare.Item.allCases.contains(where: actions.canShare))
-        }
-    }
-
-    private func formatButton(_ title: String, symbol: String, command: String, active: Bool = false) -> some View {
-        Button { sendMarkdownCommand(command) } label: {
-            Image(systemName: symbol)
-                .frame(width: 25, height: 23)
-                .foregroundStyle(active ? Color.accentColor : Color.primary)
-                .background(active ? Color.accentColor.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
-                .overlay { activeBorder(active, cornerRadius: 5) }
-        }
-        .help(title)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(active ? .isSelected : [])
-    }
-
-    /// A border that marks an active format by its shape, not only by its
-    /// colour, with Differentiate Without Color or Increase Contrast.
-    @ViewBuilder
-    private func activeBorder(_ active: Bool, cornerRadius: CGFloat) -> some View {
-        if active && (differentiateWithoutColor || contrast == .increased) {
-            RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(Color.accentColor, lineWidth: 1.5)
         }
     }
 
