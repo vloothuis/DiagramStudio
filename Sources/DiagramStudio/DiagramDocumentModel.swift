@@ -1,3 +1,4 @@
+import DiagramStudioCore
 import Foundation
 import Combine
 

@@ -1,3 +1,4 @@
+import DiagramStudioCore
 import Foundation
 
 /// A heading or a diagram in the outline of a Markdown document.

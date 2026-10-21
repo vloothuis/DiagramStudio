@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import DiagramStudioCore
 import SwiftUI
 import WebKit
 import UniformTypeIdentifiers

@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Testing
 @testable import DiagramStudio
+@testable import DiagramStudioCore
 
 /// Returns an SVG and a 120 × 60 point PDF for any source, and fails for a
 /// source that contains "fail". It records the appearances it renders in.

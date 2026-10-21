@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Testing
 @testable import DiagramStudio
+@testable import DiagramStudioCore
 
 struct MermaidDiagnosticsTests {
     @Test func leavesOutTheMarkerAndHeadingOfParseErrors() {

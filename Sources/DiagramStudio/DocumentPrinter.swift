@@ -1,4 +1,5 @@
 import AppKit
+import DiagramStudioCore
 
 /// File > Page Setup and Print for one document window. A Markdown document
 /// prints the page that HTML and PDF export make, so the editor's toolbars,

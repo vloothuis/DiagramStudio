@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import DiagramStudio
+@testable import DiagramStudioCore
 
 struct SVGSanitizerTests {
     static func fixture(_ name: String) throws -> String {

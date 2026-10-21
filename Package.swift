@@ -6,7 +6,13 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.executable(name: "DiagramStudio", targets: ["DiagramStudio"])],
     targets: [
-        .executableTarget(name: "DiagramStudio", resources: [.copy("Resources/Milkdown"), .copy("Resources/Mermaid"), .copy("Resources/Document"), .copy("Resources/Preview")]),
-        .testTarget(name: "DiagramStudioTests", dependencies: ["DiagramStudio"], resources: [.copy("Fixtures")])
+        // Code and web assets that the app and the Quick Look extension share.
+        .target(name: "DiagramStudioCore", resources: [.copy("Resources/Milkdown"), .copy("Resources/Mermaid"), .copy("Resources/Document"), .copy("Resources/Preview")]),
+        .executableTarget(name: "DiagramStudio", dependencies: ["DiagramStudioCore"]),
+        // The Quick Look preview extension. Its entry point is NSExtensionMain;
+        // build-app.sh packages it as an .appex in the app.
+        .executableTarget(name: "DiagramStudioQuickLook", dependencies: ["DiagramStudioCore"],
+                          linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"]), .linkedFramework("QuickLookUI")]),
+        .testTarget(name: "DiagramStudioTests", dependencies: ["DiagramStudio", "DiagramStudioCore"], resources: [.copy("Fixtures")])
     ]
 )

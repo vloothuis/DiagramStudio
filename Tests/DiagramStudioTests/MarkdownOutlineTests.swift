@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import DiagramStudio
+@testable import DiagramStudioCore
 
 struct MarkdownOutlineTests {
     private func parse(_ markdown: String) -> [MarkdownOutlineItem] { MarkdownOutlineParser().parse(markdown) }

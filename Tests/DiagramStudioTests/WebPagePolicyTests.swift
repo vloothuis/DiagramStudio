@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import WebKit
 @testable import DiagramStudio
+@testable import DiagramStudioCore
 
 struct ContentSecurityPolicyTests {
     /// The policy's directives, by name.
@@ -32,7 +33,7 @@ struct ContentSecurityPolicyTests {
     }
 
     @Test func exportedDocumentsAllowNoScripts() throws {
-        let policy = try Self.policy(in: HTMLDocumentExporter.page(title: "T", body: ""))
+        let policy = try Self.policy(in: DocumentHTML.page(title: "T", body: ""))
         #expect(policy["default-src"] == "'none'")
         #expect(policy["script-src"] == nil)
         #expect(policy["img-src"] == "data:")

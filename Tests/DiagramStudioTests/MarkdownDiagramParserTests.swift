@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import DiagramStudio
+@testable import DiagramStudioCore
 
 struct MarkdownDiagramParserTests {
     private func parse(_ markdown: String) -> [MarkdownDiagramBlock] { MarkdownDiagramParser().parse(markdown) }

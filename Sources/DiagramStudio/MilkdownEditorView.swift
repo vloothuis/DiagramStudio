@@ -1,4 +1,5 @@
 import AppKit
+import DiagramStudioCore
 import SwiftUI
 import WebKit
 

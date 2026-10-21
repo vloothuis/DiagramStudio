@@ -3,6 +3,7 @@ import Foundation
 import PDFKit
 import Testing
 @testable import DiagramStudio
+@testable import DiagramStudioCore
 
 /// Returns an SVG with a label and a 120 × 60 point PDF with a black box at
 /// (10, 10, 40, 20) for any source.

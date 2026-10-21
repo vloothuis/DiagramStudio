@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import DiagramStudio
+@testable import DiagramStudioCore
 
 struct PlantUMLEncoderTests {
     /// PlantUML always writes whole 4-character groups, so its own encodings

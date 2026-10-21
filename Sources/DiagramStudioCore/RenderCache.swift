@@ -6,18 +6,18 @@ import CryptoKit
 /// windows. Every result is also written to disk, so it survives a restart.
 /// The key holds everything a result depends on, so a different engine,
 /// appearance or source text simply finds nothing.
-final class RenderCache: @unchecked Sendable {
-    struct Key: Hashable {
-        let renderer: String
-        let format: String
+package final class RenderCache: @unchecked Sendable {
+    package struct Key: Hashable {
+        package let renderer: String
+        package let format: String
         /// Identifies the engine build, for example `PlantUMLEngine.identity`.
-        let engine: String
+        package let engine: String
         /// A dark result differs from a light one of the same source.
-        let appearance: DiagramAppearance
+        package let appearance: DiagramAppearance
         /// The SHA-256 digest of the source text.
-        let sourceHash: String
+        package let sourceHash: String
 
-        init(renderer: String, format: String, engine: String, appearance: DiagramAppearance = .light, source: String) {
+        package init(renderer: String, format: String, engine: String, appearance: DiagramAppearance = .light, source: String) {
             self.renderer = renderer
             self.format = format
             self.engine = engine
@@ -26,7 +26,7 @@ final class RenderCache: @unchecked Sendable {
         }
 
         /// A digest of all fields, with the format as the extension.
-        var fileName: String {
+        package var fileName: String {
             "\(Self.sha256([renderer, format, engine, appearance.rawValue, sourceHash].joined(separator: "\n"))).\(format)"
         }
 
@@ -35,16 +35,20 @@ final class RenderCache: @unchecked Sendable {
         }
     }
 
-    static let shared = RenderCache(directory: defaultDirectory)
+    package static let shared = RenderCache(directory: defaultDirectory)
 
-    static var defaultDirectory: URL? {
-        try? FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "DiagramStudio", isDirectory: true)
-            .appendingPathComponent("renders", isDirectory: true)
+    package static var defaultDirectory: URL? {
+        (try? FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
+            .map { directory(inCaches: $0, bundleIdentifier: Bundle.main.bundleIdentifier ?? "DiagramStudio") }
+    }
+
+    /// The app's cache folder. The Quick Look extension reads it too.
+    package static func directory(inCaches caches: URL, bundleIdentifier: String) -> URL {
+        caches.appendingPathComponent(bundleIdentifier, isDirectory: true).appendingPathComponent("renders", isDirectory: true)
     }
 
     /// The folder for cached files, or nil to keep results in memory only.
-    let directory: URL?
+    package let directory: URL?
     private let memoryLimit: Int
     private let entryLimit: Int
     private let diskLimit: Int
@@ -54,7 +58,7 @@ final class RenderCache: @unchecked Sendable {
     private var order: [Key] = []
     private var memoryBytes = 0
 
-    init(directory: URL?, memoryLimit: Int = 32 << 20, entryLimit: Int = 256, diskLimit: Int = 100 << 20) {
+    package init(directory: URL?, memoryLimit: Int = 32 << 20, entryLimit: Int = 256, diskLimit: Int = 100 << 20) {
         self.directory = directory
         self.memoryLimit = memoryLimit
         self.entryLimit = entryLimit
@@ -63,14 +67,14 @@ final class RenderCache: @unchecked Sendable {
 
     /// Returns the stored result, or renders and stores it. A failed render is
     /// not stored, so the next request tries again.
-    func data(for key: Key, render: () async throws -> Data) async throws -> Data {
+    package func data(for key: Key, render: () async throws -> Data) async throws -> Data {
         if let data = data(for: key) { return data }
         let data = try await render()
         store(data, for: key)
         return data
     }
 
-    func data(for key: Key) -> Data? {
+    package func data(for key: Key) -> Data? {
         if let data = memoryData(for: key) { return data }
         guard let url = directory?.appendingPathComponent(key.fileName),
               let data = try? Data(contentsOf: url) else { return nil }
@@ -80,7 +84,7 @@ final class RenderCache: @unchecked Sendable {
         return data
     }
 
-    func store(_ data: Data, for key: Key) {
+    package func store(_ data: Data, for key: Key) {
         storeInMemory(data, for: key)
         guard let directory else { return }
         // Without the file, only the next launch renders again.
@@ -92,11 +96,11 @@ final class RenderCache: @unchecked Sendable {
     }
 
     /// The size of the cached files in bytes.
-    func diskSize() -> Int {
+    package func diskSize() -> Int {
         diskEntries().reduce(0) { $0 + $1.size }
     }
 
-    func clear() {
+    package func clear() {
         lock.lock()
         memory = [:]; order = []; memoryBytes = 0
         lock.unlock()
@@ -139,7 +143,7 @@ final class RenderCache: @unchecked Sendable {
     }
 
     private func diskEntries() -> [(url: URL, size: Int, date: Date)] {
-        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
+        let keys:[URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
         guard let directory,
               let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys, options: .skipsHiddenFiles) else { return [] }
         return files.compactMap { url in

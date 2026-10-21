@@ -8,18 +8,18 @@ import WebKit
 /// every other navigation is cancelled, also a file dropped on the view.
 /// Each page also has a content security policy that allows only its own
 /// bundled scripts and loads nothing from the network.
-enum WebPagePolicy {
-    enum Decision: Equatable {
+package enum WebPagePolicy {
+    package enum Decision: Equatable {
         case allow
         case cancel
         case openInDefaultApp(URL)
     }
 
-    static let externalSchemes: Set = ["http", "https", "mailto"]
+    package static let externalSchemes: Set = ["http", "https", "mailto"]
 
     /// Decides a navigation to `url` in a web view that shows `page`. The page
     /// may load and move to its own fragments, such as a heading.
-    static func decision(for url: URL?, page: URL?, isLinkClick: Bool) -> Decision {
+    package static func decision(for url: URL?, page: URL?, isLinkClick: Bool) -> Decision {
         guard let url else { return .cancel }
         if let page, withoutFragment(url) == withoutFragment(page) { return .allow }
         if isLinkClick, let scheme = url.scheme?.lowercased(), externalSchemes.contains(scheme) { return .openInDefaultApp(url) }
@@ -29,7 +29,7 @@ enum WebPagePolicy {
     /// Applies the decision for a navigation action, and opens a clicked link
     /// in the default app.
     @MainActor
-    static func decide(_ action: WKNavigationAction, page: URL?, decisionHandler: (WKNavigationActionPolicy) -> Void) {
+    package static func decide(_ action: WKNavigationAction, page: URL?, decisionHandler: (WKNavigationActionPolicy) -> Void) {
         switch decision(for: action.request.url, page: page, isLinkClick: action.navigationType == .linkActivated) {
         case .allow:
             decisionHandler(.allow)
@@ -42,7 +42,7 @@ enum WebPagePolicy {
     }
 
     /// The bundled page in a resource folder, such as `Milkdown`.
-    static func bundledPage(_ folder: String) -> URL? {
+    package static func bundledPage(_ folder: String) -> URL? {
         Bundle.module.url(forResource: "index", withExtension: "html", subdirectory: folder)
     }
 

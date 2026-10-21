@@ -1,5 +1,5 @@
 # Built or copied by ./build-web-editor.sh; verify with ./check-web-editor.sh.
-Sources/DiagramStudio/Resources/Milkdown/milkdown.js linguist-generated -diff
-Sources/DiagramStudio/Resources/Milkdown/milkdown.css linguist-generated -diff
-Sources/DiagramStudio/Resources/Mermaid/mermaid.min.js linguist-vendored -diff
-Sources/DiagramStudio/Resources/Document/document-html.js linguist-generated -diff
+Sources/DiagramStudioCore/Resources/Milkdown/milkdown.js linguist-generated -diff
+Sources/DiagramStudioCore/Resources/Milkdown/milkdown.css linguist-generated -diff
+Sources/DiagramStudioCore/Resources/Mermaid/mermaid.min.js linguist-vendored -diff
+Sources/DiagramStudioCore/Resources/Document/document-html.js linguist-generated -diff

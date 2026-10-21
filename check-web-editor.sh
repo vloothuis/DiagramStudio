@@ -12,7 +12,7 @@ mkdir -p "$out/Mermaid"
 cp WebEditor/mermaid/index.html WebEditor/mermaid/renderer.js WebEditor/node_modules/mermaid/dist/mermaid.min.js WebEditor/node_modules/dompurify/dist/purify.min.js "$out/Mermaid/"
 (cd WebEditor && npx vite build --config vite.document.config.js --outDir "$out/Document" --emptyOutDir)
 for part in Milkdown Mermaid Document; do
-  if ! diff -r "$out/$part" "Sources/DiagramStudio/Resources/$part"; then
+  if ! diff -r "$out/$part" "Sources/DiagramStudioCore/Resources/$part"; then
     echo "The $part bundle is out of date. Run ./build-web-editor.sh and commit the result." >&2
     exit 1
   fi

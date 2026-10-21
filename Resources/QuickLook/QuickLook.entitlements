@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<!-- WebKit, which renders Mermaid diagrams, does not start in the sandbox
+	     without it. The Mermaid page's content security policy blocks every
+	     network request. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<!-- The app's settings name its PlantUML engine, which is part of the key
+	     of a cached render. -->
+	<key>com.apple.security.temporary-exception.shared-preference.read-only</key>
+	<array>
+		<string>com.codex.diagramstudio</string>
+	</array>
+	<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
+	<array>
+		<string>/Library/Caches/com.codex.diagramstudio/renders/</string>
+		<string>/Library/Application Support/DiagramStudio/engines/</string>
+	</array>
+</dict>
+</plist>

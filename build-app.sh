@@ -14,7 +14,19 @@ cp Resources/Info.plist "$app/Contents/Info.plist"
 rm -f "$app/Contents/MacOS/DiagramStudio"
 cp .build/release/DiagramStudio "$app/Contents/MacOS/DiagramStudio"
 mkdir -p "$app/Contents/Resources"
-cp -R .build/release/DiagramStudio_DiagramStudio.bundle "$app/Contents/Resources/"
+rm -rf "$app/Contents/Resources/DiagramStudio_DiagramStudio.bundle" "$app/Contents/Resources/DiagramStudio_DiagramStudioCore.bundle"
+cp -R .build/release/DiagramStudio_DiagramStudioCore.bundle "$app/Contents/Resources/"
+
+# The Quick Look extension, with the resources it uses: the Mermaid renderer
+# and the Markdown renderer.
+appex="$app/Contents/PlugIns/DiagramStudioQuickLook.appex"
+rm -rf "$appex"
+mkdir -p "$appex/Contents/MacOS" "$appex/Contents/Resources"
+cp Resources/QuickLook/Info.plist "$appex/Contents/Info.plist"
+cp .build/release/DiagramStudioQuickLook "$appex/Contents/MacOS/DiagramStudioQuickLook"
+bundle="$appex/Contents/Resources/DiagramStudio_DiagramStudioCore.bundle"
+cp -R .build/release/DiagramStudio_DiagramStudioCore.bundle "$bundle"
+rm -rf "$bundle/Contents/Resources/Milkdown" "$bundle/Contents/Resources/Preview"
 
 iconset="$(mktemp -d)/AppIcon.iconset"
 mkdir -p "$iconset"
@@ -31,8 +43,18 @@ iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 # The About panel shows them as "Version 2026.10.20 (2026.10.20.1432)".
 version="$(date +%Y.%m.%d)"
 build="$version.$(date +%H%M)"
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$app/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build" "$app/Contents/Info.plist"
+for plist in "$app/Contents/Info.plist" "$appex/Contents/Info.plist"; do
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build" "$plist"
+done
+
+# Quick Look runs only extensions in the App Sandbox, which an ad-hoc
+# signature allows. The app is signed last, so its signature covers the
+# extension.
+codesign --force --sign - "$bundle"
+codesign --force --sign - --entitlements Resources/QuickLook/QuickLook.entitlements "$appex"
+codesign --force --sign - "$app"
+Scripts/check-quicklook-extension.sh "$app"
 echo "Built $app $version ($build)"
 
 if $install; then

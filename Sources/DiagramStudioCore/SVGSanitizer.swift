@@ -10,7 +10,7 @@ import Foundation
 /// mail addresses. Mermaid writes HTML labels in `<foreignObject>`; they are
 /// kept and follow the same rules. The SVG is parsed and written as XML, and
 /// no entity or file outside it is loaded.
-enum SVGSanitizer {
+package enum SVGSanitizer {
     /// Elements that are removed with their content: scripts, frames,
     /// plug-ins, forms, media, document metadata and SVG animation, which can
     /// change a link's target.
@@ -29,7 +29,7 @@ enum SVGSanitizer {
     /// Elements that HTML writes without an end tag.
     private static let voidElements = ["area", "br", "col", "hr", "img", "wbr"]
 
-    static func sanitize(_ svg: String) throws -> String {
+    package static func sanitize(_ svg: String) throws -> String {
         let document: XMLDocument
         do {
             // CDATA sections become text, because an HTML parser reads them differently.

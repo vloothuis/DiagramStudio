@@ -1,22 +1,23 @@
 import Foundation
 import Testing
 @testable import DiagramStudio
+@testable import DiagramStudioCore
 
 struct DocumentExporterTests {
     @Test func replacesEachDiagramBlock() async {
         let markdown = "# Title\n\n```plantuml\nA -> B\n```\n\nMiddle\n\n~~~plantuml\nC -> D\n~~~\n\nEnd"
-        let result = await DocumentExporter.replacingDiagrams(in: markdown) { block in "[\(block.id + 1): \(block.code)]" }
+        let result = await MarkdownDiagramParser().replacingDiagrams(in: markdown) { block in "[\(block.id + 1): \(block.code)]" }
         #expect(result == "# Title\n\n[1: A -> B]\n\nMiddle\n\n[2: C -> D]\n\nEnd")
     }
 
     @Test func leavesDocumentWithoutDiagramsUnchanged() async {
         let markdown = "Text\n\n```swift\nlet a = 1\n```"
-        #expect(await DocumentExporter.replacingDiagrams(in: markdown) { _ in "X" } == markdown)
+        #expect(await MarkdownDiagramParser().replacingDiagrams(in: markdown) { _ in "X" } == markdown)
     }
 
     @Test func keepsRangesValidWhenLengthsChange() async {
         let markdown = "😀\n```plantuml\nA\n```\nx\n```plantuml\nB\n```\ny"
-        let result = await DocumentExporter.replacingDiagrams(in: markdown) { block in
+        let result = await MarkdownDiagramParser().replacingDiagrams(in: markdown) { block in
             String(repeating: block.code, count: block.id == 0 ? 20 : 1)
         }
         #expect(result == "😀\n\(String(repeating: "A", count: 20))\nx\nB\ny")

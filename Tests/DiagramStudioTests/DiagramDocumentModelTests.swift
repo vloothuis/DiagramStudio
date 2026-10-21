@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import UniformTypeIdentifiers
 @testable import DiagramStudio
+@testable import DiagramStudioCore
 
 /// Records the sources it renders and returns them wrapped in SVG after an
 /// optional delay. It fails when the source contains "fail", and reports a

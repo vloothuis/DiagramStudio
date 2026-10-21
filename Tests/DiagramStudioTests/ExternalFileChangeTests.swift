@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import DiagramStudio
+@testable import DiagramStudioCore
 
 struct ExternalFileChangeTests {
     private let known = Date(timeIntervalSince1970: 1_000)

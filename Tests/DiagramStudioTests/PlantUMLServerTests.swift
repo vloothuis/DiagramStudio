@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import DiagramStudio
+@testable import DiagramStudioCore
 
 /// A loopback listener that answers every request with a fixed HTTP response.
 /// It stands in for PlantUML or for a foreign program on the same port.

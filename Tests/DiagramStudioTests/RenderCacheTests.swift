@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import DiagramStudio
+@testable import DiagramStudioCore
 
 struct RenderCacheTests {
     /// A temporary cache folder that is removed afterwards.

@@ -2,6 +2,7 @@ import Foundation
 import PDFKit
 import Testing
 @testable import DiagramStudio
+@testable import DiagramStudioCore
 
 /// A folder with a document that references images inside and outside it.
 /// `doc/` holds the document; `outside/` and the home-like files must never
@@ -179,7 +180,7 @@ struct HTMLDocumentExportTests {
     @Test func rendersMarkdownLikeTheEditor() throws {
         let document = try CraftedDocument()
         defer { document.remove() }
-        let html = try HTMLDocumentExporter.bodyHTML(markdown: document.markdown, policy: ExportImagePolicy(baseDirectory: document.directory))
+        let html = try DocumentHTML.bodyHTML(markdown: document.markdown, policy: ExportImagePolicy(baseDirectory: document.directory))
         #expect(html.contains("<h1>Report</h1>"))
         #expect(html.contains("<th>A</th>"))
         #expect(html.contains(#"<input type="checkbox" checked disabled> done"#))
@@ -191,19 +192,19 @@ struct HTMLDocumentExportTests {
     }
 
     @Test func dropsRawHTML() throws {
-        let html = try HTMLDocumentExporter.bodyHTML(markdown: "<script>alert(1)</script>\n\n<img src=\"/etc/hosts\">", policy: ExportImagePolicy(baseDirectory: nil))
+        let html = try DocumentHTML.bodyHTML(markdown: "<script>alert(1)</script>\n\n<img src=\"/etc/hosts\">", policy: ExportImagePolicy(baseDirectory: nil))
         #expect(!html.contains("script") && !html.contains("hosts"))
     }
 
     @Test func inlinesDiagramsAsSVG() throws {
-        let svg = HTMLDocumentExporter.inlineSVG(#"<?xml version="1.0"?><!DOCTYPE svg><svg width="10"><text>A</text></svg>"#)
+        let svg = DocumentHTML.inlineSVG(#"<?xml version="1.0"?><!DOCTYPE svg><svg width="10"><text>A</text></svg>"#)
         #expect(svg == #"<svg width="10"><text>A</text></svg>"#)
-        let html = try HTMLDocumentExporter.bodyHTML(markdown: "Before\n\nKEY-1\n\n- item\n\n  KEY-2\n", policy: ExportImagePolicy(baseDirectory: nil), diagrams: ["KEY-1": svg, "KEY-2": svg])
+        let html = try DocumentHTML.bodyHTML(markdown: "Before\n\nKEY-1\n\n- item\n\n  KEY-2\n", policy: ExportImagePolicy(baseDirectory: nil), diagrams: ["KEY-1": svg, "KEY-2": svg])
         #expect(html.components(separatedBy: #"<figure class="diagram"><svg width="10">"#).count == 3)
     }
 
     @Test func wrapsTheBodyInAStandalonePage() {
-        let page = HTMLDocumentExporter.page(title: "A <b>", body: "<p>x</p>")
+        let page = DocumentHTML.page(title: "A <b>", body: "<p>x</p>")
         #expect(page.contains("<title>A &lt;b&gt;</title>"))
         #expect(page.contains("default-src 'none'"))
         #expect(page.contains("<main>\n<p>x</p>\n</main>"))
@@ -214,7 +215,7 @@ struct HTMLDocumentExportTests {
         let paragraphs = (1...150).map { "<p>Paragraph \($0) of the exported document.</p>" }.joined()
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("DiagramStudio-\(UUID().uuidString).pdf")
         defer { try? FileManager.default.removeItem(at: url) }
-        try await HTMLPrinter().print(HTMLDocumentExporter.page(title: "Test", body: "<h1>Title</h1>\(paragraphs)"), to: url)
+        try await HTMLPrinter().print(DocumentHTML.page(title: "Test", body: "<h1>Title</h1>\(paragraphs)"), to: url)
         let pdf = try #require(PDFDocument(url: url))
         #expect(pdf.pageCount > 1)
         let size = try #require(pdf.page(at: 0)?.bounds(for: .mediaBox).size)
