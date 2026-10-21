@@ -992,7 +992,12 @@ async function initialize() {
     // The app reports each render with the image's URL and the diagram's
     // description. A failed render shows the error on the card.
     reportDiagramError(payload) {
-      rememberDiagram(payload.url, payload.description, true)
+      // A diagram that fails before the app can describe it is named after
+      // its language.
+      const language = /^diagramstudio:\/\/render\/([^/]+)/.exec(payload.url)?.[1]
+      const fallback = fallbackDiagramLabel(language)
+      const description = payload.description ?? { label: fallback, text: fallback }
+      rememberDiagram(payload.url, description, true)
       withCard(payload.url, (card, index) => {
         const message = card.querySelector('.plantuml-error')
         message.textContent = payload.message
@@ -1004,7 +1009,7 @@ async function initialize() {
         card.classList.add('has-error')
         card.dataset.diagramError = payload.message
         card.dataset.diagramErrorLine = payload.line || ''
-        if (payload.description) describeCard(card, payload.description, true)
+        describeCard(card, description, true)
         notify('diagramRenderFailed', { index, message: payload.message, line: payload.line || null })
       })
     },
