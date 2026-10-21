@@ -29,6 +29,7 @@ struct ContentView: View {
     @State private var fileMonitor = ExternalFileMonitor()
     /// The model this window showed before Revert or a reload replaced it.
     @State private var preparedModel: DiagramDocumentModel?
+    @StateObject private var copier = DiagramCopier()
     /// The window's appearance. Diagrams render dark in a dark window.
     @Environment(\.colorScheme) private var colorScheme
 
@@ -49,6 +50,7 @@ struct ContentView: View {
         .toolbarRole(.editor)
         .focusedSceneValue(\.isMarkdownDocument, model.isMarkdownDocument)
         .focusedSceneValue(\.selectedRenderer, model.selectedRenderer)
+        .focusedSceneValue(\.canCopyDiagram, model.copyableDiagram != nil)
         // Revert To replaces the document object, so prepare each one it shows.
         .task(id: ObjectIdentifier(model)) { await prepareDocument() }
         .onChange(of: colorScheme) { _, scheme in model.setSystemAppearance(DiagramAppearance(scheme)) }
@@ -93,7 +95,7 @@ struct ContentView: View {
                 } else {
                     MilkdownEditorView(markdown: model.source, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, diagramRevision: model.diagramRevision, outlineReveal: outlineReveal, onFormattingState: { markdownFormatState = $0 }, onChange: { value in
                         model.markdownChanged(value)
-                    }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onOutlineSection: { outlineSection = $0 }, onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
+                    }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in model.diagramRenderFailed(id, message: message, line: line) }, onOutlineSection: { outlineSection = $0 }, onDiagramCopy: { diagram, format in copyDiagram(diagram, as: format) }, onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
                 }
             } else {
             HStack(spacing: 0) {
@@ -111,7 +113,7 @@ struct ContentView: View {
                     if let error = model.error {
                         ContentUnavailableView("Preview unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
                     } else if !model.svg.isEmpty {
-                        SVGPreview(svg: model.svg, zoom: $previewZoom)
+                        SVGPreview(svg: model.svg, zoom: $previewZoom) { format in copyDiagram(model.copyableDiagram, as: format) }
                     } else {
                         ContentUnavailableView("Waiting for preview", systemImage: "arrow.triangle.2.circlepath")
                     }
@@ -158,6 +160,18 @@ struct ContentView: View {
         }
         .lineLimit(1)
         .help(item.title)
+        .contextMenu {
+            if item.kind == .diagram, let diagram = model.markdownDiagram(item.index) {
+                ForEach(DiagramClipboard.Format.allCases, id: \.self) { format in
+                    if format == .source { Divider() }
+                    Button(format.menuTitle) { copyDiagram(diagram, as: format) }
+                }
+            }
+        }
+    }
+
+    private func copyDiagram(_ diagram: DiagramSource?, as format: DiagramClipboard.Format) {
+        copier.copy(diagram, as: format, registry: model.registry)
     }
 
     /// The focused diagram, or else the heading of the section with the cursor.
@@ -182,11 +196,30 @@ struct ContentView: View {
             Text(errorStatus ?? (isMarkdownDocument ? (markdownRendering ? "Rendering diagrams…" : "Markdown document ready") : (!svg.isEmpty ? "Rendered locally" : "Rendering…")))
                 .lineLimit(1).truncationMode(.middle)
             Spacer()
+            copyStatus
             Text("\(model.source.split(separator: "\n", omittingEmptySubsequences: false).count) lines")
                 .foregroundStyle(.secondary)
         }
         .font(.system(size: 11))
         .padding(.horizontal, 14).padding(.vertical, 8)
+    }
+
+    /// The result of the last copy, shown for a few seconds.
+    @ViewBuilder
+    private var copyStatus: some View {
+        switch copier.status {
+        case .copying:
+            Text("Copying…").foregroundStyle(.secondary)
+        case .copied(let message):
+            Label(message, systemImage: "checkmark.circle.fill").foregroundStyle(.secondary)
+        case .failed(let message):
+            Label(message, systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+                .lineLimit(1).truncationMode(.tail)
+                .help(message)
+        case nil:
+            EmptyView()
+        }
     }
 
     /// Menu commands are broadcast to every window; only the main window acts on them.
@@ -211,6 +244,7 @@ struct ContentView: View {
             .onReceive(menuCommand(.diagramExportODTRequested)) { _ in exporter.exportDocument(.odt) }
             .onReceive(menuCommand(.diagramExportHTMLDocumentRequested)) { _ in exporter.exportWebDocument(asPDF: false) }
             .onReceive(menuCommand(.diagramExportPDFDocumentRequested)) { _ in exporter.exportWebDocument(asPDF: true) }
+            .onReceive(menuCommand(.diagramCopyRequested)) { _ in copyDiagram(model.copyableDiagram, as: .image) }
             .alert("Download pandoc?", isPresented: Binding(get: { pandocPrompt != nil }, set: { if !$0 { pandocPrompt = nil } }), presenting: pandocPrompt) { format in
                 Button("Download") { pandocDownloadExport = format }
                 Button("Cancel", role: .cancel) {}
@@ -449,12 +483,15 @@ struct HostingWindowReader: NSViewRepresentable {
 struct SVGPreview: NSViewRepresentable {
     let svg: String
     @Binding var zoom: CGFloat
+    /// Copies the diagram with a command from the preview's context menu.
+    var onCopy: (DiagramClipboard.Format) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(context.coordinator, name: "zoom")
-        let view = WKWebView(frame: .zero, configuration: configuration)
+        let view = DiagramMenuWebView(frame: .zero, configuration: configuration)
+        view.copyAction = { [weak coordinator = context.coordinator] in coordinator?.onCopy }
         view.navigationDelegate = context.coordinator
         view.setValue(false, forKey: "drawsBackground")
         context.coordinator.webView = view
@@ -467,6 +504,7 @@ struct SVGPreview: NSViewRepresentable {
     }
     func updateNSView(_ view: WKWebView, context: Context) {
         context.coordinator.zoomBinding = $zoom
+        context.coordinator.onCopy = onCopy
         context.coordinator.update(svg: svg, zoom: zoom)
     }
 
@@ -474,6 +512,7 @@ struct SVGPreview: NSViewRepresentable {
         weak var webView: WKWebView?
         var page: URL?
         var zoomBinding: Binding<CGFloat>?
+        var onCopy: ((DiagramClipboard.Format) -> Void)?
         private var isLoaded = false
         private var desired: (svg: String, zoom: CGFloat) = ("", 0)
         /// What the page shows, so the same SVG is not sent again.

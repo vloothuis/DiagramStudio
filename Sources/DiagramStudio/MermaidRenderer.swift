@@ -143,21 +143,8 @@ final class MermaidEngine: NSObject, WKNavigationDelegate {
 
     /// Draws the first page of a PDF on white at a scale.
     nonisolated static func png(fromPDF data: Data, scale: CGFloat) throws -> Data {
-        guard let provider = CGDataProvider(data: data as CFData), let page = CGPDFDocument(provider)?.page(at: 1) else {
-            throw RendererError.renderFailed("The Mermaid diagram could not be converted to PNG.")
-        }
-        let box = page.getBoxRect(.mediaBox)
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: Int((box.width * scale).rounded(.up)), height: Int((box.height * scale).rounded(.up)), bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
-            throw RendererError.renderFailed("The Mermaid diagram is too large to export as PNG.")
-        }
-        context.setFillColor(.white)
-        context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))
-        context.scaleBy(x: scale, y: scale)
-        context.translateBy(x: -box.minX, y: -box.minY)
-        context.drawPDFPage(page)
-        guard let image = context.makeImage(), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
-            throw RendererError.renderFailed("The Mermaid diagram could not be converted to PNG.")
+        guard let png = try PDFRasterizer.bitmap(fromPDF: data, scale: scale).representation(using: .png, properties: [:]) else {
+            throw PDFRasterizer.conversionFailed
         }
         return png
     }

@@ -142,6 +142,19 @@ final class DiagramDocumentModel: ObservableObject {
         return markdownDiagrams.first { $0.id == focusedDiagramID }
     }
 
+    /// The diagram that Edit > Copy Diagram copies: the diagram file, or the
+    /// focused diagram of a Markdown document. Nil when there is none.
+    var copyableDiagram: DiagramSource? {
+        guard isMarkdownDocument else { return DiagramSource(source, renderer: selectedRenderer) }
+        return focusedDiagram.flatMap { DiagramSource(focusedDiagramCode, renderer: $0.renderer) }
+    }
+
+    /// A diagram of a Markdown document, for the outline's menu.
+    func markdownDiagram(_ id: Int) -> DiagramSource? {
+        guard isMarkdownDocument, let block = markdownDiagrams.first(where: { $0.id == id }) else { return nil }
+        return DiagramSource(id == focusedDiagramID ? focusedDiagramCode : block.code, renderer: block.renderer)
+    }
+
     // MARK: Editing
 
     /// Text typed in the PlantUML source editor. The view renders it when the source changes.

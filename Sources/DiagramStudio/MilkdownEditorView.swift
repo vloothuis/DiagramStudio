@@ -20,6 +20,8 @@ struct MilkdownEditorView: NSViewRepresentable {
     let onDiagramRenderFailure: (Int, String, Int?) -> Void
     /// Reports the heading whose section holds the cursor or the top of the view, or -1 before the first heading.
     var onOutlineSection: (Int) -> Void = { _ in }
+    /// Copies a diagram with a command from its context menu.
+    var onDiagramCopy: (DiagramSource, DiagramClipboard.Format) -> Void = { _, _ in }
     let onError: (String) -> Void
     let onReady: () -> Void
     /// Renders the diagram images that the editor requests.
@@ -35,10 +37,16 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.imageHandler = imageHandler
         configuration.setURLSchemeHandler(imageHandler, forURLScheme: "diagramstudio")
         let controller = configuration.userContentController
-        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "outlineSection"] {
+        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "outlineSection", "diagramContextMenu"] {
             controller.add(context.coordinator, name: name)
         }
-        let webView = WKWebView(frame: .zero, configuration: configuration)
+        let webView = DiagramMenuWebView(frame: .zero, configuration: configuration)
+        // The page reports the right-clicked diagram before WebKit opens its menu.
+        webView.copyAction = { [weak coordinator = context.coordinator] in
+            guard let coordinator, let diagram = coordinator.contextDiagram else { return nil }
+            coordinator.contextDiagram = nil
+            return { format in coordinator.onDiagramCopy(diagram, format) }
+        }
         webView.navigationDelegate = context.coordinator
         webView.setValue(false, forKey: "drawsBackground")
         context.coordinator.webView = webView
@@ -59,6 +67,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.onDiagramBlur = onDiagramBlur
         context.coordinator.onDiagramRenderFailure = onDiagramRenderFailure
         context.coordinator.onOutlineSection = onOutlineSection
+        context.coordinator.onDiagramCopy = onDiagramCopy
         context.coordinator.onError = onError
         context.coordinator.onReady = onReady
         context.coordinator.imageHandler?.render = renderDiagram
@@ -75,6 +84,9 @@ struct MilkdownEditorView: NSViewRepresentable {
         var onDiagramBlur: () -> Void
         var onDiagramRenderFailure: (Int, String, Int?) -> Void
         var onOutlineSection: (Int) -> Void
+        var onDiagramCopy: (DiagramSource, DiagramClipboard.Format) -> Void = { _, _ in }
+        /// The diagram that was right-clicked, for the context menu that opens next.
+        var contextDiagram: DiagramSource?
         var onError: (String) -> Void
         private var editorReady = false
         private var desiredMarkdown: String?
@@ -159,6 +171,9 @@ struct MilkdownEditorView: NSViewRepresentable {
                 if let number = message.body as? NSNumber { onOutlineSection(number.intValue) }
             case "diagramBlur":
                 onDiagramBlur()
+            case "diagramContextMenu":
+                let diagram = message.body as? [String: Any]
+                contextDiagram = (diagram?["source"] as? String).flatMap { DiagramSource($0, renderer: diagram?["renderer"] as? String ?? "plantuml") }
             case "diagramRenderFailed":
                 guard let failure = message.body as? [String: Any],
                       let index = failure["index"] as? Int,

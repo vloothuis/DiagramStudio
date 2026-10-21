@@ -280,6 +280,10 @@ function makeCodeBlockView() {
         const index = [...document.querySelectorAll('.plantuml-card')].indexOf(dom)
         if (index >= 0) notify('diagramFocus', index)
       })
+      // The app replaces WebKit's menu with its copy commands for this diagram.
+      dom.addEventListener('contextmenu', () => {
+        notify('diagramContextMenu', { source: currentNode.textContent, renderer: diagramLanguage(currentNode) })
+      })
       dom.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
@@ -453,6 +457,10 @@ async function initialize() {
   }
   document.addEventListener('mousedown', blurDiagram)
   document.addEventListener('focusin', blurDiagram)
+  // Outside a diagram the editor keeps WebKit's menu.
+  document.addEventListener('contextmenu', (event) => {
+    if (!event.target.closest?.('.plantuml-card')) notify('diagramContextMenu', null)
+  })
   // The app draws an error card in the editor's appearance, so a change of
   // appearance loads the cards again. Rendered diagrams follow the diagram
   // appearance setting, and the app reloads them when that changes.
