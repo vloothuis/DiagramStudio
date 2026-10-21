@@ -65,12 +65,12 @@ In September 2026, Simmons argued that stock macOS UI is no longer automatically
 - The Quick Look extension previews `.puml`, `.mmd` and `.md` files.
 - It has Print and Page Setup with a print preview.
 - Copy Diagram (⌥⌘C) copies a diagram as an image.
-- Export covers SVG, PNG, PDF, HTML, PDF document, Word and ODT.
+- Export covers SVG, PNG, PDF, HTML, PDF document, Word and ODT. Word and ODT use the bundled WebAssembly build of pandoc, so they need no download either.
 - Settings opens in its own window.
 - Diagrams render dark in dark appearance.
 - A Diagram menu holds the renderer choice.
 - Render errors appear as editor diagnostics.
-- It sanitises SVG, uses a content security policy and sandboxes pandoc.
+- It sanitises SVG and uses a content security policy. pandoc runs in a hidden web view without network access and sees only the files that an export allows.
 - It caches renders.
 - PlantUML and Mermaid render in bundled web views. The app needs no engine download, no Java and no server process, and the renderers have no network access. PlantUML reads included files only from the document's folder.
 
@@ -157,7 +157,7 @@ Each task is small enough for one branch. The order puts quick wins and foundati
    Known limits. The toolbar's Share button is a menu, so it takes two clicks. In a Markdown window the formatting buttons can push it into the overflow menu. Share Document shares the saved file, not unsaved text of an untitled document.
 10. **Add App Intents for Shortcuts.** Provide intents to render a diagram file to an image, export a document to PDF or HTML, and create a new diagram from text. *Done when* the actions appear in Shortcuts and work without opening a window.
 
-   The rule. Shortcuts offers three actions. Render Diagram takes a diagram file or diagram text, a renderer and a format (PNG, PDF or SVG), and returns a light image file, as File > Export makes it. Without a renderer, a `.mmd` or `.mermaid` file uses Mermaid and anything else PlantUML. Export Document takes a Markdown file and returns a PDF, HTML, Word or OpenDocument file; Word and OpenDocument need pandoc, and without it the action says so. Both run in the background without a window, and use the same renderers, sanitiser and image rules as export. When a render or export fails, the actions and the Services items give a short, general message. The detailed message can name files and quote the source, so it stays in the app. New Diagram creates an untitled PlantUML, Mermaid or Markdown document with the text and opens it; it is the only action that brings the app to the front. `DiagramStudioShortcuts` gives each action phrases for Siri and Spotlight.
+   The rule. Shortcuts offers three actions. Render Diagram takes a diagram file or diagram text, a renderer and a format (PNG, PDF or SVG), and returns a light image file, as File > Export makes it. Without a renderer, a `.mmd` or `.mermaid` file uses Mermaid and anything else PlantUML. Export Document takes a Markdown file and returns a PDF, HTML, Word or OpenDocument file; Word and OpenDocument use the bundled pandoc; the App Store build has no pandoc and does not offer them. Both run in the background without a window, and use the same renderers, sanitiser and image rules as export. When a render or export fails, the actions and the Services items give a short, general message. The detailed message can name files and quote the source, so it stays in the app. New Diagram creates an untitled PlantUML, Mermaid or Markdown document with the text and opens it; it is the only action that brings the app to the front. `DiagramStudioShortcuts` gives each action phrases for Siri and Spotlight.
 
    SwiftPM does not run `appintentsmetadataprocessor`, which writes the `Metadata.appintents` that Shortcuts reads. Swift Build, SwiftPM's default build engine, already makes the compiler write the intents' constant values to `.swiftconstvalues` files. `build-app.sh` passes them to the processor, which needs Xcode.
 
@@ -184,6 +184,8 @@ Each task is small enough for one branch. The order puts quick wins and foundati
 
 17. **Set performance budgets.** Measure cold launch, the time to the first rendered diagram, typing latency in a large document, and memory with ten windows open. Record targets and add a repeatable measurement script. *Done when* the script reports each figure and the targets are documented.
 18. **Sign, notarise and update.** Sign with a Developer ID and notarise in `build-app.sh`. Add Sparkle for updates. *Done when* a downloaded build opens without Gatekeeper warnings and finds updates.
+   - The direct build includes pandoc under the GPL. Before the first public release, publish the folder that `Scripts/make-source-bundle.sh` writes, and set `sourceURL` in `WebEditor/notices/components.json` to its address.
+   - `./build-app.sh --app-store` leaves pandoc out, with Word and OpenDocument export. An App Store build also needs the App Sandbox for the app, which it does not have yet.
 19. **Write a Help book.** Cover the editors, the renderers, export, Quick Look and keyboard shortcuts. Make it searchable from the Help menu. *Done when* Help > Diagram Studio Help opens it and Help search finds its topics.
 20. **Prepare for localisation.** Move user-facing strings into a String Catalog. *Done when* the app runs with a pseudo-localisation without clipped or hard-coded text.
 

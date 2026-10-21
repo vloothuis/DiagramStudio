@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- 'wasm-unsafe-eval' runs pandoc as WebAssembly, and connect-src 'self' lets the worker read the bundled pandoc.wasm. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'" />
+    <title>Diagram Studio pandoc</title>
+  </head>
+  <body>
+    <script type="module" src="./converter.js"></script>
+  </body>
+</html>

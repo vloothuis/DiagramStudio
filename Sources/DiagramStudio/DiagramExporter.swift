@@ -8,12 +8,19 @@ import UniformTypeIdentifiers
 struct DiagramExporter {
     let model: DiagramDocumentModel
     let onError: @MainActor (String) -> Void
-    var onPandocMissing: @MainActor (DocumentExporter.Format) -> Void = { _ in }
 
     /// The exports in File > Export, in menu order. Diagram exports come
-    /// before whole-document exports.
+    /// before whole-document exports. The App Store build has no Word and
+    /// OpenDocument export.
     enum Kind: CaseIterable {
         case svg, png, pdf, docx, odt, htmlDocument, pdfDocument
+
+        static var allCases: [Kind] {
+            [.svg, .png, .pdf] + (DocumentExporter.isIncluded ? [.docx, .odt] : []) + [.htmlDocument, .pdfDocument]
+        }
+
+        /// The first whole-document export. The menu puts a separator before it.
+        static var firstDocumentExport: Kind { DocumentExporter.isIncluded ? .docx : .htmlDocument }
 
         var menuTitle: String {
             switch self {
@@ -98,9 +105,8 @@ struct DiagramExporter {
         }
     }
 
-    /// Exports with pandoc. Without pandoc, `onPandocMissing` offers to download it.
+    /// Exports with the bundled pandoc.
     func exportDocument(_ format: DocumentExporter.Format) {
-        guard PandocExecutable.find() != nil else { return onPandocMissing(format) }
         let markdown = model.document.exportMarkdown
         guard let url = exportURL(extension: format.rawValue, type: UTType(filenameExtension: format.rawValue) ?? .data) else { return }
         let baseDirectory = model.fileURL?.deletingLastPathComponent()

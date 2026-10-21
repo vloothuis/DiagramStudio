@@ -14,6 +14,8 @@ package struct ThirdPartyNotice: Decodable, Hashable, Identifiable, Sendable {
     package let url: String
     /// The parts of the app that use the component, such as "Mermaid diagrams".
     package let usedIn: [String]
+    /// The resource folders that contain the component, such as "Mermaid".
+    package let folders: [String]
     /// What a licence asks to state, such as where to get the source code.
     package let note: String?
     /// False for a program that the app downloads but does not include.
@@ -33,9 +35,16 @@ package enum ThirdPartyNotices {
     private struct File: Decodable { let components: [ThirdPartyNotice] }
 
     /// The bundled notices in the order of the file, which sorts them by name.
-    package static func load(from url: URL? = Bundle.module.url(forResource: "notices", withExtension: "json", subdirectory: "Notices")) throws -> [ThirdPartyNotice] {
+    /// A notice whose folders are all missing from `resources` is left out,
+    /// such as pandoc in the App Store build.
+    package static func load(from url: URL? = Bundle.module.url(forResource: "notices", withExtension: "json", subdirectory: "Notices"),
+                             resources: URL? = Bundle.module.resourceURL) throws -> [ThirdPartyNotice] {
         guard let url else { throw CocoaError(.fileNoSuchFile) }
-        return try JSONDecoder().decode(File.self, from: Data(contentsOf: url)).components
+        let notices = try JSONDecoder().decode(File.self, from: Data(contentsOf: url)).components
+        guard let resources else { return notices }
+        return notices.filter { notice in
+            notice.folders.isEmpty || notice.folders.contains { FileManager.default.fileExists(atPath: resources.appendingPathComponent($0).path) }
+        }
     }
 
     /// The notices whose name, licence or use contain `query`, ignoring case

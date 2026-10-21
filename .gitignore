@@ -4,4 +4,9 @@ WebEditor/node_modules/
 .DS_Store
 Diagram Studio.app/
 Diagram Studio Debug.app/
+Diagram Studio App Store.app/
+Diagram Studio Debug App Store.app/
 .claude/worktrees/
+# Copied and verified by WebEditor/pandoc/wasm.sh; too large for the repository.
+Sources/DiagramStudioCore/Resources/Pandoc/pandoc.wasm
+dist/

@@ -33,6 +33,14 @@ struct ShortcutIntentsTests {
         try await body(folder)
     }
 
+    /// Export Document offers Word and OpenDocument only in the build that
+    /// includes pandoc.
+    @Test func offersWordAndOpenDocumentWithPandoc() {
+        let formats = ShortcutDocumentFormat.allCases.map(\.rawValue)
+        #expect(formats == ["pdf", "html"] + (DocumentExporter.isIncluded ? ["docx", "odt"] : []))
+        #expect(Set(ShortcutDocumentFormat.caseDisplayRepresentations.keys) == Set(ShortcutDocumentFormat.allCases))
+    }
+
     @Test func rendersTextWithPlantUMLAsPNGByDefault() async throws {
         let intent = RenderDiagramIntent()
         intent.text = "A -> B"

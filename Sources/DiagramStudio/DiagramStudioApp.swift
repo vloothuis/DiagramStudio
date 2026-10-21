@@ -116,7 +116,7 @@ private struct ExportMenu: View {
         let primary = DiagramExporter.Kind.primary(isMarkdownDocument: isMarkdownDocument)
         Menu("Export") {
             ForEach(DiagramExporter.Kind.allCases, id: \.self) { kind in
-                if kind == .docx { Divider() }
+                if kind == .firstDocumentExport { Divider() }
                 Button(kind.menuTitle) { actions?.export(kind) }
                     .keyboardShortcut(kind == primary ? KeyboardShortcut("e", modifiers: [.command, .shift]) : nil)
                     .disabled(!kind.isAvailable(isMarkdownDocument: isMarkdownDocument))
@@ -203,9 +203,9 @@ struct DiagramStudioApp: App {
         // changes them in Edit > Substitutions.
         UserDefaults.standard.register(defaults: ["WebContinuousSpellCheckingEnabled": true])
         // The debug build shares Application Support with an installed
-        // release, which can be an earlier version that still uses the engine.
+        // release, which can be an earlier version that still uses the engines.
         #if !DEBUG
-        if Bundle.main.bundleIdentifier != nil { LegacyPlantUMLEngine.remove() }
+        if Bundle.main.bundleIdentifier != nil { LegacyEngines.remove() }
         #endif
     }
 

@@ -1,6 +1,7 @@
 #if DEBUG
 import AppIntents
 import AppKit
+import DiagramStudioCore
 import Network
 import WebKit
 
@@ -334,6 +335,12 @@ final class DebugControlServer {
             let file = folder.appendingPathComponent(output.filename)
             try output.data.write(to: file)
             return ["file": file.path, "type": output.type?.identifier ?? NSNull(), "bytes": output.data.count]
+        },
+        "pandoc": { _ in
+            // Whether the pandoc page is open, its web content process, so a
+            // script can measure its memory, and the times of the conversions.
+            let engine = PandocEngine.shared
+            return ["bundled": PandocEngine.isBundled, "loaded": engine.isLoaded, "pid": engine.webProcessIdentifier ?? NSNull(), "timings": engine.timings]
         },
         "service": { arguments in
             // Calls a Services menu item as AppKit does, from the run loop,
