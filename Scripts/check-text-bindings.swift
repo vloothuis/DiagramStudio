@@ -2,7 +2,8 @@
 // bundled editor page in a WKWebView, as the app does, sends key events and
 // reads the text and cursor back. It covers the Emacs-style keys, the Option
 // and Command arrow and delete keys, and smart quotes and dashes, which must
-// apply in Markdown text but not in code or the diagram source editor.
+// apply in Markdown text but not in code or the diagram source editor. It
+// also checks the typing style of ⌘B and ⌘I and Use Selection for Find (⌘E).
 //
 // Run it from the repository root with `swift Scripts/check-text-bindings.swift`.
 // It opens a window off the screen for a few seconds and does not take the
@@ -69,7 +70,7 @@ func load(_ editor: String) {
     window.makeFirstResponder(webView)
 }
 
-let keyCodes: [String: UInt16] = ["a": 0, "b": 11, "d": 2, "e": 14, "f": 3, "h": 4, "k": 40, "n": 45, "o": 31, "p": 35, "t": 17, "y": 16,
+var keyCodes: [String: UInt16] = ["a": 0, "b": 11, "d": 2, "e": 14, "f": 3, "h": 4, "k": 40, "n": 45, "o": 31, "p": 35, "t": 17, "y": 16,
                                   "left": 123, "right": 124, "down": 125, "up": 126, "backspace": 51, "delete": 117]
 let functionKeys: [String: Int] = ["left": NSLeftArrowFunctionKey, "right": NSRightArrowFunctionKey, "down": NSDownArrowFunctionKey,
                                    "up": NSUpArrowFunctionKey, "delete": NSDeleteFunctionKey]
@@ -196,6 +197,60 @@ for editor in ["code", "markdown"] {
         if result != check.expected { failures += 1 }
         print("\(result == check.expected ? "ok  " : "FAIL") \(editor) \(check.name)\(result == check.expected ? "" : ": \(result), expected \(check.expected)")")
     }
+}
+
+/// Typing style: ⌘B and ⌘I with no selection format the text typed next,
+/// as in TextEdit and Pages, and not the word around the cursor. The
+/// formatting state that the toolbar shows must match.
+func markup() -> String {
+    js("return document.querySelector('.ProseMirror p').innerHTML") as? String ?? "?"
+}
+let styleChecks: [(name: String, keys: [String], expected: String)] = [
+    ("⌘B with no selection makes the typed text bold", ["cmd+b", "X", "Y"], "hel<strong>XY</strong>lo world"),
+    ("⌘B twice turns bold off again", ["cmd+b", "X", "cmd+b", "Y"], "hel<strong>X</strong>Ylo world"),
+    ("⌘I with no selection makes the typed text italic", ["cmd+i", "X"], "hel<em>X</em>lo world"),
+]
+load("markdown")
+keyCodes.merge(["i": 34, "X": 7, "Y": 16], uniquingKeysWith: { $1 })
+for check in styleChecks {
+    setUp(["hello world"], line: 0, offset: 3)
+    check.keys.forEach(press)
+    spin(0.2)
+    let result = markup()
+    count += 1
+    if result != check.expected { failures += 1 }
+    print("\(result == check.expected ? "ok  " : "FAIL") markdown \(check.name)\(result == check.expected ? "" : ": \(result), expected \(check.expected)")")
+}
+
+/// ⌘E is Use Selection for Find. The page handles it itself, so it works
+/// without the app's menu, as here: the find field gets the selection.
+func useSelectionForFind(_ editor: String) -> String {
+    load(editor)
+    if editor == "code" {
+        _ = js("window.diagramStudio.setSourceEditor({index: 1, source: 'hello world', language: 'plantuml'})")
+        spin(0.2)
+        _ = js("const view = document.querySelector('.cm-content').cmTile.root.view; view.focus(); view.dispatch({selection: {anchor: 6, head: 11}})")
+    } else {
+        _ = js("window.diagramStudio.setMarkdown('hello world')")
+        spin(0.2)
+        _ = js("""
+        const root = document.querySelector('.ProseMirror'); root.focus();
+        const text = root.querySelector('p').firstChild; getSelection().setBaseAndExtent(text, 6, text, 11);
+        """)
+    }
+    spin(0.3)
+    _ = js("window.diagramStudio.find('show')")
+    spin(0.2)
+    _ = js(editor == "code" ? "document.querySelector('.cm-content').focus()" : "document.querySelector('.ProseMirror').focus()")
+    press("cmd+e")
+    spin(0.2)
+    return js("return document.querySelector('.find-bar input')?.value ?? 'no find bar'") as? String ?? "?"
+}
+for editor in ["code", "markdown"] {
+    let result = useSelectionForFind(editor)
+    count += 1
+    if result != "world" { failures += 1 }
+    print("\(result == "world" ? "ok  " : "FAIL") \(editor) ⌘E puts the selection in the find field\(result == "world" ? "" : ": \(result)")")
 }
 
 let spellingItem = NSMenuItem(title: "", action: NSSelectorFromString("toggleContinuousSpellChecking:"), keyEquivalent: "")

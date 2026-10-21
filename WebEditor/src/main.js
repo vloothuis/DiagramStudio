@@ -57,6 +57,7 @@ import { createFindQuery, createFinder } from './find-bar.js'
 import { findInMarkdown, markdownFindStatus, markdownQuery, markdownSearch, replaceAllInMarkdown, replaceInMarkdown, setMarkdownQuery } from './markdown-find.js'
 import { diagramCardHint, diagramCardHintID, diagramCardLabel, emptyDiagramLabel, emptyDiagramText, fallbackDiagramLabel } from './accessibility.js'
 import { diagramBlockPlugins } from './diagram-blocks.js'
+import { typingStylePlugin } from './typing-style.js'
 
 let crepe
 let markdown = ''
@@ -259,7 +260,19 @@ const sourceSearch = [
   EditorState.transactionExtender.of(transaction => transaction.isUserEvent('input.replace') ? { annotations: isolateHistory.of('full') } : null),
 ]
 // The Edit menu has ⌘F, ⌘G and ⇧⌘G, and the find bar handles Escape.
-const sourceSearchKeymap = searchKeymap.filter(binding => !['Mod-f', 'Mod-g', 'F3', 'Escape'].includes(binding.key))
+const sourceSearchKeymap = [
+  ...searchKeymap.filter(binding => !['Mod-f', 'Mod-g', 'F3', 'Escape'].includes(binding.key)),
+  { key: 'Mod-e', run: () => useSelectionForFind(sourceFinder) },
+]
+
+// Edit > Use Selection for Find (⌘E). The page handles the key itself, so
+// it works however the key reaches the web view, and shares the selection
+// on the find pasteboard through the app.
+function useSelectionForFind(finder) {
+  const search = finder?.perform('useSelection')
+  if (search) notify('findString', search)
+  return true
+}
 
 function initializeSourceEditor() {
   // VoiceOver names the web view after the page's title.
@@ -832,7 +845,7 @@ async function initialize() {
   crepe.editor.use((ctx) => async () => {
     await ctx.wait(SchemaReady)
     // WebKit handles the other Emacs-style keys of Cocoa text, such as ⌃T and ⌃O.
-    ctx.update(prosePluginsCtx, plugins => [markdownUndoPlugin(), ...diagramBlockPlugins(isDiagramBlock), proseKeymap(proseMirrorKillBindings(killRing)), markdownSearch(), ...plugins, new Plugin({
+    ctx.update(prosePluginsCtx, plugins => [markdownUndoPlugin(), typingStylePlugin(), ...diagramBlockPlugins(isDiagramBlock), proseKeymap({ ...proseMirrorKillBindings(killRing), 'Mod-e': () => useSelectionForFind(markdownFinder) }), markdownSearch(), ...plugins, new Plugin({
       view: () => ({
         update: (view, previous) => {
           reportFormattingState(ctx)
