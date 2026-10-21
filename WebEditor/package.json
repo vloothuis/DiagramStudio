@@ -6,7 +6,7 @@
   "scripts": {
     "test": "node --test",
     "build": "vite build --outDir ../Sources/DiagramStudio/Resources/Milkdown --emptyOutDir && cp index.html ../Sources/DiagramStudio/Resources/Milkdown/index.html && npm run build:mermaid && npm run build:document",
-    "build:mermaid": "rm -rf ../Sources/DiagramStudio/Resources/Mermaid && mkdir -p ../Sources/DiagramStudio/Resources/Mermaid && cp mermaid/index.html mermaid/renderer.js node_modules/mermaid/dist/mermaid.min.js ../Sources/DiagramStudio/Resources/Mermaid/",
+    "build:mermaid": "rm -rf ../Sources/DiagramStudio/Resources/Mermaid && mkdir -p ../Sources/DiagramStudio/Resources/Mermaid && cp mermaid/index.html mermaid/renderer.js node_modules/mermaid/dist/mermaid.min.js node_modules/dompurify/dist/purify.min.js ../Sources/DiagramStudio/Resources/Mermaid/",
     "build:document": "vite build --config vite.document.config.js --outDir ../Sources/DiagramStudio/Resources/Document --emptyOutDir"
   },
   "keywords": [],
@@ -24,6 +24,7 @@
     "@codemirror/view": "^6.43.14",
     "@lezer/highlight": "^1.2.5",
     "@milkdown/crepe": "^7.22.3",
+    "dompurify": "^3.4.17",
     "hast-util-to-html": "^9.0.5",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-gfm": "^3.1.0",

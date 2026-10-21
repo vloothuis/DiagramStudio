@@ -38,11 +38,14 @@ struct SourceCodeEditor: NSViewRepresentable {
         configuration.userContentController.add(context.coordinator, name: "milkdownReady")
         let webView = SourceEditorWebView(frame: .zero, configuration: configuration)
         webView.setValue(false, forKey: "drawsBackground")
+        webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
-        if let page = Bundle.module.url(forResource: "index", withExtension: "html", subdirectory: "Milkdown") {
+        if let page = WebPagePolicy.bundledPage("Milkdown") {
             var components = URLComponents(url: page, resolvingAgainstBaseURL: false)
             components?.queryItems = [URLQueryItem(name: "sourceEditor", value: "1")]
-            webView.loadFileURL(components?.url ?? page, allowingReadAccessTo: page.deletingLastPathComponent())
+            let url = components?.url ?? page
+            context.coordinator.page = url
+            webView.loadFileURL(url, allowingReadAccessTo: page.deletingLastPathComponent())
         }
         return webView
     }
@@ -52,8 +55,10 @@ struct SourceCodeEditor: NSViewRepresentable {
         context.coordinator.update(text: text, id: textID, language: language, diagnostic: diagnostic)
     }
 
-    final class Coordinator: NSObject, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         weak var webView: SourceEditorWebView?
+        /// The editor page, the only page the web view may show.
+        var page: URL?
         var onChange: (String, Bool) -> Void = { _, _ in }
         private var ready = false
         private var desired: (text: String, id: Int, language: String, diagnostic: SourceDiagnostic?) = ("", 0, "plantuml", nil)
@@ -96,6 +101,10 @@ struct SourceCodeEditor: NSViewRepresentable {
             webView?.canRedo = value["canRedo"] as? Bool ?? false
             shown?.text = source
             onChange(source, value["isUndoOrRedo"] as? Bool ?? false)
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            WebPagePolicy.decide(navigationAction, page: page, decisionHandler: decisionHandler)
         }
     }
 }

@@ -107,6 +107,25 @@ struct ExportImagePolicyTests {
         #expect(linkText == "https://example.com/r.png")
         #expect((object["pandoc-api-version"] as? [Int]) == [1, 23])
     }
+
+    /// An image in another image's description is checked too, whatever
+    /// happens to the outer image.
+    @Test(arguments: ["images/logo.png", "data:image/png;base64,AAAA", "https://example.com/outer.png", "../outside/secret.png"])
+    func rewritesImagesInImageDescriptions(outer: String) throws {
+        let document = try CraftedDocument()
+        defer { document.remove() }
+        func image(_ source: String, _ description: String) -> String {
+            #"{"t":"Image","c":[["",[],[]],\#(description),["\#(source)",""]]}"#
+        }
+        let nested = "[" + [image("../outside/secret.png", "[]"), image("https://example.com/inner.png", "[]"), image("images/logo.png", "[]")].joined(separator: ",") + "]"
+        let json = #"{"pandoc-api-version":[1,23],"meta":{},"blocks":[{"t":"Para","c":[\#(image(outer, nested))]}]}"#
+        let result = try DocumentExporter.applying(ExportImagePolicy(baseDirectory: document.directory), toPandocJSON: Data(json.utf8))
+        let text = String(decoding: result, as: UTF8.self).replacingOccurrences(of: "\\/", with: "/")
+        #expect(!text.contains("secret"))
+        #expect(text.contains(#""t":"Link""#) && text.contains("https://example.com/inner.png"))
+        #expect(text.components(separatedBy: "data:image/png;base64,iVBOR").count - 1 == (outer == "images/logo.png" ? 2 : 1))
+        #expect(!text.contains(#""images/logo.png""#))
+    }
 }
 
 struct PandocExportTests {

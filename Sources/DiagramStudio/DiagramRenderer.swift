@@ -269,13 +269,14 @@ struct PlantUMLRenderer: DiagramRenderer {
                 throw RendererError.renderFailed(styled.mappingLines(in: message))
             }
         }
-        return String(decoding: data, as: UTF8.self)
+        // The cache keeps what PlantUML wrote, so a stored result is checked as well.
+        return try SVGSanitizer.sanitize(String(decoding: data, as: UTF8.self))
     }
 
     func cachedRender(_ source: String, appearance: DiagramAppearance) -> String? {
         guard Self.isCacheable(source), let engine = try? PlantUMLEngine.current() else { return nil }
         let key = RenderCache.Key(renderer: id, format: "svg", engine: engine.identity, appearance: appearance, source: source)
-        return cache.data(for: key).map { String(decoding: $0, as: UTF8.self) }
+        return cache.data(for: key).flatMap { try? SVGSanitizer.sanitize(String(decoding: $0, as: UTF8.self)) }
     }
 
     func renderPNG(_ source: String) async throws -> Data {

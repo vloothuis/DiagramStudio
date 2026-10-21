@@ -215,7 +215,7 @@ struct ContentView: View {
                 Button("Download") { pandocDownloadExport = format }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                Text("Word and OpenDocument export needs pandoc, a free document converter. Diagram Studio can download the official pandoc release for this Mac from GitHub (about 40 MB), check it, and keep it in its Application Support folder. If you install pandoc with Homebrew instead, Diagram Studio uses that.\n\nHTML and PDF export do not need pandoc.")
+                Text((PandocExecutable.outdatedNote().map { $0 + "\n\n" } ?? "") + "Word and OpenDocument export needs pandoc, a free document converter. Diagram Studio can download the official pandoc release for this Mac from GitHub (about 40 MB), check it, and keep it in its Application Support folder. If you install pandoc with Homebrew instead, Diagram Studio uses that.\n\nHTML and PDF export do not need pandoc.")
             }
             .sheet(item: $pandocDownloadExport) { format in
                 PandocDownloadView {
@@ -457,46 +457,52 @@ struct SVGPreview: NSViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.setValue(false, forKey: "drawsBackground")
+        context.coordinator.webView = view
+        // The page shows the SVG as an image, so the SVG cannot run scripts.
+        if let page = WebPagePolicy.bundledPage("Preview") {
+            context.coordinator.page = page
+            view.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+        }
         return view
     }
     func updateNSView(_ view: WKWebView, context: Context) {
-        let zoomBinding = $zoom
-        context.coordinator.zoomBinding = zoomBinding
-        context.coordinator.requestedZoom = zoom
-        if context.coordinator.lastSVG != svg {
-            context.coordinator.lastSVG = svg
-            let html = """
-            <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-            <style>html,body{width:100%;height:100%;margin:0;overflow:hidden;background:transparent}#viewport{width:100%;height:100%;overflow:auto}#stage{display:grid;place-items:center;min-width:100%;min-height:100%;width:max-content;height:max-content;padding:12px;box-sizing:border-box}svg{display:block;max-width:none!important;max-height:none!important}</style>
-            </head><body><div id="viewport"><div id="stage">\(svg)</div></div>
-            <script>
-            const viewport=document.getElementById('viewport'), svg=document.querySelector('#stage svg');
-            const box=svg.viewBox.baseVal, width=box.width||parseFloat(svg.getAttribute('width'))||svg.getBBox().width, height=box.height||parseFloat(svg.getAttribute('height'))||svg.getBBox().height;
-            let fitMode=true, scale=1;
-            function setZoom(z){fitMode=(z===0);scale=fitMode?Math.min((viewport.clientWidth-28)/width,(viewport.clientHeight-28)/height):z;scale=Math.max(.1,Math.min(scale,4));svg.style.width=(width*scale)+'px';svg.style.height=(height*scale)+'px';}
-            window.setZoom=setZoom;window.addEventListener('resize',()=>{if(fitMode)setZoom(0)});
-            viewport.addEventListener('wheel',e=>{if(e.metaKey){e.preventDefault();setZoom(Math.max(.1,Math.min(4,scale*(e.deltaY<0?1.1:.9))));window.webkit.messageHandlers.zoom.postMessage(scale)}},{passive:false});
-            setZoom(\(zoom));
-            </script></body></html>
-            """
-            view.loadHTMLString(html, baseURL: nil)
-        } else {
-            view.evaluateJavaScript("window.setZoom && window.setZoom(\(zoom))")
-        }
+        context.coordinator.zoomBinding = $zoom
+        context.coordinator.update(svg: svg, zoom: zoom)
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
-        var lastSVG: String?
-        var requestedZoom: CGFloat = 0
+        weak var webView: WKWebView?
+        var page: URL?
         var zoomBinding: Binding<CGFloat>?
+        private var isLoaded = false
+        private var desired: (svg: String, zoom: CGFloat) = ("", 0)
+        /// What the page shows, so the same SVG is not sent again.
+        private var shown: (svg: String, zoom: CGFloat)?
+
+        func update(svg: String, zoom: CGFloat) {
+            desired = (svg, zoom)
+            guard isLoaded, let webView else { return }
+            if shown?.svg != svg {
+                webView.callAsyncJavaScript("showDiagram(svg, zoom)", arguments: ["svg": svg, "zoom": Double(zoom)], in: nil, in: .page)
+            } else if shown?.zoom != zoom {
+                webView.evaluateJavaScript("window.setZoom(\(Double(zoom)))")
+            }
+            shown = desired
+        }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.name == "zoom", let number = message.body as? NSNumber else { return }
             zoomBinding?.wrappedValue = CGFloat(number.doubleValue)
         }
 
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            WebPagePolicy.decide(navigationAction, page: page, decisionHandler: decisionHandler)
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            webView.evaluateJavaScript("window.setZoom && window.setZoom(\(requestedZoom))")
+            isLoaded = true
+            shown = nil
+            update(svg: desired.svg, zoom: desired.zoom)
         }
     }
 }
@@ -560,6 +566,9 @@ private struct PandocSettings: View {
             } else {
                 Text("pandoc is not installed").foregroundStyle(.secondary)
             }
+        }
+        if setup.executable == nil, let note = PandocExecutable.outdatedNote() {
+            Text(note).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
         }
         if !setup.status.isEmpty { Text(setup.status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
     }

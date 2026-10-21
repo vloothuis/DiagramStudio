@@ -12,17 +12,84 @@ struct PandocExecutable: Equatable {
     var version: String? { isDownloaded ? URL(fileURLWithPath: path).deletingLastPathComponent().lastPathComponent : nil }
 
     static let downloadedPathKey = "pandocPath"
+    /// The first version with `--sandbox`, which exports rely on.
+    static let minimumVersion = [2, 15]
 
+    /// The downloaded pandoc, or else the first one on the PATH or from
+    /// Homebrew that is new enough. A pandoc whose version cannot be read is
+    /// used, and reports its own errors.
     static func find(defaults: UserDefaults = .standard, environment: [String: String] = ProcessInfo.processInfo.environment) -> PandocExecutable? {
-        let fileManager = FileManager.default
-        if let path = defaults.string(forKey: downloadedPathKey), fileManager.isExecutableFile(atPath: path) {
+        if let path = defaults.string(forKey: downloadedPathKey), FileManager.default.isExecutableFile(atPath: path) {
             return PandocExecutable(path: path, isDownloaded: true)
         }
-        // An app opened from the Finder has a short PATH, so Homebrew's folders are added.
-        let folders = (environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
-        return folders.map { URL(fileURLWithPath: $0).appendingPathComponent("pandoc").path }
-            .first(where: fileManager.isExecutableFile(atPath:))
+        return installed(environment: environment).first { isSupported(version(ofExecutable: $0)) }
             .map { PandocExecutable(path: $0, isDownloaded: false) }
+    }
+
+    /// A pandoc on the PATH or from Homebrew that is too old to use, with its
+    /// version, so the app can say why it offers a download.
+    static func outdated(environment: [String: String] = ProcessInfo.processInfo.environment) -> (path: String, version: String)? {
+        for path in installed(environment: environment) {
+            if let version = version(ofExecutable: path), !isSupported(version) {
+                return (path, version.map(String.init).joined(separator: "."))
+            }
+        }
+        return nil
+    }
+
+    /// Explains that an installed pandoc is too old, or is nil.
+    static func outdatedNote(environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
+        outdated(environment: environment).map {
+            "The pandoc at \($0.path) is version \($0.version). Exports need pandoc \(minimumVersion.map(String.init).joined(separator: ".")) or later, so Diagram Studio does not use it."
+        }
+    }
+
+    /// The pandoc executables on the PATH and in Homebrew's folders. An app
+    /// opened from the Finder has a short PATH, so Homebrew's folders are added.
+    private static func installed(environment: [String: String]) -> [String] {
+        let folders = (environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
+        var seen = Set<String>()
+        return folders.map { URL(fileURLWithPath: $0).appendingPathComponent("pandoc").path }
+            .filter { seen.insert($0).inserted && FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    static func isSupported(_ version: [Int]?) -> Bool {
+        guard let version else { return true }
+        return version.lexicographicallyPrecedes(minimumVersion) == false
+    }
+
+    /// The version in the first line of `pandoc --version`, such as `pandoc 3.1.2`.
+    static func parseVersion(_ output: String) -> [Int]? {
+        guard let match = output.firstMatch(of: #/^\S*pandoc\S*\s+(\d+(?:\.\d+)*)/#) else { return nil }
+        return match.output.1.split(separator: ".").compactMap { Int($0) }
+    }
+
+    private static let versions = VersionCache()
+
+    /// Runs `pandoc --version` once for each file and modification date.
+    static func version(ofExecutable path: String) -> [Int]? {
+        let modified = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+        let key = "\(path)|\(modified?.timeIntervalSince1970 ?? 0)"
+        if let cached = versions.value(for: key) { return cached }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = ["--version"]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        let version = parseVersion(String(decoding: data, as: UTF8.self))
+        versions.set(version, for: key)
+        return version
+    }
+
+    private final class VersionCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var values: [String: [Int]?] = [:]
+        func value(for key: String) -> [Int]?? { lock.withLock { values[key] } }
+        func set(_ value: [Int]?, for key: String) { lock.withLock { values[key] = value } }
     }
 }
 

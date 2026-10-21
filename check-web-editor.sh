@@ -9,7 +9,7 @@ npm --prefix WebEditor ci
 (cd WebEditor && npx vite build --outDir "$out/Milkdown" --emptyOutDir)
 cp WebEditor/index.html "$out/Milkdown/index.html"
 mkdir -p "$out/Mermaid"
-cp WebEditor/mermaid/index.html WebEditor/mermaid/renderer.js WebEditor/node_modules/mermaid/dist/mermaid.min.js "$out/Mermaid/"
+cp WebEditor/mermaid/index.html WebEditor/mermaid/renderer.js WebEditor/node_modules/mermaid/dist/mermaid.min.js WebEditor/node_modules/dompurify/dist/purify.min.js "$out/Mermaid/"
 (cd WebEditor && npx vite build --config vite.document.config.js --outDir "$out/Document" --emptyOutDir)
 for part in Milkdown Mermaid Document; do
   if ! diff -r "$out/$part" "Sources/DiagramStudio/Resources/$part"; then

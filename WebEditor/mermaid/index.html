@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'" />
     <title>Diagram Studio Mermaid Renderer</title>
     <style>
       html, body { margin: 0; background: transparent; }
@@ -11,6 +12,7 @@
   </head>
   <body>
     <div id="export"></div>
+    <script src="./purify.min.js"></script>
     <script src="./mermaid.min.js"></script>
     <script src="./renderer.js"></script>
   </body>

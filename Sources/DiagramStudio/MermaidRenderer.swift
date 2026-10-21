@@ -15,11 +15,11 @@ struct MermaidRenderer: DiagramRenderer {
         let data = try await cache.data(for: key(source, format: "svg", appearance: appearance)) {
             Data(try await MermaidEngine.shared.svg(for: source, appearance: appearance).utf8)
         }
-        return String(decoding: data, as: UTF8.self)
+        return try SVGSanitizer.sanitize(String(decoding: data, as: UTF8.self))
     }
 
     func cachedRender(_ source: String, appearance: DiagramAppearance) -> String? {
-        cache.data(for: key(source, format: "svg", appearance: appearance)).map { String(decoding: $0, as: UTF8.self) }
+        cache.data(for: key(source, format: "svg", appearance: appearance)).flatMap { try? SVGSanitizer.sanitize(String(decoding: $0, as: UTF8.self)) }
     }
 
     func renderPNG(_ source: String) async throws -> Data {
@@ -105,7 +105,7 @@ final class MermaidEngine: NSObject, WKNavigationDelegate {
 
     /// Identifies the bundled scripts, so a new mermaid.js does not use old results.
     nonisolated static let identity: String = {
-        let files = ["mermaid.min", "renderer"].compactMap { Bundle.module.url(forResource: $0, withExtension: "js", subdirectory: "Mermaid") }
+        let files = ["mermaid.min", "purify.min", "renderer"].compactMap { Bundle.module.url(forResource: $0, withExtension: "js", subdirectory: "Mermaid") }
         var hash = SHA256()
         for file in files { hash.update(data: (try? Data(contentsOf: file)) ?? Data()) }
         return "mermaid:" + hash.finalize().prefix(12).map { String(format: "%02x", $0) }.joined()
@@ -195,7 +195,7 @@ final class MermaidEngine: NSObject, WKNavigationDelegate {
     }
 
     private func load() throws {
-        guard let page = Bundle.module.url(forResource: "index", withExtension: "html", subdirectory: "Mermaid") else {
+        guard let page = WebPagePolicy.bundledPage("Mermaid") else {
             throw RendererError.mermaidUnavailable("The bundled Mermaid renderer could not be found.")
         }
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 1024, height: 768), configuration: WKWebViewConfiguration())
@@ -214,6 +214,10 @@ final class MermaidEngine: NSObject, WKNavigationDelegate {
         let waiters = loadWaiters
         loadWaiters = []
         for waiter in waiters { waiter.resume(throwing: error) }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        WebPagePolicy.decide(navigationAction, page: WebPagePolicy.bundledPage("Mermaid"), decisionHandler: decisionHandler)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

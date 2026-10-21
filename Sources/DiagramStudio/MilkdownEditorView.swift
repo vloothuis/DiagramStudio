@@ -43,7 +43,8 @@ struct MilkdownEditorView: NSViewRepresentable {
         webView.setValue(false, forKey: "drawsBackground")
         context.coordinator.webView = webView
 
-        if let page = Bundle.module.url(forResource: "index", withExtension: "html", subdirectory: "Milkdown") {
+        if let page = WebPagePolicy.bundledPage("Milkdown") {
+            context.coordinator.page = page
             webView.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
         } else {
             context.coordinator.onError("The bundled Milkdown editor could not be found.")
@@ -66,6 +67,8 @@ struct MilkdownEditorView: NSViewRepresentable {
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         weak var webView: WKWebView?
+        /// The editor page, the only page the web view may show.
+        var page: URL?
         var onFormattingState: (MarkdownFormattingState) -> Void
         var onChange: (String) -> Void
         var onDiagramFocus: (Int) -> Void
@@ -195,13 +198,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url,
-               url.scheme == "http" || url.scheme == "https" {
-                NSWorkspace.shared.open(url)
-                decisionHandler(.cancel)
-            } else {
-                decisionHandler(.allow)
-            }
+            WebPagePolicy.decide(navigationAction, page: page, decisionHandler: decisionHandler)
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

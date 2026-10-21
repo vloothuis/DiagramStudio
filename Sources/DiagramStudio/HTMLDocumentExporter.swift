@@ -85,7 +85,7 @@ struct HTMLDocumentExporter {
         <html>
         <head>
         <meta charset="utf-8">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="color-scheme" content="light">
         <title>\(escapedTitle)</title>
@@ -191,6 +191,11 @@ final class HTMLPrinter: NSObject, WKNavigationDelegate {
     @objc private func printOperationDidRun(_ operation: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?) {
         printed?.resume(returning: success)
         printed = nil
+    }
+
+    /// The page is loaded from a string, so its URL is `about:blank`.
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        WebPagePolicy.decide(navigationAction, page: URL(string: "about:blank"), decisionHandler: decisionHandler)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

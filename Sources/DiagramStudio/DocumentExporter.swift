@@ -78,10 +78,11 @@ struct DocumentExporter {
             guard let object = value as? [String: Any] else { return value }
             if object["t"] as? String == "Image", let content = object["c"] as? [Any], content.count == 3,
                let target = content[2] as? [Any], let source = target.first as? String {
-                let description = content[1] as? [Any] ?? []
+                // The description can hold images too, so it is checked as well.
+                let description = (content[1] as? [Any] ?? []).map(rewrite)
                 switch policy.decision(for: source) {
                 case .keep:
-                    return object
+                    return ["t": "Image", "c": [content[0], description, target] as [Any]] as [String: Any]
                 case .embed(let dataURL):
                     let embedded: [Any] = [dataURL] + target.dropFirst()
                     return ["t": "Image", "c": [content[0], description, embedded] as [Any]] as [String: Any]

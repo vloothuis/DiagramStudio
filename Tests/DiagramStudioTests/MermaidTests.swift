@@ -76,6 +76,12 @@ struct MermaidRendererTests {
         }
     }
 
+    @Test func removesScriptsAndKeepsLabels() async throws {
+        guard let svg = try await renderOrSkip("flowchart LR\nA[\"<img src=x onerror=alert(1)>Label <b>bold</b>\"] --> B[\"<a href='javascript:alert(2)'>link</a>\"]\nclick A \"javascript:alert(3)\"") else { return }
+        #expect(!svg.contains("alert") && !svg.contains("onerror") && !svg.contains("javascript"))
+        #expect(svg.contains("<foreignObject") && svg.contains("Label") && svg.contains("<b>bold</b>"))
+    }
+
     @Test func exportsPNGAtTwiceTheSVGSize() async throws {
         guard let svg = try await renderOrSkip("graph TD\nA --> B") else { return }
         let width = try #require(svg.firstMatch(of: #/width="(\d+)"/#).flatMap { Int($0.output.1) })
