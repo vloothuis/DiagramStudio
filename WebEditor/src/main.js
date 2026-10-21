@@ -2,7 +2,8 @@ import './page-errors.js'
 import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/classic.css'
-import { SchemaReady, commandsCtx, editorViewCtx, prosePluginsCtx } from '@milkdown/kit/core'
+import { SchemaReady, commandsCtx, editorViewCtx, parserCtx, prosePluginsCtx } from '@milkdown/kit/core'
+import { isHistoryTransaction, redo as proseRedo, redoDepth as proseRedoDepth, undo as proseUndo, undoDepth as proseUndoDepth } from '@milkdown/kit/prose/history'
 import { keymap as proseKeymap } from '@milkdown/kit/prose/keymap'
 import { Plugin, TextSelection } from '@milkdown/kit/prose/state'
 import { $view, replaceAll } from '@milkdown/kit/utils'
@@ -49,6 +50,7 @@ import { plantUMLCompletions, snippetText, templates } from './plantuml-completi
 import { mermaidCompletions, mermaidTemplates, mermaidTokenizer } from './mermaid-language.js'
 import { matchHeading, sectionAt } from './outline.js'
 import { codeMirrorKillKeymap, createKillRing, proseMirrorKillBindings } from './kill-ring.js'
+import { codeMirrorChangeName, createDiagramChanges, createUndoNames, proseMirrorChangeName } from './undo-history.js'
 
 let crepe
 let markdown = ''
@@ -57,6 +59,8 @@ let sourceEditorIndex = 0
 let sourceEditorLanguage = 'plantuml'
 // The text that ⌃K deleted, for ⌃Y. Each editor page has its own.
 const killRing = createKillRing()
+// The names of the editor's undo and redo steps, for the Edit menu.
+const undoNames = createUndoNames()
 // The lint extension underlines the failing line, marks it in the gutter and
 // shows the message on hover. This field tints the whole line. Both move with
 // the edits made after the render failed.
@@ -135,6 +139,7 @@ darkAppearance.addEventListener('change', () => {
 
 // CodeMirror keeps the undo history. The app marks the document as edited
 // from the change reports and sends the Edit menu's Undo and Redo here.
+// Each report says whether the change was an undo or redo.
 function sourceEditorState(source, selection) {
   return EditorState.create({
     doc: source,
@@ -156,13 +161,12 @@ function sourceEditorState(source, selection) {
       appearance.of(EditorView.darkTheme.of(darkAppearance.matches)),
       EditorView.updateListener.of(update => {
         if (!update.docChanged) return
-        notify('diagramSourceChanged', {
-          index: sourceEditorIndex,
-          source: update.state.sliceDoc(),
-          isUndoOrRedo: update.transactions.some(transaction => transaction.isUserEvent('undo') || transaction.isUserEvent('redo')),
-          canUndo: undoDepth(update.state) > 0,
-          canRedo: redoDepth(update.state) > 0,
-        })
+        const isUserEvent = event => update.transactions.some(transaction => transaction.isUserEvent(event))
+        const kind = isUserEvent('undo') ? 'undo' : isUserEvent('redo') ? 'redo' : 'edit'
+        const change = update.transactions.find(transaction => transaction.docChanged)
+        undoNames.record(kind, codeMirrorChangeName(change), { undoDepth: undoDepth(update.state), redoDepth: redoDepth(update.state), previousUndoDepth: undoDepth(update.startState) })
+        notify('diagramSourceChanged', { index: sourceEditorIndex, source: update.state.sliceDoc(), isUndoOrRedo: kind !== 'edit' })
+        reportUndoState(undoNames.state(undoDepth(update.state), redoDepth(update.state)))
       }),
       EditorView.theme({ '&': { height: '100%', fontSize: '13px' }, '.cm-scroller': { overflow: 'auto', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' } }),
     ],
@@ -194,6 +198,10 @@ function initializeSourceEditor() {
         if (switched) sourceEditor.focus()
         else sourceEditor.scrollDOM.scrollTop = scrollTop
       }
+      if (typeof payload.source === 'string') {
+        undoNames.reset()
+        reportUndoState(undoNames.state(0, 0))
+      }
       if ('diagnostic' in payload) showRenderDiagnostic(sourceEditor, payload.diagnostic)
     },
     undo() { if (sourceEditor) undo(sourceEditor) },
@@ -211,6 +219,48 @@ function initializeSourceEditor() {
 
 function notify(name, value) {
   window.webkit?.messageHandlers?.[name]?.postMessage(value)
+}
+
+// Tells the app whether Edit > Undo and Redo are available and what they
+// are called, when that changed.
+let reportedUndoState
+function reportUndoState(state) {
+  const json = JSON.stringify(state)
+  if (json === reportedUndoState) return
+  reportedUndoState = json
+  notify('undoState', state)
+}
+
+// Whether a change since the last report to the app was an undo or redo.
+let changedByHistory = false
+// Set while a key with ⌘ or ⌃ is handled, so its change is not named Typing.
+let commandKeyDown = false
+// Prepares the changes that the diagram inspector makes.
+const diagramChange = createDiagramChanges()
+
+// Names the Markdown editor's undo steps and reports them to the app. It
+// comes before the key maps, so it sees a key before they handle it.
+function markdownUndoPlugin() {
+  return new Plugin({
+    props: {
+      handleKeyDown(_view, event) {
+        commandKeyDown = event.metaKey || event.ctrlKey
+        queueMicrotask(() => { commandKeyDown = false })
+        return false
+      },
+    },
+    appendTransaction(transactions, oldState, newState) {
+      const change = transactions.find(transaction => transaction.docChanged)
+      if (!change) return
+      const undoDepth = proseUndoDepth(newState)
+      const redoDepth = proseRedoDepth(newState)
+      const isHistory = transactions.some(isHistoryTransaction)
+      const kind = !isHistory ? 'edit' : undoDepth < proseUndoDepth(oldState) ? 'undo' : 'redo'
+      changedByHistory ||= isHistory
+      undoNames.record(kind, proseMirrorChangeName(change, !commandKeyDown), { undoDepth, redoDepth, previousUndoDepth: proseUndoDepth(oldState) })
+      reportUndoState(undoNames.state(undoDepth, redoDepth))
+    },
+  })
 }
 
 // Changes when the app asks to reload the diagrams, so their image URLs change
@@ -435,9 +485,11 @@ async function initialize() {
   crepe.on((listener) => {
     listener.markdownUpdated((_ctx, next) => {
       // Loading a document re-serializes it; only report real edits.
+      const isUndoOrRedo = changedByHistory
+      changedByHistory = false
       if (next === markdown) return
       markdown = next
-      notify('markdownChanged', next)
+      notify('markdownChanged', { markdown: next, isUndoOrRedo })
     })
     listener.mounted(reportFormattingState)
     listener.updated(reportFormattingState)
@@ -450,7 +502,7 @@ async function initialize() {
   crepe.editor.use((ctx) => async () => {
     await ctx.wait(SchemaReady)
     // WebKit handles the other Emacs-style keys of Cocoa text, such as ⌃T and ⌃O.
-    ctx.update(prosePluginsCtx, plugins => [proseKeymap(proseMirrorKillBindings(killRing)), ...plugins, new Plugin({
+    ctx.update(prosePluginsCtx, plugins => [markdownUndoPlugin(), proseKeymap(proseMirrorKillBindings(killRing)), ...plugins, new Plugin({
       view: () => ({
         update: (view, previous) => {
           reportFormattingState(ctx)
@@ -544,7 +596,9 @@ async function initialize() {
       }
       applyError()
     },
-    setDiagramSource(index, source) {
+    // Changes the code of a diagram from the inspector. `session` names the
+    // visit to the diagram; its changes are one undo step.
+    setDiagramSource(index, source, session) {
       crepe.editor.action((ctx) => {
         const view = ctx.get(editorViewCtx)
         let diagramIndex = 0
@@ -566,17 +620,25 @@ async function initialize() {
           view.state.schema.text(source),
           target.node.marks,
         )
-        view.dispatch(view.state.tr.replaceWith(
+        view.dispatch(diagramChange(view.state.tr.replaceWith(
           target.position,
           target.position + target.node.nodeSize,
           replacement,
-        ))
+        ), session))
       })
     },
-    setMarkdown(value) {
-      if (value === markdown) return
+    // Text from the app, such as a file that was opened, reverted or changed
+    // by another app, replaces the document and starts a new undo history.
+    // Text that gives the same document is ignored, unless `resetsHistory`.
+    setMarkdown(value, resetsHistory = false) {
+      if (value === markdown && !resetsHistory) return
       try {
-        crepe.editor.action(replaceAll(value))
+        crepe.editor.action((ctx) => {
+          if (!resetsHistory && ctx.get(parserCtx)(value)?.eq(ctx.get(editorViewCtx).state.doc)) return
+          replaceAll(value, true)(ctx)
+          undoNames.reset()
+          reportUndoState(undoNames.state(0, 0))
+        })
         markdown = crepe.getMarkdown()
         requestAnimationFrame(() => {
           const renderedBlocks = document.querySelector('#editor .ProseMirror')?.childElementCount ?? 0
@@ -589,6 +651,8 @@ async function initialize() {
         notify('milkdownFailed', String(error?.stack || error))
       }
     },
+    undo() { crepe.editor.action(ctx => { const view = ctx.get(editorViewCtx); proseUndo(view.state, view.dispatch) }) },
+    redo() { crepe.editor.action(ctx => { const view = ctx.get(editorViewCtx); proseRedo(view.state, view.dispatch) }) },
     command(name, payload = '') {
       crepe.editor.action((ctx) => {
         const commands = ctx.get(commandsCtx)

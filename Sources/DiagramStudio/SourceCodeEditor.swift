@@ -25,6 +25,9 @@ struct SourceCodeEditor: NSViewRepresentable {
     /// Identifies the text that the editor shows, such as a diagram in a
     /// Markdown document. A new ID starts a new undo history and focuses the editor.
     var textID = 0
+    /// Changes when Revert or a reload replaced the document. A new value
+    /// starts a new undo history, even when the text is the same.
+    var historyID = 0
     /// The renderer ID, such as `plantuml` or `mermaid`, which chooses the highlighting.
     var language = "plantuml"
     let diagnostic: SourceDiagnostic?
@@ -37,6 +40,7 @@ struct SourceCodeEditor: NSViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(context.coordinator, name: "diagramSourceChanged")
         configuration.userContentController.add(context.coordinator, name: "milkdownReady")
+        configuration.userContentController.add(context.coordinator, name: "undoState")
         let webView = SourceEditorWebView(frame: .zero, configuration: configuration)
         webView.setValue(false, forKey: "drawsBackground")
         webView.navigationDelegate = context.coordinator
@@ -53,7 +57,7 @@ struct SourceCodeEditor: NSViewRepresentable {
 
     func updateNSView(_ webView: SourceEditorWebView, context: Context) {
         context.coordinator.onChange = onChange
-        context.coordinator.update(text: text, id: textID, language: language, diagnostic: diagnostic)
+        context.coordinator.update(text: text, id: textID, historyID: historyID, language: language, diagnostic: diagnostic)
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
@@ -62,17 +66,18 @@ struct SourceCodeEditor: NSViewRepresentable {
         var page: URL?
         var onChange: (String, Bool) -> Void = { _, _ in }
         private var ready = false
-        private var desired: (text: String, id: Int, language: String, diagnostic: SourceDiagnostic?) = ("", 0, "plantuml", nil)
+        private var desired: (text: String, id: Int, historyID: Int, language: String, diagnostic: SourceDiagnostic?) = ("", 0, 0, "plantuml", nil)
         /// What the editor shows, so the text it reported is not sent back to it.
-        private var shown: (text: String, id: Int, language: String, diagnostic: SourceDiagnostic?)?
+        private var shown: (text: String, id: Int, historyID: Int, language: String, diagnostic: SourceDiagnostic?)?
 
         /// Sends the text when it changed, and the diagnostic when it changed or
         /// the text or language was replaced. CodeMirror moves a diagnostic with the edits
         /// made after it was sent, so an unchanged diagnostic is not sent again.
-        func update(text: String, id: Int, language: String, diagnostic: SourceDiagnostic?) {
-            desired = (text, id, language, diagnostic)
+        /// Text that is sent starts a new undo history in the editor.
+        func update(text: String, id: Int, historyID: Int, language: String, diagnostic: SourceDiagnostic?) {
+            desired = (text, id, historyID, language, diagnostic)
             guard ready else { return }
-            let replacesText = shown.map { $0.text != text || $0.id != id || $0.language != language } ?? true
+            let replacesText = shown.map { $0.text != text || $0.id != id || $0.historyID != historyID || $0.language != language } ?? true
             guard replacesText || shown?.diagnostic != diagnostic else { return }
             shown = desired
             var payload: [String: Any] = ["index": id, "diagnostic": NSNull()]
@@ -82,8 +87,7 @@ struct SourceCodeEditor: NSViewRepresentable {
             if replacesText {
                 payload["source"] = text
                 payload["language"] = language
-                webView?.canUndo = false
-                webView?.canRedo = false
+                webView?.undoState = EditorUndoState()
             }
             guard let data = try? JSONSerialization.data(withJSONObject: payload), let json = String(data: data, encoding: .utf8) else { return }
             webView?.evaluateJavaScript("window.diagramStudio?.setSourceEditor(\(json))")
@@ -92,14 +96,16 @@ struct SourceCodeEditor: NSViewRepresentable {
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             if message.name == "milkdownReady" {
                 ready = true
-                update(text: desired.text, id: desired.id, language: desired.language, diagnostic: desired.diagnostic)
+                update(text: desired.text, id: desired.id, historyID: desired.historyID, language: desired.language, diagnostic: desired.diagnostic)
+                return
+            }
+            if message.name == "undoState", let value = message.body as? [String: Any] {
+                webView?.undoState = EditorUndoState(value)
                 return
             }
             guard message.name == "diagramSourceChanged", let value = message.body as? [String: Any],
                   let index = value["index"] as? Int, let source = value["source"] as? String,
                   index == shown?.id else { return }
-            webView?.canUndo = value["canUndo"] as? Bool ?? false
-            webView?.canRedo = value["canRedo"] as? Bool ?? false
             shown?.text = source
             onChange(source, value["isUndoOrRedo"] as? Bool ?? false)
         }
@@ -110,12 +116,32 @@ struct SourceCodeEditor: NSViewRepresentable {
     }
 }
 
-/// Sends the Edit menu's Undo, Redo and Find commands to CodeMirror, which
-/// keeps the undo history. WebKit records its own undo steps for the page in a
-/// separate undo manager, so they never reach the document's undo manager.
-final class SourceEditorWebView: WKWebView {
+/// What the Edit menu's Undo and Redo do in an editor page, as the page
+/// reports it in an `undoState` message.
+struct EditorUndoState: Equatable {
     var canUndo = false
     var canRedo = false
+    /// The names of the steps, such as "Typing", or empty when unknown.
+    var undoName = ""
+    var redoName = ""
+
+    init() {}
+
+    init(_ values: [String: Any]) {
+        canUndo = values["canUndo"] as? Bool ?? false
+        canRedo = values["canRedo"] as? Bool ?? false
+        undoName = values["undoName"] as? String ?? ""
+        redoName = values["redoName"] as? String ?? ""
+    }
+}
+
+/// A web view whose page keeps the undo history of its editor: CodeMirror
+/// or Milkdown. The Edit menu's Undo and Redo go to the page, and their
+/// titles and enabling follow the page's reports. WebKit records its own undo
+/// steps for the page in a separate undo manager, so they never reach the
+/// document's undo manager.
+class EditorWebView: DiagramMenuWebView {
+    var undoState = EditorUndoState()
     private let pageUndoManager = UndoManager()
 
     override var undoManager: UndoManager? { pageUndoManager }
@@ -128,6 +154,23 @@ final class SourceEditorWebView: WKWebView {
         evaluateJavaScript("window.diagramStudio?.redo()")
     }
 
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        // Without a name the system titles end in a space.
+        switch item.action {
+        case #selector(undo(_:)):
+            (item as? NSMenuItem)?.title = pageUndoManager.undoMenuTitle(forUndoActionName: undoState.undoName).trimmingCharacters(in: .whitespaces)
+            return undoState.canUndo
+        case #selector(redo(_:)):
+            (item as? NSMenuItem)?.title = pageUndoManager.redoMenuTitle(forUndoActionName: undoState.redoName).trimmingCharacters(in: .whitespaces)
+            return undoState.canRedo
+        default:
+            return super.validateUserInterfaceItem(item)
+        }
+    }
+}
+
+/// Sends the Edit menu's Find commands to CodeMirror.
+final class SourceEditorWebView: EditorWebView {
     override func performTextFinderAction(_ sender: Any?) {
         find(NSTextFinder.Action(rawValue: (sender as? NSValidatedUserInterfaceItem)?.tag ?? 0) ?? .showFindInterface)
     }
@@ -147,12 +190,6 @@ final class SourceEditorWebView: WKWebView {
 
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         switch item.action {
-        case #selector(undo(_:)):
-            (item as? NSMenuItem)?.title = "Undo"
-            return canUndo
-        case #selector(redo(_:)):
-            (item as? NSMenuItem)?.title = "Redo"
-            return canRedo
         case #selector(performTextFinderAction(_:)), #selector(performFindPanelAction(_:)):
             return true
         default:

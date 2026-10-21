@@ -92,9 +92,19 @@ final class DiagramDocumentModel: ObservableObject {
     /// as edited. `restoresSavedFile` is true when an undo or redo made the
     /// text the same as the saved file again, so the document is not edited.
     var onEdit: @MainActor (_ restoresSavedFile: Bool) -> Void = { _ in }
+    /// The text the document opened with. An untitled document that returns
+    /// to it is not edited.
+    private let openedData: Data
+    /// Identifies the model. Revert and reloads replace the model, so the
+    /// editors start a new undo history when it changes.
+    let historyID: Int
+    private static var nextHistoryID = 1
 
     init(document: DiagramDocument = DiagramDocument(), registry: RendererRegistry = RendererRegistry(), delays: Delays = .standard, engineSettings: @escaping @MainActor () -> String = DiagramDocumentModel.plantUMLEngineSettings, appearanceSetting: @escaping @MainActor () -> DiagramAppearanceSetting = { DiagramAppearanceSetting.current() }) {
         self.document = document
+        openedData = document.data
+        historyID = Self.nextHistoryID
+        Self.nextHistoryID += 1
         self.registry = registry
         selectedRenderer = document.kind.rendererID ?? "plantuml"
         self.delays = delays
@@ -173,18 +183,20 @@ final class DiagramDocumentModel: ObservableObject {
     }
 
     /// Text reported by the Markdown editor.
-    func markdownChanged(_ text: String) {
+    func markdownChanged(_ text: String, isUndoOrRedo: Bool = false) {
         guard text != source else { return }
         document.text = text
         scheduleMarkdownRender()
-        onEdit(false)
+        reportEdit(isUndoOrRedo: isUndoOrRedo)
     }
 
-    /// The source editors keep their own undo history. After an undo or redo,
-    /// the file is read to check whether the text is the saved text again.
+    /// The editors keep their own undo history. After an undo or redo, the
+    /// file is read to check whether the text is the saved text again. An
+    /// untitled document compares with the text it opened with.
     private func reportEdit(isUndoOrRedo: Bool) {
-        let restoresSavedFile = isUndoOrRedo && fileURL.flatMap { try? Data(contentsOf: $0) } == document.data
-        onEdit(restoresSavedFile)
+        guard isUndoOrRedo else { return onEdit(false) }
+        let savedData = fileURL.map { try? Data(contentsOf: $0) } ?? openedData
+        onEdit(savedData == document.data)
     }
 
     /// The renderer of the preview, which also exports the diagram.

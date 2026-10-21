@@ -114,7 +114,8 @@ func setUp(_ lines: [String], line: Int, offset: Int, selector: String = "p") {
         if (node) getSelection().collapse(node, left); else getSelection().collapse(element, 0);
         """)
     }
-    spin(0.15)
+    // New text gets a new editor state, which needs a moment before it takes keys.
+    spin(0.3)
 }
 
 /// The lines joined with " / ", with | at the cursor.
