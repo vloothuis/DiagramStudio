@@ -3,6 +3,7 @@ import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/classic.css'
 import { SchemaReady, commandsCtx, editorViewCtx, prosePluginsCtx } from '@milkdown/kit/core'
+import { keymap as proseKeymap } from '@milkdown/kit/prose/keymap'
 import { Plugin, TextSelection } from '@milkdown/kit/prose/state'
 import { $view, replaceAll } from '@milkdown/kit/utils'
 import {
@@ -11,6 +12,7 @@ import {
   bulletListSchema,
   codeBlockSchema,
   hrSchema,
+  inlineCodeAttr,
   inlineCodeSchema,
   linkSchema,
   listItemSchema,
@@ -46,12 +48,15 @@ import { tags } from '@lezer/highlight'
 import { plantUMLCompletions, snippetText, templates } from './plantuml-completions.js'
 import { mermaidCompletions, mermaidTemplates, mermaidTokenizer } from './mermaid-language.js'
 import { matchHeading, sectionAt } from './outline.js'
+import { codeMirrorKillKeymap, createKillRing, proseMirrorKillBindings } from './kill-ring.js'
 
 let crepe
 let markdown = ''
 let sourceEditor
 let sourceEditorIndex = 0
 let sourceEditorLanguage = 'plantuml'
+// The text that ⌃K deleted, for ⌃Y. Each editor page has its own.
+const killRing = createKillRing()
 // The lint extension underlines the failing line, marks it in the gutter and
 // shows the message on hover. This field tints the whole line. Both move with
 // the edits made after the render failed.
@@ -137,7 +142,10 @@ function sourceEditorState(source, selection) {
     extensions: [
       // Files with Windows line endings keep them.
       source.includes('\r\n') ? EditorState.lineSeparator.of('\r\n') : [],
-      lineNumbers(), history(), search({ top: true }), keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
+      // The default keymap has the other Emacs-style keys of Cocoa text, such
+      // as ⌃A, ⌃E, ⌃T and ⌃O. CodeMirror turns off spelling checks and
+      // automatic substitutions such as smart quotes in its text.
+      lineNumbers(), history(), search({ top: true }), keymap.of([...codeMirrorKillKeymap(killRing), ...searchKeymap, ...defaultKeymap, ...historyKeymap]),
       highlightSpecialChars(), highlightActiveLine(), diagnosticLineField, lintGutter(),
       // The standard completion keys: Ctrl-Space opens the list, Return
       // accepts, Escape closes, and Tab moves between snippet fields. Snippet
@@ -298,6 +306,9 @@ function makeCodeBlockView() {
       // clearing errors here can race with (or hide) a real render failure.
     } else {
       dom.className = 'milkdown-code-block'
+      // WebKit does not check spelling or replace quotes, dashes and text
+      // in an element with spellcheck turned off.
+      dom.spellcheck = false
       const codeElement = document.createElement('code')
       dom.append(codeElement)
       contentDOM = codeElement
@@ -381,6 +392,8 @@ async function initialize() {
     },
   })
   crepe.editor.use(nodeView)
+  // Like code blocks, inline code gets no spelling checks or substitutions.
+  crepe.editor.config(ctx => ctx.set(inlineCodeAttr.key, () => ({ spellcheck: 'false' })))
   const reportFormattingState = (ctx) => {
     const { state } = ctx.get(editorViewCtx)
     const { selection } = state
@@ -436,7 +449,8 @@ async function initialize() {
   // added before the editor is created, so it is part of the editor state.
   crepe.editor.use((ctx) => async () => {
     await ctx.wait(SchemaReady)
-    ctx.update(prosePluginsCtx, plugins => [...plugins, new Plugin({
+    // WebKit handles the other Emacs-style keys of Cocoa text, such as ⌃T and ⌃O.
+    ctx.update(prosePluginsCtx, plugins => [proseKeymap(proseMirrorKillBindings(killRing)), ...plugins, new Plugin({
       view: () => ({
         update: (view, previous) => {
           reportFormattingState(ctx)
