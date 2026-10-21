@@ -75,6 +75,50 @@ if [[ "$configuration" == debug ]]; then
   sed "s/$identifier/$identifier.debug/g" Resources/QuickLook/QuickLook.entitlements >"$entitlements"
 fi
 
+# The Shortcuts actions. Xcode runs appintentsmetadataprocessor to write
+# Metadata.appintents, which tells Shortcuts about the app's App Intents;
+# SwiftPM does not. Swift Build, SwiftPM's build engine, already makes the
+# compiler write the constant values of the intents to .swiftconstvalues
+# files, so the script passes those to the processor.
+if ! xcrun --find appintentsmetadataprocessor >/dev/null 2>&1; then
+  echo "The App Intents metadata needs Xcode. Install Xcode and select it with xcode-select." >&2
+  exit 1
+fi
+buildDirectory=Release
+[[ "$configuration" == debug ]] && buildDirectory=Debug
+objects=".build/out/Intermediates.noindex/DiagramStudio.build/$buildDirectory/DiagramStudio-p.build/Objects-normal/$(uname -m)"
+sourceList="$objects/DiagramStudio.SwiftFileList"
+constantList="$(dirname "$iconset")/constvalues.txt"
+# A whole-module build writes one file; other builds write one per source file.
+if [[ -f "$objects/DiagramStudio-primary.swiftconstvalues" && "$configuration" == release ]]; then
+  echo "$PWD/$objects/DiagramStudio-primary.swiftconstvalues" >"$constantList"
+else
+  while read -r source; do
+    constants="$objects/$(basename "$source" .swift).swiftconstvalues"
+    if [[ -f "$constants" ]]; then echo "$PWD/$constants"; fi
+  done <"$sourceList" >"$constantList"
+fi
+if [[ ! -f "$sourceList" || ! -s "$constantList" ]]; then
+  echo "No .swiftconstvalues files in $objects. Build with SwiftPM's default build system, Swift Build." >&2
+  exit 1
+fi
+minimum="$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$app/Contents/Info.plist")"
+rm -rf "$app/Contents/Resources/Metadata.appintents"
+xcrun appintentsmetadataprocessor --output "$app/Contents/Resources" \
+  --toolchain-dir "$(dirname "$(dirname "$(dirname "$(xcrun --find swiftc)")")")" \
+  --module-name DiagramStudio --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" \
+  --xcode-version "$(xcodebuild -version | awk '/Build version/ { print $3 }')" \
+  --platform-family macOS --deployment-target "$minimum" --target-triple "$(uname -m)-apple-macos$minimum" \
+  --bundle-identifier "$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist")" \
+  --binary-file "$app/Contents/MacOS/DiagramStudio" \
+  --source-file-list "$sourceList" --swift-const-vals-list "$constantList" \
+  --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization 2>&1 \
+  | grep -v "Starting appintentsmetadataprocessor\|Writing Metadata.appintents\|Metadata root:" >&2 || true
+if [[ ! -f "$app/Contents/Resources/Metadata.appintents/extract.actionsdata" ]]; then
+  echo "appintentsmetadataprocessor did not write Metadata.appintents." >&2
+  exit 1
+fi
+
 # Quick Look runs only extensions in the App Sandbox, which an ad-hoc
 # signature allows. The app is signed last, so its signature covers the
 # extension. codesign rejects Finder info and other extended attributes,

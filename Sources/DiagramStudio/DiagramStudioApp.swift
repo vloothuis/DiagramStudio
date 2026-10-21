@@ -204,7 +204,8 @@ struct DiagramStudioApp: App {
     var body: some Scene {
         // New opens the PlantUML starter diagram; File > New Markdown Document opens an
         // empty Markdown document, and New Mermaid Diagram a Mermaid starter.
-        DocumentGroup(newDocument: { DiagramFile() }) { file in
+        // The New Diagram shortcut action passes its text through NewDocumentRequest.
+        DocumentGroup(newDocument: { DiagramFile(document: NewDocumentRequest.take()) }) { file in
             ContentView(model: file.document.model, fileURL: file.fileURL)
         }
         .defaultSize(width: 1100, height: 720)
