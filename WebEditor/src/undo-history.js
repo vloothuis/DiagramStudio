@@ -40,6 +40,8 @@ export function createUndoNames() {
 export function codeMirrorChangeName(transaction) {
   if (transaction.isUserEvent('input.paste')) return 'Paste'
   if (transaction.isUserEvent('delete.cut')) return 'Cut'
+  if (transaction.isUserEvent('input.replace.all')) return 'Replace All'
+  if (transaction.isUserEvent('input.replace')) return 'Replace'
   if (transaction.isUserEvent('input') || transaction.isUserEvent('delete')) return 'Typing'
   return ''
 }

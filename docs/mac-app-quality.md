@@ -115,7 +115,7 @@ Each task is small enough for one branch. The order puts quick wins and foundati
    - [ ] (M) Edit > Substitutions shows the system settings for Smart Quotes, Smart Dashes and Text Replacement. Turning one off stops it in the editor, and the choice stays after a relaunch.
    - [ ] (M) A text replacement from System Settings > Keyboard > Text Replacements, such as "omw", is replaced as you type.
    - [ ] (S, M) ⌘Z undoes ⌃K, ⌃Y and ⌃T.
-   - [ ] (S) Edit > Find (⌘F), Find Next (⌘G) and Find Previous (⇧⌘G) work in the source editor. ⌘B, ⌘I and ⌘E still format text in the Markdown editor.
+   - [ ] (S) Edit > Find (⌘F), Find Next (⌘G) and Find Previous (⇧⌘G) work in the source editor. ⌘B and ⌘I still format text in the Markdown editor. (Since task 7, ⌘E is Use Selection for Find.)
 
    Known limits. The editors keep their own kill ring, so ⌃K in an editor and ⌃Y in a text field, or the reverse, do not share text. In the source editor ⌥↑ and ⌥↓ move the line, as in other code editors, instead of moving to the paragraph ends. Custom bindings in `DefaultKeyBinding.dict` work in the Markdown editor where WebKit supports the command. In the source editor they work only for keys that CodeMirror does not handle.
 5. **Unify undo.** Make undo and redo work as one history across the source editor, the Markdown editor and Revert. Reflect the editors' undo state in the Edit menu titles. *Done when* undo steps match keystrokes and the document's edited state is right after each undo.
@@ -131,6 +131,12 @@ Each task is small enough for one branch. The order puts quick wins and foundati
 
    Known limits. macOS keeps the windows only when "Close windows when quitting an application" is off, or after ⌥⌘Q. The source and preview panes have a fixed split, so there is no split position to save. The widths of the outline and the inspector are not saved per window.
 7. **Add Find and Replace in the Markdown editor.** Use the standard Find bar (⌘F, ⌘G, ⌘E) if the Milkdown editor lacks it. *Done when* the Find commands work in every editor.
+
+   The rule. Both editors share one find bar (`WebEditor/src/find-bar.js`) and the same commands: Find (⌘F), Find and Replace (⌥⌘F), Find Next (⌘G), Find Previous (⇧⌘G), Use Selection for Find (⌘E) and Jump to Selection (⌘J). The bar uses WebKit's standard controls, so it looks like a Mac find bar. The source editor shows it as CodeMirror's search panel; the Markdown editor uses `prosemirror-search`. Case is ignored by default, Whole Words is optional, and each Replace and Replace All is one undo step. The search string goes to the find pasteboard, as in other Mac apps. The Markdown editor does not search diagram fences: they show as diagrams, so a match could not be seen or selected. The inspector's source editor searches a diagram's source, and the text of rendered diagrams is not searched. ⌘E follows the Mac convention and is Use Selection for Find; inline code keeps its toolbar button and backticks.
+
+   `Scripts/check-find.sh` checks this in both editors through the debug server, and `npm test` in `WebEditor` tests the search and the find bar's logic. Check by hand in the app with the app in front: that the keys reach the menu as they do through the server, and how the bar looks in dark mode.
+
+   Known limits. While the focus is in the find bar, Undo acts on the editor's text, not on the search field. Find does not search a selection only, and there are no regular expressions.
 
 ### Phase 3: System integration
 
