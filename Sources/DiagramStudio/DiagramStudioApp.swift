@@ -222,6 +222,8 @@ struct DiagramStudioApp: App {
             // Edit > Find, Spelling and Grammar, Substitutions, Transformations
             // and Speech. The editors' web views handle these commands.
             TextEditingCommands()
+            // View > Show or Hide Toolbar and Customize Toolbar.
+            ToolbarCommands()
             CommandGroup(after: .appInfo) { AcknowledgementsButton() }
             CommandGroup(after: .newItem) {
                 NewMarkdownDocumentButton()

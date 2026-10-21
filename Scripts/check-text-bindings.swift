@@ -5,7 +5,8 @@
 // apply in Markdown text but not in code or the diagram source editor.
 //
 // Run it from the repository root with `swift Scripts/check-text-bindings.swift`.
-// It opens a small window for a few seconds; keep the keyboard still.
+// It opens a window off the screen for a few seconds and does not take the
+// keyboard focus from other apps.
 import AppKit
 import WebKit
 
@@ -29,9 +30,15 @@ UserDefaults.standard.register(defaults: ["WebContinuousSpellCheckingEnabled": t
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
+/// A borderless window that can still become key, so it gets the key events.
+/// It sits far off the screen, so it never covers the user's apps.
+final class OffscreenWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+}
+let window = OffscreenWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: 700, height: 500), styleMask: [.borderless], backing: .buffered, defer: false)
 let webView = WKWebView(frame: window.contentView!.bounds, configuration: WKWebViewConfiguration())
 window.contentView!.addSubview(webView)
+// The app never activates, and the window is ordered in off the screen.
 window.orderFrontRegardless()
 window.makeKey()
 
