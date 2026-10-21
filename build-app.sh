@@ -71,6 +71,12 @@ if [[ "$configuration" == debug ]]; then
   identifier="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist")"
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $identifier.debug" "$app/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $identifier.debug.quicklook" "$appex/Contents/Info.plist"
+  # The Services menu names the debug build's items apart from the app's.
+  services="$(/usr/libexec/PlistBuddy -c "Print :NSServices" "$app/Contents/Info.plist" | grep -c "NSMessage")"
+  for ((index = 0; index < services; index++)); do
+    title="$(/usr/libexec/PlistBuddy -c "Print :NSServices:$index:NSMenuItem:default" "$app/Contents/Info.plist")"
+    /usr/libexec/PlistBuddy -c "Set :NSServices:$index:NSMenuItem:default $title (Debug)" "$app/Contents/Info.plist"
+  done
   entitlements="$(dirname "$iconset")/QuickLook.entitlements"
   sed "s/$identifier/$identifier.debug/g" Resources/QuickLook/QuickLook.entitlements >"$entitlements"
 fi

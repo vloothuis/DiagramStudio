@@ -81,10 +81,7 @@ struct ShortcutActions {
 
     /// A diagram rendered as a PNG, a PDF or an SVG.
     func image(source: String, renderer id: String, format: ShortcutImageFormat, name: String) async throws -> IntentFile {
-        guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw ShortcutError("The diagram is empty, so there is nothing to render.")
-        }
-        guard let renderer = registry.renderer(for: id) else { throw ShortcutError("The \(id) renderer is not available.") }
+        let renderer = try renderer(id, for: source)
         let data: Data
         do {
             switch format {
@@ -96,6 +93,26 @@ struct ShortcutActions {
             throw ShortcutError("Could not render the diagram: \(error.localizedDescription)")
         }
         return Self.file(data, name: name, extension: format.rawValue)
+    }
+
+    /// A diagram as the light PNG, PDF and TIFF of Copy Image, for the
+    /// Services menu.
+    func imageItem(source: String, renderer id: String) async throws -> NSPasteboardItem {
+        let renderer = try renderer(id, for: source)
+        do {
+            return try await DiagramClipboard.item(for: DiagramSource(source, renderer: id)!, as: .image, renderer: renderer)
+        } catch {
+            throw ShortcutError("Could not render the diagram: \(error.localizedDescription)")
+        }
+    }
+
+    /// The renderer for a diagram that is not empty.
+    private func renderer(_ id: String, for source: String) throws -> any DiagramRenderer {
+        guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ShortcutError("The diagram is empty, so there is nothing to render.")
+        }
+        guard let renderer = registry.renderer(for: id) else { throw ShortcutError("The \(id) renderer is not available.") }
+        return renderer
     }
 
     /// A whole document as PDF, HTML, Word or OpenDocument. Images follow
