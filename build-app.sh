@@ -1,21 +1,34 @@
 #!/bin/bash
 # Builds Diagram Studio.app. Pass --install to also copy it to /Applications
 # and make it the default editor for Markdown, PlantUML and Mermaid files.
+# Pass --debug to build "Diagram Studio Debug.app" from a debug build instead.
+# Only a debug build has the debug control server; see README.md.
 set -euo pipefail
 cd "$(dirname "$0")"
 install=false
-[[ "${1:-}" == "--install" ]] && install=true
-swift build -c release
+configuration=release
 app="Diagram Studio.app"
+for argument in "$@"; do
+  case "$argument" in
+    --install) install=true ;;
+    --debug) configuration=debug; app="Diagram Studio Debug.app" ;;
+    *) echo "Unknown option $argument" >&2; exit 1 ;;
+  esac
+done
+if $install && [[ "$configuration" == debug ]]; then
+  echo "Install a release build, not a debug build." >&2
+  exit 1
+fi
+swift build -c "$configuration"
 mkdir -p "$app/Contents/MacOS"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 # Replace rather than overwrite: writing over a binary macOS has already run
 # invalidates its cached code signature, and the app is killed at launch.
 rm -f "$app/Contents/MacOS/DiagramStudio"
-cp .build/release/DiagramStudio "$app/Contents/MacOS/DiagramStudio"
+cp .build/$configuration/DiagramStudio "$app/Contents/MacOS/DiagramStudio"
 mkdir -p "$app/Contents/Resources"
 rm -rf "$app/Contents/Resources/DiagramStudio_DiagramStudio.bundle" "$app/Contents/Resources/DiagramStudio_DiagramStudioCore.bundle"
-cp -R .build/release/DiagramStudio_DiagramStudioCore.bundle "$app/Contents/Resources/"
+cp -R .build/$configuration/DiagramStudio_DiagramStudioCore.bundle "$app/Contents/Resources/"
 
 # The Quick Look extension, with the resources it uses: the Mermaid renderer
 # and the Markdown renderer.
@@ -23,9 +36,9 @@ appex="$app/Contents/PlugIns/DiagramStudioQuickLook.appex"
 rm -rf "$appex"
 mkdir -p "$appex/Contents/MacOS" "$appex/Contents/Resources"
 cp Resources/QuickLook/Info.plist "$appex/Contents/Info.plist"
-cp .build/release/DiagramStudioQuickLook "$appex/Contents/MacOS/DiagramStudioQuickLook"
+cp .build/$configuration/DiagramStudioQuickLook "$appex/Contents/MacOS/DiagramStudioQuickLook"
 bundle="$appex/Contents/Resources/DiagramStudio_DiagramStudioCore.bundle"
-cp -R .build/release/DiagramStudio_DiagramStudioCore.bundle "$bundle"
+cp -R .build/$configuration/DiagramStudio_DiagramStudioCore.bundle "$bundle"
 rm -rf "$bundle/Contents/Resources/Milkdown" "$bundle/Contents/Resources/Preview"
 
 iconset="$(mktemp -d)/AppIcon.iconset"

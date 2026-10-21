@@ -145,6 +145,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // ⌘= reaches View > Zoom In as ⌘+.
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { PreviewZoom.zoomInEvent(for: $0) ?? $0 }
+        #if DEBUG
+        // Lets scripts drive a debug build; see DebugControlServer.
+        DebugControlServer.startIfRequested()
+        #endif
         let launchDocuments = NSDocumentController.shared.documents.filter { $0.fileURL == nil }
         guard !launchDocuments.isEmpty else { return }
         DispatchQueue.main.async {
