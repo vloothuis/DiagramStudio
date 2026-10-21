@@ -64,7 +64,15 @@ package final class PandocEngine: NSObject, WKNavigationDelegate {
     /// pandoc reports an error.
     package func convert(_ options: [String: Any], input: String, files: [String: Data] = [:]) async throws -> Result {
         try await serially {
+            #if DEBUG
+            let clock = ContinuousClock()
+            let start = clock.now
+            #endif
             let webView = try await self.readyWebView()
+            #if DEBUG
+            let ready = clock.now
+            defer { self.timings.append(["to": options["to"] as? String ?? "", "start": (ready - start) / .milliseconds(1), "conversion": (clock.now - ready) / .milliseconds(1)]) }
+            #endif
             let milliseconds = self.timeout.components.seconds * 1000 + self.timeout.components.attoseconds / 1_000_000_000_000_000
             let encoded = files.mapValues { $0.base64EncodedString() }
             let result = try await self.withTimeout {
@@ -227,6 +235,10 @@ package final class PandocEngine: NSObject, WKNavigationDelegate {
     }
 
     #if DEBUG
+    /// For the debug server: the milliseconds that each conversion waited
+    /// for pandoc to load and then took.
+    package var timings: [[String: Any]] = []
+
     /// The process ID of the page's web content process, for the debug server.
     package var webProcessIdentifier: Int? { (webView?.value(forKey: "_webProcessIdentifier") as? NSNumber)?.intValue }
     #endif

@@ -145,7 +145,7 @@ struct PandocExportTests {
     }
 
     /// Exports the crafted document with the bundled pandoc.
-    @Test(.enabled(if: PandocEngine.isBundled), arguments: [DocumentExporter.Format.docx, .odt])
+    @Test(.enabled(if: DocumentExporter.isIncluded && PandocEngine.isBundled), arguments: [DocumentExporter.Format.docx, .odt])
     func embedsOnlyAllowedImages(format: DocumentExporter.Format) async throws {
         let document = try CraftedDocument()
         defer { document.remove() }

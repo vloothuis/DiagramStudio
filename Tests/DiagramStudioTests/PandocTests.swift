@@ -33,6 +33,16 @@ struct PandocPageTests {
     }
 }
 
+/// The App Store build refuses Word and OpenDocument export, also when the
+/// test bundle has pandoc.
+@Test(.disabled(if: DocumentExporter.isIncluded)) func appStoreBuildDoesNotExportWord() async throws {
+    let destination = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).docx")
+    await #expect(throws: DocumentExportError.self) {
+        try await DocumentExporter().export(markdown: "# A", baseDirectory: nil, format: .docx, to: destination)
+    }
+    #expect(!FileManager.default.fileExists(atPath: destination.path))
+}
+
 /// Conversions with the bundled pandoc in a real web view.
 @MainActor
 @Suite(.enabled(if: PandocEngine.isBundled), .serialized)

@@ -337,10 +337,10 @@ final class DebugControlServer {
             return ["file": file.path, "type": output.type?.identifier ?? NSNull(), "bytes": output.data.count]
         },
         "pandoc": { _ in
-            // Whether the pandoc page is open, and its web content process,
-            // so a script can measure its memory.
+            // Whether the pandoc page is open, its web content process, so a
+            // script can measure its memory, and the times of the conversions.
             let engine = PandocEngine.shared
-            return ["bundled": PandocEngine.isBundled, "loaded": engine.isLoaded, "pid": engine.webProcessIdentifier ?? NSNull()]
+            return ["bundled": PandocEngine.isBundled, "loaded": engine.isLoaded, "pid": engine.webProcessIdentifier ?? NSNull(), "timings": engine.timings]
         },
         "service": { arguments in
             // Calls a Services menu item as AppKit does, from the run loop,
