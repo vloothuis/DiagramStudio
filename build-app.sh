@@ -161,14 +161,26 @@ if [[ ! -f "$app/Contents/Resources/Metadata.appintents/extract.actionsdata" ]];
 fi
 
 # Quick Look and Spotlight run only extensions in the App Sandbox, which an
-# ad-hoc signature allows. The app is signed last, so its signature covers the
-# extension. codesign rejects Finder info and other extended attributes,
-# which Finder and file providers can leave on the bundle.
+# ad-hoc signature allows. Shortcuts does not: it runs App Intents only for an
+# app signed by a team. So the build signs with SIGNING_IDENTITY, or else the
+# first Apple Development or Developer ID identity in the keychain, and signs
+# ad hoc only when there is none. The app is signed last, so its signature
+# covers the extension. codesign rejects Finder info and other extended
+# attributes, which Finder and file providers can leave on the bundle.
+identity="${SIGNING_IDENTITY:-}"
+if [[ -z "$identity" ]]; then
+  identity="$(security find-identity -v -p codesigning 2>/dev/null \
+    | sed -nE 's/^ *[0-9]+\) ([0-9A-F]{40}) "(Developer ID Application|Apple Development): .*/\1/p' | head -1)"
+fi
+if [[ -z "$identity" ]]; then
+  identity=-
+  echo "No signing identity found; signing ad hoc. Shortcuts actions will not run." >&2
+fi
 /usr/bin/xattr -cr "$app"
-codesign --force --sign - "$bundle"
-codesign --force --sign - --entitlements "$entitlements" "$appex"
-codesign --force --sign - --entitlements Resources/Spotlight/Spotlight.entitlements "$spotlight"
-codesign --force --sign - "$app"
+codesign --force --sign "$identity" "$bundle"
+codesign --force --sign "$identity" --entitlements "$entitlements" "$appex"
+codesign --force --sign "$identity" --entitlements Resources/Spotlight/Spotlight.entitlements "$spotlight"
+codesign --force --sign "$identity" "$app"
 Scripts/check-quicklook-extension.sh "$app"
 Scripts/check-spotlight-extension.sh "$app"
 if $appStore && [[ -n "$(find "$app" -iname '*pandoc*' -print -quit)" ]]; then
