@@ -4,3 +4,4 @@ WebEditor/node_modules/
 .DS_Store
 Diagram Studio.app/
 Diagram Studio Debug.app/
+.claude/worktrees/
