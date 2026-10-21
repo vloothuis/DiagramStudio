@@ -56,6 +56,13 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
         source.range(of: #"(?i)!include\w*[ \t]+(?!<)|!import\b|!theme\s+\S+\s+from\b|<img[:\s]|%(date|now|random|load_json|getenv|file_exists|dirpath|filename)\b"#, options: .regularExpression) == nil
     }
 
+    /// Sources that include files, other than the bundled standard library
+    /// and themes, or read a JSON file. The Quick Look preview cannot give
+    /// them their files.
+    package nonisolated static func readsFiles(_ source: String) -> Bool {
+        source.range(of: #"(?i)!include\w*[ \t]+(?!<)|!import\b|!theme\s+\S+\s+from\b|<img[:\s]|%load_json\b"#, options: .regularExpression) != nil
+    }
+
     private var webView: WKWebView?
     private var isReady = false
     private var readyWaiters: [CheckedContinuation<WKWebView, any Error>] = []
@@ -166,7 +173,7 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
                 continuation.resume(with: result)
             }
             timer = Task { @MainActor in
-                try? await Task.sleep(for: self.timeout + .seconds(10))
+                try? await Task.sleep(for: self.timeout + min(self.timeout, .seconds(10)))
                 guard !Task.isCancelled, !finished else { return }
                 let error = self.timeoutError
                 self.reset(error)
