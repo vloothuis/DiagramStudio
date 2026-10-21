@@ -345,6 +345,7 @@ struct ContentView: View {
         HostingWindowReader { window in
             hostWindow.window = window
             DispatchQueue.main.async {
+                if OpenDocuments.closeIfOpenTwice(hostWindow.document) { return }
                 adoptUntitledFileType()
                 watchFile()
             }

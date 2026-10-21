@@ -151,7 +151,7 @@ The app stays in the background while a script drives it, so you can keep typing
 | `eval` | `window`, `script`, `editor` | `results`: one per web view, with `editor` (`markdown`, `source` or `preview`) and `value` or `error`. The script is a function body, so use `return`; it may use `await`. `editor` limits the web views; the default is `all` |
 | `document` | `window` | The window, plus `text`, `renderer`, `previewZoom` (0 is Fit, null in a Markdown document), `previewFitScale` (the scale that Fit shows), `inspectedDiagram` (the index of the diagram in the inspector, or null), `error` (the render error, or null), `svgLength` (the bytes of the preview's SVG), and the `undo` and `redo` menu items |
 | `zoom` | `window`, `zoom` or `step` | Sets the preview zoom of a diagram file, as the View menu does; 0 is Fit. A `step` of 1 or -1 zooms in or out, as Zoom In and Zoom Out do. Replies with `previewZoom` and `previewFitScale`, the scale that Fit shows |
-| `open` | `path` | The new window |
+| `open` | `path`, `duplicate` | The new window. With `duplicate`, it opens a second document for a file that is already open, as the system can do at launch, and replies with the number of documents for the file |
 | `new` | `kind`: `plantuml`, `markdown` or `mermaid` | The new window |
 | `close` | `window`, `discard` | Closes the window. With `discard: true` it closes the document without saving and without asking |
 | `screenshot` | `window`, `path` | Captures the window also when it is in the background or covered. Writes a PNG to `path`, or returns it in `png` as base64 |
@@ -188,7 +188,7 @@ Scripts/debug-client.sh quit
 
 `Scripts/check-toolbar.sh` checks the toolbar: the default items of a diagram window and a Markdown window, their labels, that Share is not in the overflow menu, View > Hide Toolbar and Show Toolbar, and that View > Customize Toolbar opens the palette. It then changes the Markdown toolbar with the `toolbar` command, launches the app again and checks that the change stayed and that the diagram toolbar kept its defaults. It saves the debug build's toolbar settings first and puts them back at the end.
 
-`Scripts/check-restore-state.sh` checks that windows come back after a quit and relaunch. It opens a Markdown file, a Markdown file with a diagram in the inspector, a Mermaid file and an untitled document, scrolls, selects and zooms, quits through the server and launches the app again. It passes `-NSQuitAlwaysKeepsWindows YES`, so macOS keeps the windows whatever the system setting is. The editors report their place to the app; `window.diagramStudio.viewState()` in an editor returns it.
+`Scripts/check-restore-state.sh` checks that windows come back after a quit and relaunch. It opens a Markdown file, a Markdown file with a diagram in the inspector, a Mermaid file and an untitled document, scrolls, selects and zooms, quits through the server and launches the app again. It also opens a file a second time, as the system can at launch, and checks that one window shows it. It passes `-NSQuitAlwaysKeepsWindows YES`, so macOS keeps the windows whatever the system setting is. The editors report their place to the app; `window.diagramStudio.viewState()` in an editor returns it.
 
 ## Add another diagram engine
 

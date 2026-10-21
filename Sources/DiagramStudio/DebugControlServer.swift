@@ -221,8 +221,19 @@ final class DebugControlServer {
         "open": { arguments in
             guard let path = arguments["path"] as? String else { throw DebugError("Give a path.") }
             let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
-            let document = try await NSDocumentController.shared.openDocument(withContentsOf: url, display: true).0
-            return describe(try await documentWindow(document))
+            let controller = NSDocumentController.shared
+            guard arguments["duplicate"] as? Bool == true else {
+                let document = try await controller.openDocument(withContentsOf: url, display: true).0
+                return describe(try await documentWindow(document))
+            }
+            // A second document for a file that is already open, as when the
+            // system restores a window while it opens the same file.
+            let document = try controller.makeDocument(withContentsOf: url, ofType: try controller.typeForContents(of: url))
+            controller.addDocument(document)
+            document.makeWindowControllers()
+            document.showWindows()
+            try await Task.sleep(for: .seconds(1))
+            return ["documents": controller.documents.filter { $0.fileURL?.standardizedFileURL == url.standardizedFileURL }.count]
         },
         "new": { arguments in
             let titles = ["plantuml": "New", "markdown": "New Markdown Document", "mermaid": "New Mermaid Diagram"]
