@@ -101,6 +101,23 @@ Each task is small enough for one branch. The order puts quick wins and foundati
 ### Phase 2: Editing feels native
 
 4. **Make editor text behave like Cocoa text.** In CodeMirror and Milkdown, support the Emacs-style bindings (⌃A, ⌃E, ⌃K and the rest). Turn on the system spelling checker in Milkdown. Follow the smart-quotes and text-replacement settings in Markdown text. *Done when* a test checklist of system text behaviours passes in both editors.
+
+   `swift Scripts/check-text-bindings.swift` checks the items marked (auto) in both editors. It sends key events to the bundled editor page in a WKWebView. `npm test` in `WebEditor` tests the kill ring. Check the other items by hand in the app, in the source editor of a diagram file (S) and in the Markdown editor (M).
+
+   - [ ] (auto, S, M) ⌃A, ⌃E, ⌃B, ⌃F, ⌃N and ⌃P move the cursor as in TextEdit.
+   - [ ] (auto, S, M) ⌃D and ⌃H delete forward and back. ⌃T swaps the characters around the cursor. ⌃O splits the line and keeps the cursor before the break.
+   - [ ] (auto, S, M) ⌃K deletes to the end of the line, or the line break at its end. ⌃K several times in a row collects the text, and ⌃Y inserts it.
+   - [ ] (auto, S, M) ⌥← and ⌥→ move by word, ⌘← and ⌘→ to the line ends, ⌘↑ and ⌘↓ to the document ends. ⌥⌫, ⌥⌦ and ⌘⌫ delete a word back, a word forward and to the line start.
+   - [ ] (auto, M) With Smart Quotes and Smart Dashes on, typing `"hi" a--b` gives “hi” a—b.
+   - [ ] (auto, S, M) Code gets straight quotes: the source editor, a code block and inline code.
+   - [ ] (auto, M) Check Spelling While Typing is on in a new installation.
+   - [ ] (M) A misspelt word gets a red underline. Right-click it for suggestions. Edit > Spelling and Grammar > Show Spelling and Grammar opens the spelling panel. Code and the source editor get no underlines.
+   - [ ] (M) Edit > Substitutions shows the system settings for Smart Quotes, Smart Dashes and Text Replacement. Turning one off stops it in the editor, and the choice stays after a relaunch.
+   - [ ] (M) A text replacement from System Settings > Keyboard > Text Replacements, such as "omw", is replaced as you type.
+   - [ ] (S, M) ⌘Z undoes ⌃K, ⌃Y and ⌃T.
+   - [ ] (S) Edit > Find (⌘F), Find Next (⌘G) and Find Previous (⇧⌘G) work in the source editor. ⌘B, ⌘I and ⌘E still format text in the Markdown editor.
+
+   Known limits. The editors keep their own kill ring, so ⌃K in an editor and ⌃Y in a text field, or the reverse, do not share text. In the source editor ⌥↑ and ⌥↓ move the line, as in other code editors, instead of moving to the paragraph ends. Custom bindings in `DefaultKeyBinding.dict` work in the Markdown editor where WebKit supports the command. In the source editor they work only for keys that CodeMirror does not handle.
 5. **Unify undo.** Make undo and redo work as one history across the source editor, the Markdown editor and Revert. Reflect the editors' undo state in the Edit menu titles. *Done when* undo steps match keystrokes and the document's edited state is right after each undo.
 6. **Restore state.** Save and restore each window's editor scroll position, selection, outline visibility, preview zoom and split position. *Done when* quitting and relaunching shows each window as it was, untitled documents included.
 7. **Add Find and Replace in the Markdown editor.** Use the standard Find bar (⌘F, ⌘G, ⌘E) if the Milkdown editor lacks it. *Done when* the Find commands work in every editor.

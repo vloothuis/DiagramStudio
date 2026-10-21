@@ -161,6 +161,11 @@ struct DiagramStudioApp: App {
     init() {
         // A development build from `swift run` has no bundle identifier.
         if Bundle.main.bundleIdentifier != nil { LegacyIdentifier.migrate() }
+        // WebKit checks spelling as you type in the Markdown editor until the
+        // user turns it off in Edit > Spelling and Grammar. Smart quotes, smart
+        // dashes and text replacement follow the system settings until the user
+        // changes them in Edit > Substitutions.
+        UserDefaults.standard.register(defaults: ["WebContinuousSpellCheckingEnabled": true])
         PlantUMLServerProcesses.terminateOrphans()
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
             PlantUMLServerProcesses.shared.terminate()
@@ -176,6 +181,9 @@ struct DiagramStudioApp: App {
         .defaultSize(width: 1100, height: 720)
         .windowToolbarStyle(.unified)
         .commands {
+            // Edit > Find, Spelling and Grammar, Substitutions, Transformations
+            // and Speech. The editors' web views handle these commands.
+            TextEditingCommands()
             CommandGroup(after: .newItem) {
                 NewMarkdownDocumentButton()
                 NewMermaidDiagramButton()

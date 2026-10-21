@@ -1,0 +1,200 @@
+// Checks that the editors handle text like Cocoa text views. It loads the
+// bundled editor page in a WKWebView, as the app does, sends key events and
+// reads the text and cursor back. It covers the Emacs-style keys, the Option
+// and Command arrow and delete keys, and smart quotes and dashes, which must
+// apply in Markdown text but not in code or the diagram source editor.
+//
+// Run it from the repository root with `swift Scripts/check-text-bindings.swift`.
+// It opens a small window for a few seconds; keep the keyboard still.
+import AppKit
+import WebKit
+
+setbuf(stdout, nil)
+let page = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    .appendingPathComponent("Sources/DiagramStudioCore/Resources/Milkdown/index.html")
+guard FileManager.default.fileExists(atPath: page.path) else {
+    print("Run this script from the repository root.")
+    exit(1)
+}
+
+// Smart quotes and dashes follow the system setting. Turn them on for this
+// process only, so the check does not depend on the setting.
+UserDefaults.standard.setVolatileDomain([
+    "WebAutomaticQuoteSubstitutionEnabled": true,
+    "WebAutomaticDashSubstitutionEnabled": true,
+], forName: UserDefaults.argumentDomain)
+// As the app does, turn on Check Spelling While Typing unless the user turned
+// it off. WebKit reads this key and shows it in Edit > Spelling and Grammar.
+UserDefaults.standard.register(defaults: ["WebContinuousSpellCheckingEnabled": true])
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
+let webView = WKWebView(frame: window.contentView!.bounds, configuration: WKWebViewConfiguration())
+window.contentView!.addSubview(webView)
+window.orderFrontRegardless()
+window.makeKey()
+
+func spin(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+
+func js(_ script: String) -> Any? {
+    var result: Any?
+    var done = false
+    webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { outcome in
+        if case .success(let value) = outcome { result = value } else { result = "\(outcome)" }
+        done = true
+    }
+    while !done { spin(0.01) }
+    return result
+}
+
+func json(_ value: String) -> String { String(data: try! JSONEncoder().encode(value), encoding: .utf8)! }
+
+/// The diagram source editor ("code") or the Markdown editor ("markdown").
+var mode = "code"
+
+func load(_ editor: String) {
+    mode = editor
+    let url = editor == "code" ? URL(string: page.absoluteString + "?sourceEditor=1")! : page
+    webView.loadFileURL(url, allowingReadAccessTo: page.deletingLastPathComponent())
+    spin(0.3)
+    for _ in 0..<300 where (js("return window.diagramStudio?.ready === true") as? Bool) != true { spin(0.05) }
+    window.makeFirstResponder(webView)
+}
+
+let keyCodes: [String: UInt16] = ["a": 0, "b": 11, "d": 2, "e": 14, "f": 3, "h": 4, "k": 40, "n": 45, "o": 31, "p": 35, "t": 17, "y": 16,
+                                  "left": 123, "right": 124, "down": 125, "up": 126, "backspace": 51, "delete": 117]
+let functionKeys: [String: Int] = ["left": NSLeftArrowFunctionKey, "right": NSRightArrowFunctionKey, "down": NSDownArrowFunctionKey,
+                                   "up": NSUpArrowFunctionKey, "delete": NSDeleteFunctionKey]
+
+/// Sends a key such as "x", "ctrl+k", "alt+left" or "cmd+backspace".
+func press(_ combination: String) {
+    let parts = combination.count > 1 ? combination.split(separator: "+").map(String.init) : [combination]
+    var flags: NSEvent.ModifierFlags = []
+    for part in parts.dropLast() {
+        switch part {
+        case "ctrl": flags.insert(.control)
+        case "alt": flags.insert(.option)
+        case "cmd": flags.insert(.command)
+        default: break
+        }
+    }
+    let key = parts.last!
+    var characters = key
+    if let function = functionKeys[key] {
+        characters = String(UnicodeScalar(UInt16(function))!)
+        flags.insert(key == "delete" ? .function : [.function, .numericPad])
+    } else if key == "backspace" {
+        characters = "\u{7f}"
+    }
+    let typed = flags.contains(.control) ? String(UnicodeScalar(key.unicodeScalars.first!.value - 96)!) : characters
+    for type in [NSEvent.EventType.keyDown, .keyUp] {
+        window.sendEvent(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: window.windowNumber, context: nil, characters: typed,
+                                          charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCodes[key] ?? 0)!)
+    }
+    spin(0.1)
+}
+
+/// Fills the editor and puts the cursor at an offset in a line. Markdown
+/// lines are blocks; `selector` picks the elements that count as lines.
+func setUp(_ lines: [String], line: Int, offset: Int, selector: String = "p") {
+    if mode == "code" {
+        _ = js("window.diagramStudio.setSourceEditor({index: \(Int.random(in: 1...1_000_000)), source: \(json(lines.joined(separator: "\n"))), language: 'plantuml'})")
+        spin(0.2)
+        _ = js("const view = document.querySelector('.cm-content').cmTile.root.view; view.focus(); view.dispatch({selection: {anchor: view.state.doc.line(\(line + 1)).from + \(offset)}})")
+    } else {
+        _ = js("window.diagramStudio.setMarkdown(\(json(lines.joined(separator: "\n\n"))))")
+        spin(0.2)
+        _ = js("""
+        const root = document.querySelector('.ProseMirror'); root.focus();
+        const element = root.querySelectorAll('\(selector)')[\(line)];
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT); let node, left = \(offset);
+        while ((node = walker.nextNode())) { if (left <= node.length) break; left -= node.length }
+        if (node) getSelection().collapse(node, left); else getSelection().collapse(element, 0);
+        """)
+    }
+    spin(0.15)
+}
+
+/// The lines joined with " / ", with | at the cursor.
+func snapshot(selector: String = "p") -> String {
+    if mode == "code" {
+        return js("const view = document.querySelector('.cm-content').cmTile.root.view; const head = view.state.selection.main.head; const doc = view.state.doc.toString(); return (doc.slice(0, head) + '|' + doc.slice(head)).split('\\n').join(' / ')") as? String ?? "?"
+    }
+    return js("""
+    const selection = getSelection();
+    const text = node => {
+      if (node.nodeType === Node.TEXT_NODE) return node === selection.focusNode ? node.data.slice(0, selection.focusOffset) + '|' + node.data.slice(selection.focusOffset) : node.data;
+      const children = [...node.childNodes].map(text);
+      if (node === selection.focusNode) children.splice(selection.focusOffset, 0, '|');
+      return children.join('');
+    };
+    return [...document.querySelectorAll('.ProseMirror \(selector)')].map(text).join(' / ');
+    """) as? String ?? "?"
+}
+
+struct Check {
+    let name: String
+    let lines: [String]
+    var line = 0
+    let offset: Int
+    let keys: [String]
+    let expected: String
+    var selector = "p"
+    var editors = ["code", "markdown"]
+}
+
+let typedQuotes = #""hi" a--b"#.map(String.init)
+let checks = [
+    Check(name: "⌃A moves to the line start", lines: ["hello world", "second"], offset: 5, keys: ["ctrl+a"], expected: "|hello world / second"),
+    Check(name: "⌃E moves to the line end", lines: ["hello world", "second"], offset: 5, keys: ["ctrl+e"], expected: "hello world| / second"),
+    Check(name: "⌃B moves back", lines: ["hello"], offset: 3, keys: ["ctrl+b"], expected: "he|llo"),
+    Check(name: "⌃F moves forward", lines: ["hello"], offset: 3, keys: ["ctrl+f"], expected: "hell|o"),
+    Check(name: "⌃N moves down", lines: ["hello", "hello"], offset: 2, keys: ["ctrl+n"], expected: "hello / he|llo"),
+    Check(name: "⌃P moves up", lines: ["hello", "hello"], line: 1, offset: 2, keys: ["ctrl+p"], expected: "he|llo / hello"),
+    Check(name: "⌃K kills to the line end", lines: ["hello world", "second"], offset: 5, keys: ["ctrl+k"], expected: "hello| / second"),
+    Check(name: "⌃Y yanks", lines: ["hello world", "second"], offset: 5, keys: ["ctrl+k", "ctrl+a", "ctrl+y"], expected: " world|hello / second"),
+    Check(name: "⌃K in a row and ⌃Y", lines: ["ab cd", "ef"], offset: 2, keys: ["ctrl+k", "ctrl+k", "ctrl+k", "ctrl+y"], expected: "ab cd / ef|"),
+    Check(name: "⌃D deletes forward", lines: ["hello"], offset: 2, keys: ["ctrl+d"], expected: "he|lo"),
+    Check(name: "⌃H deletes back", lines: ["hello"], offset: 2, keys: ["ctrl+h"], expected: "h|llo"),
+    Check(name: "⌃T transposes", lines: ["hello"], offset: 2, keys: ["ctrl+t"], expected: "hle|lo"),
+    Check(name: "⌃O opens a line", lines: ["hello"], offset: 2, keys: ["ctrl+o"], expected: "he| / llo"),
+    Check(name: "⌥← moves a word left", lines: ["one two three"], offset: 9, keys: ["alt+left"], expected: "one two |three"),
+    Check(name: "⌥→ moves a word right", lines: ["one two three"], offset: 5, keys: ["alt+right"], expected: "one two| three"),
+    Check(name: "⌘← moves to the line start", lines: ["one two three"], offset: 5, keys: ["cmd+left"], expected: "|one two three"),
+    Check(name: "⌘→ moves to the line end", lines: ["one two three"], offset: 5, keys: ["cmd+right"], expected: "one two three|"),
+    Check(name: "⌘↑ moves to the start", lines: ["one", "two"], line: 1, offset: 2, keys: ["cmd+up"], expected: "|one / two"),
+    Check(name: "⌘↓ moves to the end", lines: ["one", "two"], offset: 2, keys: ["cmd+down"], expected: "one / two|"),
+    Check(name: "⌥⌫ deletes a word back", lines: ["one two three"], offset: 7, keys: ["alt+backspace"], expected: "one | three"),
+    Check(name: "⌥⌦ deletes a word forward", lines: ["one two three"], offset: 4, keys: ["alt+delete"], expected: "one | three"),
+    Check(name: "⌘⌫ deletes to the line start", lines: ["one two three"], offset: 7, keys: ["cmd+backspace"], expected: "| three"),
+    Check(name: "Smart quotes and dashes in text", lines: ["x y"], offset: 2, keys: typedQuotes, expected: "x “hi” a—b|y", editors: ["markdown"]),
+    Check(name: "No smart quotes in code", lines: ["x"], offset: 1, keys: typedQuotes, expected: #"x"hi" a--b|"#, editors: ["code"]),
+    Check(name: "No smart quotes in a code block", lines: ["```\nxy\n```"], offset: 1, keys: typedQuotes, expected: #"x"hi" a--b|y"#, selector: "pre", editors: ["markdown"]),
+    Check(name: "No smart quotes in inline code", lines: ["a `xy` b"], offset: 1, keys: typedQuotes, expected: #"x"hi" a--b|y"#, selector: "code", editors: ["markdown"]),
+]
+
+var failures = 0
+var count = 0
+for editor in ["code", "markdown"] {
+    load(editor)
+    for check in checks where check.editors.contains(editor) {
+        setUp(check.lines, line: check.line, offset: check.offset, selector: check.selector)
+        check.keys.forEach(press)
+        spin(0.2)
+        let result = snapshot(selector: check.selector)
+        count += 1
+        if result != check.expected { failures += 1 }
+        print("\(result == check.expected ? "ok  " : "FAIL") \(editor) \(check.name)\(result == check.expected ? "" : ": \(result), expected \(check.expected)")")
+    }
+}
+
+let spellingItem = NSMenuItem(title: "", action: NSSelectorFromString("toggleContinuousSpellChecking:"), keyEquivalent: "")
+let spellingAvailable = webView.validateUserInterfaceItem(spellingItem)
+count += 1
+if !spellingAvailable || spellingItem.state != .on { failures += 1 }
+print("\(spellingAvailable && spellingItem.state == .on ? "ok  " : "FAIL") Check Spelling While Typing is on")
+
+print(failures == 0 ? "All \(count) checks passed." : "\(failures) of \(count) checks failed.")
+exit(failures == 0 ? 0 : 1)
