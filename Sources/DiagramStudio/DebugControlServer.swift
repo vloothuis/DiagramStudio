@@ -1,6 +1,7 @@
 #if DEBUG
 import AppIntents
 import AppKit
+import Combine
 import DiagramStudioCore
 import Network
 import WebKit
@@ -30,6 +31,7 @@ final class DebugControlServer {
     static func startIfRequested() {
         let environment = ProcessInfo.processInfo.environment
         guard let value = environment["DIAGRAMSTUDIO_DEBUG_PORT"], !value.isEmpty else { return }
+        Milestones.finishedLaunching = Milestones.now
         guard let number = UInt16(value), let port = NWEndpoint.Port(rawValue: number) else {
             FileHandle.standardError.write(Data("Debug control: invalid port \(value)\n".utf8))
             return
@@ -52,6 +54,7 @@ final class DebugControlServer {
     static func register(_ hostWindow: WeakWindow, model: DiagramDocumentModel, previewZoom: @escaping @MainActor () -> CGFloat,
                          previewFitScale: @escaping @MainActor () -> CGFloat, setPreviewZoom: @escaping @MainActor (CGFloat) -> Void) {
         windows.removeAll { $0.hostWindow == nil || $0.hostWindow === hostWindow }
+        Milestones.noteWindow(model)
         windows.append(DebugWindowEntry(hostWindow: hostWindow, model: model, previewZoom: previewZoom, previewFitScale: previewFitScale,
                                         setPreviewZoom: setPreviewZoom))
     }
@@ -464,6 +467,17 @@ final class DebugControlServer {
                          "toolTip": item.toolTip ?? NSNull(), "enabled": item.isEnabled, "overflow": !visible.contains(ObjectIdentifier(item))] as [String: Any]
                     }]
         },
+        "performance": { _ in
+            // The times that Scripts/measure-performance.sh reports, in
+            // milliseconds since the process started.
+            let documents = visibleWindows.compactMap { window -> [String: Any]? in
+                guard let model = entry(for: window)?.model else { return nil }
+                let key = ObjectIdentifier(model)
+                return ["id": window.windowNumber, "opened": Milestones.opened[key] ?? NSNull(), "rendered": Milestones.rendered[key] ?? NSNull()]
+            }
+            return ["now": Milestones.now, "finishedLaunching": Milestones.finishedLaunching ?? NSNull(),
+                    "firstWindow": Milestones.firstWindow ?? NSNull(), "windows": documents]
+        },
         "quit": { _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
             return [:]
@@ -736,6 +750,41 @@ final class DebugControlServer {
 }
 
 /// A document window's model, as the window's view registered it.
+/// When the app reached the points that `performance` reports, in
+/// milliseconds since the process started.
+@MainActor
+private enum Milestones {
+    static var finishedLaunching: Double?
+    static var firstWindow: Double?
+    /// When each document's view appeared, and when its preview first had a
+    /// rendered diagram, by model.
+    static var opened: [ObjectIdentifier: Double] = [:]
+    static var rendered: [ObjectIdentifier: Double] = [:]
+    private static var observers: [ObjectIdentifier: AnyCancellable] = [:]
+
+    /// When the kernel started the process.
+    private static let processStart: Date = {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.size
+        var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&name, 4, &info, &size, nil, 0) == 0 else { return Date() }
+        let start = info.kp_proc.p_un.__p_starttime
+        return Date(timeIntervalSince1970: Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000)
+    }()
+
+    static var now: Double { (Date().timeIntervalSince(processStart) * 1000).rounded() }
+
+    static func noteWindow(_ model: DiagramDocumentModel) {
+        let key = ObjectIdentifier(model)
+        if firstWindow == nil { firstWindow = now }
+        guard opened[key] == nil else { return }
+        opened[key] = now
+        observers[key] = model.$svg.first { !$0.isEmpty }.sink { _ in
+            MainActor.assumeIsolated { rendered[key] = now }
+        }
+    }
+}
+
 private struct DebugWindowEntry {
     weak var hostWindow: WeakWindow?
     weak var model: DiagramDocumentModel?

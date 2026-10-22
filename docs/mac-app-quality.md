@@ -211,6 +211,29 @@ Each task is small enough for one branch. The order puts quick wins and foundati
 ### Phase 5: Performance and distribution
 
 17. **Set performance budgets.** Measure cold launch, the time to the first rendered diagram, typing latency in a large document, and memory with ten windows open. Record targets and add a repeatable measurement script. *Done when* the script reports each figure and the targets are documented.
+
+   `Scripts/measure-performance.sh` measures each figure in the debug build through the debug control server and prints it next to its target. The debug server's `performance` command gives the times, counted from the start of the process. The targets are for the debug build on a quiet machine; a release build is faster. The figures below come from one run with five launches, on a machine with a load average of about 55 on 10 cores, so they are high. Launch and first diagram show the best of five launches, with the median in brackets.
+
+   | Figure | Target | Measured |
+   |---|---|---|
+   | Launch: process start to the first window | 1.0 s | 0.88 s (1.07 s) |
+   | Launch with a PlantUML file to its rendered diagram | 2.0 s | 2.09 s (2.30 s) |
+   | First PlantUML diagram after its window appeared | 1.0 s | 1.19 s (1.21 s) |
+   | First Mermaid diagram after its window appeared | 1.0 s | 1.14 s (1.29 s) |
+   | Open a 250 KB Markdown document with 20 diagrams | 3.0 s | 1.9 s |
+   | Typing in that document, median / 95th percentile | 16 ms / 50 ms | 16 ms / 56 ms (worst 224 ms) |
+   | Typing in a 400-line PlantUML file, median / 95th percentile | 16 ms / 50 ms | 3 ms / 4 ms |
+   | Memory with one empty window | 400 MB | 264 MB |
+   | Memory with ten windows | 1.5 GB | 1.54 GB |
+
+   What the figures mean:
+   - "Cold" launch here is a new process with the system's file cache warm. Emptying the cache needs root, so the script does not do it.
+   - A diagram counts as rendered when the preview's model has its SVG. The first diagram of each engine also loads the engine's page and script, which is most of its time.
+   - Typing sends 40 keys, one every 150 ms. Each figure runs from the time stamp of the key event, which WebKit takes from the native event, to the layout after the editor handled the key. A page in a background window draws no frames, so the figure ends with a forced layout instead of a frame. Work on the app's main thread after the key, such as reading the changed Markdown, is not in it.
+   - Memory is the footprint that Activity Monitor shows, summed over the app and the helper processes that macOS counts as its own. With ten windows the app had 27 helpers, and web content took 1.2 GB of the 1.54 GB. Each window has its own web content processes for its editor and preview, so memory grows by about 140 MB a window. Sharing processes between windows is the obvious way to cut this.
+   - The ten windows are the two large documents, three PlantUML and three Mermaid diagrams, and two Markdown documents with two diagrams each.
+
+   The timing tests in `CraftedTextTests` no longer use fixed limits for the readers that read the whole text. They time each crafted input at one size and at four times that size, and expect the larger one to take at most ten times as long: linear growth gives four, backtracking 16 or more. Both sizes run at the same moment, so a busy machine slows both. A pair that does not fit runs again, up to three times, and the best times count. A reader that finishes the larger text within 50 ms passes without the comparison.
 18. **Sign, notarise and update.** Sign with a Developer ID and notarise in `build-app.sh`. Add Sparkle for updates. *Done when* a downloaded build opens without Gatekeeper warnings and finds updates.
    - The direct build includes pandoc under the GPL. Before the first public release, publish the folder that `Scripts/make-source-bundle.sh` writes, and set `sourceURL` in `WebEditor/notices/components.json` to its address.
    - `./build-app.sh --app-store` leaves pandoc out, with Word and OpenDocument export. An App Store build also needs the App Sandbox for the app, which it does not have yet.

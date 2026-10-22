@@ -68,24 +68,47 @@ struct CraftedTextTests {
     }
 
     // The readers below read all the text, so their time grows with its
-    // size. The sizes and limits leave room for a busy test machine. Before,
-    // some of these inputs took minutes or hours.
+    // size. Before, some of these inputs took minutes or hours. A fixed time
+    // limit fails on a busy test machine, so these tests check how the time
+    // grows instead: a reader that reads each part of the text a few times
+    // takes about four times as long for four times the text, and one that
+    // backtracks takes 16 times as long or more. Both sizes are timed on
+    // the same machine at the same moment, so the speed of the machine and
+    // its load cancel out.
+
+    /// The time a reader may take on four times the text, as a multiple of
+    /// its time on the text: between linear growth (4) and quadratic (16).
+    private static let growthLimit = 10.0
+    /// A reader that finishes the larger text within this time passes
+    /// without the comparison, because timer noise dominates short times.
+    private static let noiseFloor = Duration.milliseconds(50)
+
+    /// Expects `read` to take about linear time on each input: on the input
+    /// at four times `size` at most `growthLimit` times as long as at
+    /// `size`. A moment of load can slow one run, so a pair that does not
+    /// fit is timed again, up to three times, and the best times count.
+    private static func expectLinear(_ what: String, size: Int, _ read: (String) -> Void) {
+        for ((name, smallText), (_, largeText)) in zip(inputs(size: size), inputs(size: 4 * size)) {
+            var smallTime = Duration.seconds(1000), largeTime = Duration.seconds(1000)
+            var fits = false
+            for _ in 0..<3 where !fits {
+                smallTime = min(smallTime, ContinuousClock().measure { read(smallText) })
+                largeTime = min(largeTime, ContinuousClock().measure { read(largeText) })
+                fits = largeTime < noiseFloor || largeTime / max(smallTime, .microseconds(100)) <= growthLimit
+            }
+            #expect(fits, "\(what) of \(name) took \(largeTime) for \(4 * size) bytes and \(smallTime) for \(size) bytes")
+        }
+    }
 
     @Test func readsSpotlightMetadataQuickly() {
-        for (name, text) in Self.inputs(size: 64 * 1024) {
-            for kind in [DocumentKind.plantUML, .mermaid, .markdown] {
-                Self.expectFast(.seconds(1), "\(kind) metadata of \(name)") { _ = SpotlightMetadata(text: text, kind: kind) }
-            }
+        for kind in [DocumentKind.plantUML, .mermaid, .markdown] {
+            Self.expectLinear("\(kind) metadata", size: 32 * 1024) { _ = SpotlightMetadata(text: $0, kind: kind) }
         }
     }
 
     @Test func readsMarkdownQuickly() {
-        for (name, text) in Self.inputs(size: 64 * 1024) {
-            Self.expectFast(.seconds(1), "outline of \(name)") { _ = MarkdownOutlineParser().parse(text) }
-        }
-        for (name, text) in Self.inputs(size: 256 * 1024) {
-            Self.expectFast(.milliseconds(500), "diagrams of \(name)") { _ = MarkdownDiagramParser().parse(text) }
-        }
+        Self.expectLinear("outline", size: 32 * 1024) { _ = MarkdownOutlineParser().parse($0) }
+        Self.expectLinear("diagrams", size: 64 * 1024) { _ = MarkdownDiagramParser().parse($0) }
     }
 
     @Test func checksSourcesAndImagesQuickly() {
