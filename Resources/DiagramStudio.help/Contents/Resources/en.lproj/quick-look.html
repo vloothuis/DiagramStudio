@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Preview files in Finder</title>
+<meta name="description" content="See PlantUML, Mermaid and Markdown files with their diagrams in Quick Look, and find them with Spotlight.">
+<meta name="keywords" content="Quick Look, preview, Finder, space bar, column view, Get Info, Spotlight, search, extension, Login Items, qlmanage">
+<meta name="robots" content="anchors">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<a name="quick-look"></a>
+<nav><a href="index.html">Diagram Studio Help</a></nav>
+<h1>Preview files in Finder</h1>
+<p class="summary">Diagram Studio adds a Quick Look preview for <code>.puml</code>, <code>.mmd</code> and <code>.md</code> files. Finder then shows these files with their diagrams drawn.</p>
+
+<h2><a name="use-quick-look"></a>See a preview</h2>
+<p>Select a file in Finder and press <kbd>Space</kbd>. The preview also shows in column view and in Get Info.</p>
+<ul>
+<li>A diagram file shows its diagram, sized to fit the window. A small diagram grows to at most three times its size.</li>
+<li>A Markdown file shows its text with its diagrams.</li>
+<li>The preview follows Light or Dark Mode.</li>
+</ul>
+<p>The preview loads nothing from the network. It shows no raw HTML, and images from other files become links.</p>
+
+<h2><a name="quick-look-limits"></a>When a diagram shows its source</h2>
+<p>Quick Look waits only a short time for a preview. So the preview sometimes shows the text of a diagram instead of the picture, with a note:</p>
+<ul>
+<li>"Open in Diagram Studio to render this diagram." The diagram took too long. Open the file in Diagram Studio once. After that, the preview uses the diagram that the app has drawn.</li>
+<li>"This diagram uses other files, which Quick Look cannot read." Quick Look can read only the file you preview. Diagrams that use <code>!include</code> with other files need the app. The PlantUML standard library, such as <code>&lt;C4/C4_Container&gt;</code>, works.</li>
+<li>A diagram with an error shows its text and the error. The other diagrams in the file still show.</li>
+</ul>
+
+<h2><a name="quick-look-missing"></a>If there is no preview</h2>
+<ol>
+<li>Open Diagram Studio once, so macOS finds the preview.</li>
+<li>Choose <span class="menu">System Settings &gt; General &gt; Login Items &amp; Extensions</span>.</li>
+<li>Click Quick Look, and turn on Diagram Studio.</li>
+</ol>
+<p>Finder shows the usual document icon for these files. Diagram Studio does not make thumbnails.</p>
+
+<h2><a name="spotlight"></a>Find files with Spotlight</h2>
+<p>Spotlight finds diagram and Markdown files by the words in their diagrams. It finds titles, the names of participants, classes and other parts, labels and notes. It also finds Markdown files by their headings.</p>
+<p>Spotlight reads a file again each time it changes.</p>
+</body>
+</html>

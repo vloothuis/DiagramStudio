@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Find and replace text</title>
+<meta name="description" content="Search a Markdown document or a diagram file, replace matches and use the selection for Find.">
+<meta name="keywords" content="find, search, replace, replace all, find next, find previous, ignore case, whole words, use selection for find, jump to selection">
+<meta name="robots" content="anchors">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<a name="find"></a>
+<nav><a href="index.html">Diagram Studio Help</a></nav>
+<h1>Find and replace text</h1>
+<p class="summary">Find works the same in the Markdown editor and in the source editor.</p>
+
+<h2><a name="find-text"></a>Find text</h2>
+<ol>
+<li>Choose <span class="menu">Edit &gt; Find &gt; Find</span> (<kbd>⌘F</kbd>). A find bar appears at the top of the editor.</li>
+<li>Type the text. The editor marks every match and shows, for example, "2 of 5".</li>
+<li>Press <kbd>Return</kbd> or <kbd>⌘G</kbd> for the next match. Press <kbd>⇧Return</kbd> or <kbd>⇧⌘G</kbd> for the one before.</li>
+<li>Press <kbd>Escape</kbd> or click Done to close the bar. The match stays selected.</li>
+</ol>
+<p>Find ignores case. To match case, turn off Ignore Case. Turn on Whole Words to skip matches inside longer words.</p>
+
+<h2><a name="replace"></a>Replace text</h2>
+<ol>
+<li>Choose <span class="menu">Edit &gt; Find &gt; Find and Replace</span> (<kbd>⌥⌘F</kbd>).</li>
+<li>Type the text to find and the new text.</li>
+<li>Click Replace to replace the selected match, or All to replace every match.</li>
+</ol>
+<p>You can undo each Replace and each Replace All in one step.</p>
+
+<h2><a name="use-selection"></a>Find the selected text</h2>
+<p>Select text and choose <span class="menu">Edit &gt; Find &gt; Use Selection for Find</span> (<kbd>⌘E</kbd>). Then press <kbd>⌘G</kbd> to find it. Other Mac apps share the search text, so <kbd>⌘G</kbd> in TextEdit finds it too.</p>
+<p><span class="menu">Edit &gt; Find &gt; Jump to Selection</span> (<kbd>⌘J</kbd>) scrolls the selection into the middle of the window.</p>
+
+<h2><a name="find-diagrams"></a>Text in diagrams</h2>
+<p>In a Markdown document, Find does not search the source of the diagrams. To search a diagram's source, open the diagram in the inspector and use Find there.</p>
+</body>
+</html>

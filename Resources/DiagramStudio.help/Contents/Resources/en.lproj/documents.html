@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Create and open documents</title>
+<meta name="description" content="Create PlantUML diagrams, Mermaid diagrams and Markdown documents, open files and save your changes.">
+<meta name="keywords" content="new, open, save, autosave, file types, puml, mmd, md, Markdown, PlantUML, Mermaid, UTF-8, revert, versions, drop, restore windows">
+<meta name="robots" content="anchors">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<a name="documents"></a>
+<nav><a href="index.html">Diagram Studio Help</a></nav>
+<h1>Create and open documents</h1>
+<p class="summary">Diagram Studio has three kinds of document: a PlantUML diagram, a Mermaid diagram and a Markdown document. Each document opens in its own window.</p>
+
+<h2><a name="new-document"></a>Create a document</h2>
+<ul>
+<li>Choose <span class="menu">File &gt; New</span> (<kbd>⌘N</kbd>) for a PlantUML diagram. It starts with a small example.</li>
+<li>Choose <span class="menu">File &gt; New Mermaid Diagram</span> for a Mermaid diagram. It also starts with a small example.</li>
+<li>Choose <span class="menu">File &gt; New Markdown Document</span> (<kbd>⌥⌘N</kbd>) for an empty Markdown document.</li>
+</ul>
+
+<h2><a name="file-types"></a>Files that Diagram Studio opens</h2>
+<table>
+<tr><th>Kind</th><th>File name extensions</th></tr>
+<tr><td>PlantUML diagram</td><td><code>.puml</code>, <code>.plantuml</code>, <code>.pu</code>, <code>.iuml</code>, <code>.wsd</code></td></tr>
+<tr><td>Mermaid diagram</td><td><code>.mmd</code>, <code>.mermaid</code></td></tr>
+<tr><td>Markdown document</td><td><code>.md</code>, <code>.markdown</code></td></tr>
+</table>
+<p>Other plain text opens as a PlantUML diagram. Files must be UTF-8 text. If a file is not UTF-8 text, the app tells you why it cannot open it.</p>
+<p>To open a file, choose <span class="menu">File &gt; Open</span> (<kbd>⌘O</kbd>). You can also drop files on a window or on the app's icon in the Dock.</p>
+
+<h2><a name="save"></a>Save your changes</h2>
+<p>Diagram Studio saves your changes automatically. The title bar shows when a document has changes. The app asks about unsaved changes only when you close an untitled document.</p>
+<p>The File menu has the usual commands: Save, Duplicate, Rename, Move To, Revert To and Browse All Versions.</p>
+<p>The file name decides the kind of document. If you save a diagram under a Markdown name, it becomes a Markdown document. If you save a PlantUML diagram under a Mermaid name, Mermaid draws it.</p>
+
+<h2><a name="outside-changes"></a>Changes from other apps</h2>
+<p>Another app can change a file that is open, for example another editor or <code>git</code>.</p>
+<ul>
+<li>If the document has no unsaved changes, it shows the new text.</li>
+<li>If it has unsaved changes, macOS asks whether to keep your version or the one on disk.</li>
+<li>If the file is moved or renamed, the window follows it.</li>
+<li>If the file is deleted, the window stays open. It offers to save the file again or to close.</li>
+</ul>
+
+<h2><a name="restore-windows"></a>Windows after a restart</h2>
+<p>When you quit and open the app again, your windows come back. Each window keeps its scroll position, selection, preview zoom and the diagram in the inspector. Untitled documents come back too.</p>
+<p>macOS restores windows when <span class="menu">System Settings &gt; Desktop &amp; Dock &gt; Close windows when quitting an application</span> is off. It also restores them when you quit with <kbd>⌥⌘Q</kbd>.</p>
+</body>
+</html>

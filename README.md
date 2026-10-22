@@ -53,6 +53,16 @@ Each window's toolbar can be customised. Choose View > Customize Toolbar, or rig
 
 The Markdown default is short, so Share stays in sight in a narrow window. A Markdown window also has the split view's own Hide Sidebar button, which shows and hides the outline. Inspector shows or hides the inspector; with a diagram in it, it returns to the document, like Diagram > Return to Markdown Document. While the inspector edits a diagram, the formatting items are disabled. The formats are standard toolbar toggle buttons, which show when the selection has the format. The items are SwiftUI toolbar items with identifiers, in `ContentView.swift`; their names, symbols and default sets are in `Sources/DiagramStudio/DocumentToolbar.swift`.
 
+## Help
+
+Help > Diagram Studio Help (⌘?) opens the app's Apple Help book in Help Viewer, and the search field of the Help menu finds its topics. The book covers documents, the Markdown editor, the source editor, find, the renderers, export and printing, copying and dragging, Quick Look and Spotlight, keyboard shortcuts, settings and accessibility, and Shortcuts and Services. It is written in plain language: short sentences, one idea per sentence.
+
+The book's source is `Resources/DiagramStudio.help`, a help bundle with its `Info.plist` and one HTML page per topic in `Contents/Resources/en.lproj`, with `help.css`. Each page starts with an anchor of its own name and has a title, a description and keywords for the search. The app's `Info.plist` names the book with `CFBundleHelpBookFolder` (`DiagramStudio.help`) and `CFBundleHelpBookName`, the book's bundle identifier `com.adaptiveconstant.diagramstudio.help`. SwiftUI's standard Help menu item calls `showHelp:`, which opens that book.
+
+`build-app.sh` copies the book into `Contents/Resources` and builds its search index, `DiagramStudio.cshelpindex`, with `hiutil -I corespotlight`. The index is not in git. The book gets the app's version, and the debug build gives it the identifier `com.adaptiveconstant.diagramstudio.debug.help`. Then `Scripts/check-help-book.sh` checks the built app: the `CFBundleHelpBook` keys, the book's `Info.plist`, that each topic page exists with a title and a description, that `hiutil -F` and `hiutil -A` on the index list every page and its anchor, and that every link between pages leads to a page and an anchor that exist. When you add a page, add it to the list of topics in that script and link it from `index.html`. Help Viewer caches books by version; after you change a page, run `hiutil -P` to clear its caches.
+
+The App Store build has the same book. Its pages note where that build has no Word or OpenDocument export.
+
 ## Spotlight
 
 The app contains a Spotlight import extension, `DiagramStudioSpotlight.appex`. Spotlight finds `.puml`, `.mmd` and `.md` files by the text inside their diagrams, and Markdown files also by their headings. For each file the extension sets three attributes:
