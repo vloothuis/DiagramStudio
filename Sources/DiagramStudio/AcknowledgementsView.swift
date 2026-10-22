@@ -142,7 +142,7 @@ private struct GroupRow: View {
         .tag(AcknowledgementsView.Item.group(group.name))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(group.name)
-        .accessibilityValue("\(count == 1 ? "1 component" : "\(count) components"), \(isOpen ? "expanded" : "collapsed")")
+        .accessibilityValue(isOpen ? "\(count) components, expanded" : "\(count) components, collapsed")
         .accessibilityAction(named: isOpen ? "Hide Components" : "Show Components", toggle)
     }
 }
@@ -189,7 +189,7 @@ private struct NoticeDetail: View {
                 if !notice.version.isEmpty { DetailRow(title: "Version", value: notice.version) }
                 DetailRow(title: "License", value: notice.license)
                 if !notice.usedIn.isEmpty { DetailRow(title: "Used For", value: notice.usedIn.joined(separator: ", ")) }
-                if !notice.bundled { DetailRow(title: "Included", value: "No, downloaded when needed") }
+                if !notice.bundled { DetailRow(title: "Included", value: String(localized: "No, downloaded when needed")) }
                 GridRow {
                     DetailLabel(title: "Part Of")
                     Button(notice.group, action: showGroup)
@@ -231,7 +231,7 @@ private struct DetailHeader<Rows: View>: View {
 }
 
 private struct DetailRow: View {
-    let title: String
+    let title: LocalizedStringKey
     let value: String
 
     var body: some View {
@@ -261,7 +261,7 @@ private struct WebsiteRow: View {
 }
 
 private struct DetailLabel: View {
-    let title: String
+    let title: LocalizedStringKey
 
     var body: some View {
         Text(title).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
@@ -292,7 +292,7 @@ private struct LicenseTextView: NSViewRepresentable {
             textView.isRichText = true
             textView.drawsBackground = false
             textView.textContainerInset = NSSize(width: 16, height: 14)
-            textView.setAccessibilityLabel("License text")
+            textView.setAccessibilityLabel(String(localized: "License text"))
         }
         return scrollView
     }
@@ -330,7 +330,7 @@ enum LicenseDocument {
         if !notice.licenseText.isEmpty {
             appendLicense(notice.licenseText, to: text)
         } else if text.length == 0 {
-            text.append(NSAttributedString(string: "No license text.", attributes: [.font: body, .foregroundColor: NSColor.secondaryLabelColor]))
+            text.append(NSAttributedString(string: String(localized: "No license text."), attributes: [.font: body, .foregroundColor: NSColor.secondaryLabelColor]))
         }
         return text
     }
@@ -341,7 +341,8 @@ enum LicenseDocument {
         let text = NSMutableAttributedString()
         for license in group.licenses {
             if text.length > 0 { text.append(NSAttributedString(string: "\n")) }
-            let heading = license.components.count == 1 ? "\(license.license), used by \(license.components[0])" : "\(license.license), used by \(license.components.count) components"
+            let heading = license.components.count == 1 ? String(localized: "\(license.license), used by \(license.components[0])")
+                : String(localized: "\(license.license), used by \(license.components.count) components")
             text.append(NSAttributedString(string: heading + "\n", attributes: [.font: Self.heading, .foregroundColor: NSColor.labelColor, .paragraphStyle: style(spacingBefore: text.length > 0 ? 18 : 0)]))
             if license.components.count > 1 {
                 text.append(NSAttributedString(string: license.components.joined(separator: ", ") + "\n",

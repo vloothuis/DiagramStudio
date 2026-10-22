@@ -35,10 +35,10 @@ package enum SVGSanitizer {
             // CDATA sections become text, because an HTML parser reads them differently.
             document = try XMLDocument(xmlString: svg, options: XMLNode.Options.nodePreserveAll.subtracting(.nodePreserveCDATA).union(.nodeLoadExternalEntitiesNever))
         } catch {
-            throw RendererError.renderFailed("The diagram's SVG could not be read.")
+            throw RendererError.renderFailed(String(localized: "The diagram's SVG could not be read."))
         }
         guard let root = document.rootElement(), root.localName?.lowercased() == "svg" else {
-            throw RendererError.renderFailed("The diagram's output is not an SVG image.")
+            throw RendererError.renderFailed(String(localized: "The diagram's output is not an SVG image."))
         }
         clean(root)
         // The SVG is also placed in HTML pages, so it is written without the

@@ -61,30 +61,30 @@ package struct DiagramDescription: Equatable {
 
     /// The title, the kind and the first names, as one sentence.
     package var text: String {
-        var text = title.map { "\($0), \(kind)" } ?? kind
-        if !names.isEmpty {
-            let shown = Array(names.prefix(Self.maximumNames))
-            let more = names.count - shown.count
-            text += " with " + Self.list(more > 0 ? shown + ["\(more) more"] : shown)
-        }
-        return text
+        let text = title.map { String(localized: "\($0), \(kind)") } ?? kind
+        guard !names.isEmpty else { return text }
+        let shown = Array(names.prefix(Self.maximumNames))
+        let more = names.count - shown.count
+        let list = Self.list(more > 0 ? shown + [String(localized: "\(more) more")] : shown)
+        return String(localized: "\(text) with \(list)")
     }
 
     /// "A", "A and B" or "A, B and C".
     private static func list(_ items: [String]) -> String {
-        guard items.count > 1 else { return items.first ?? "" }
-        return items.dropLast().joined(separator: ", ") + " and " + items[items.count - 1]
+        guard let last = items.last, items.count > 1 else { return items.first ?? "" }
+        let first = items.dropLast().joined(separator: String(localized: ", ", comment: "Separates the names in a list"))
+        return String(localized: "\(first) and \(last)")
     }
 
     // MARK: Kinds
 
     /// The kinds of PlantUML's `@start` blocks other than `@startuml`.
     private static let plantUMLStarts: [String: String] = [
-        "mindmap": "mind map", "gantt": "Gantt chart", "wbs": "work breakdown structure", "json": "JSON diagram",
-        "yaml": "YAML diagram", "salt": "wireframe", "dot": "Graphviz diagram", "ditaa": "ditaa diagram",
-        "math": "formula", "latex": "formula", "ebnf": "EBNF diagram", "regex": "regular expression diagram",
-        "nwdiag": "network diagram", "chen": "entity relationship diagram", "chronology": "timeline",
-        "board": "board", "files": "file tree", "creole": "text",
+        "mindmap": String(localized: "mind map"), "gantt": String(localized: "Gantt chart"), "wbs": String(localized: "work breakdown structure"), "json": String(localized: "JSON diagram"),
+        "yaml": String(localized: "YAML diagram"), "salt": String(localized: "wireframe"), "dot": String(localized: "Graphviz diagram"), "ditaa": String(localized: "ditaa diagram"),
+        "math": String(localized: "formula"), "latex": String(localized: "formula"), "ebnf": String(localized: "EBNF diagram"), "regex": String(localized: "regular expression diagram"),
+        "nwdiag": String(localized: "network diagram"), "chen": String(localized: "entity relationship diagram"), "chronology": String(localized: "timeline"),
+        "board": String(localized: "board"), "files": String(localized: "file tree"), "creole": String(localized: "text"),
     ]
 
     /// The kind of a PlantUML diagram. `@startuml` holds several kinds, so
@@ -92,17 +92,17 @@ package struct DiagramDescription: Equatable {
     /// without its indent. The patterns cannot cross lines and take linear
     /// time, so crafted text cannot make them slow.
     private static let plantUMLRules: [(kind: String, matches: (String) -> Bool)] = [
-        ("C4 diagram", Pattern(#"(?i)^(?:!include[ \t]+<C4/|(?:Person|System|Container|Component)(?:_Ext|Db|Queue)*[ \t]*\()"#).occurs),
-        ("class diagram", Pattern(#"(?i)^(?:abstract[ \t]+class|abstract|class|interface|enum|annotation|struct|protocol)[ \t]+\S"#).occurs),
-        ("state diagram", Pattern(#"(?i)^(?:state[ \t]+\S|\[\*\])"#).occurs),
-        ("activity diagram", Pattern(#"(?i)^(?:(?:start|stop|detach|kill)[ \t]*$|fork\b|repeat\b|while[ \t]*\(|if[ \t]*\(.*\)[ \t]*then|:[^;]*;[ \t]*$)"#).occurs),
-        ("use case diagram", { useCase.occurs(in: $0) || pointsToUseCase($0) }),
+        (String(localized: "C4 diagram"), Pattern(#"(?i)^(?:!include[ \t]+<C4/|(?:Person|System|Container|Component)(?:_Ext|Db|Queue)*[ \t]*\()"#).occurs),
+        (String(localized: "class diagram"), Pattern(#"(?i)^(?:abstract[ \t]+class|abstract|class|interface|enum|annotation|struct|protocol)[ \t]+\S"#).occurs),
+        (String(localized: "state diagram"), Pattern(#"(?i)^(?:state[ \t]+\S|\[\*\])"#).occurs),
+        (String(localized: "activity diagram"), Pattern(#"(?i)^(?:(?:start|stop|detach|kill)[ \t]*$|fork\b|repeat\b|while[ \t]*\(|if[ \t]*\(.*\)[ \t]*then|:[^;]*;[ \t]*$)"#).occurs),
+        (String(localized: "use case diagram"), { useCase.occurs(in: $0) || pointsToUseCase($0) }),
         // The possessive `++` and `*+` keep what they match. Without them, a
         // long line of words and spaces takes cubic time to fail.
-        ("sequence diagram", Pattern(#"(?i)^(?:(?:participant|actor|boundary|control|entity|collections|queue|autonumber|activate|deactivate|alt|loop|opt|par|ref[ \t]+over)\b|"?[\w ]++"?[ \t]*+<?-++>{1,2}[x+-]?[ \t]*+"?[\w ]++"?[ \t]*+(?:\+\+|--)?[ \t]*+:)"#).occurs),
-        ("component diagram", Pattern(#"(?i)^(?:component[ \t]+\S|\[[^\]]+\])"#).occurs),
-        ("deployment diagram", Pattern(#"(?i)^(?:node|cloud|artifact|database|storage|frame)[ \t]+\S"#).occurs),
-        ("object diagram", Pattern(#"(?i)^(?:object|map)[ \t]+\S"#).occurs),
+        (String(localized: "sequence diagram"), Pattern(#"(?i)^(?:(?:participant|actor|boundary|control|entity|collections|queue|autonumber|activate|deactivate|alt|loop|opt|par|ref[ \t]+over)\b|"?[\w ]++"?[ \t]*+<?-++>{1,2}[x+-]?[ \t]*+"?[\w ]++"?[ \t]*+(?:\+\+|--)?[ \t]*+:)"#).occurs),
+        (String(localized: "component diagram"), Pattern(#"(?i)^(?:component[ \t]+\S|\[[^\]]+\])"#).occurs),
+        (String(localized: "deployment diagram"), Pattern(#"(?i)^(?:node|cloud|artifact|database|storage|frame)[ \t]+\S"#).occurs),
+        (String(localized: "object diagram"), Pattern(#"(?i)^(?:object|map)[ \t]+\S"#).occurs),
     ]
 
     private static let useCase = Pattern(#"(?i)^(?:usecase[ \t]+\S|\(.+\)[ \t]*(?:as[ \t]+\w+[ \t]*)?$)"#)
@@ -132,23 +132,23 @@ package struct DiagramDescription: Equatable {
         let lines = kindLines(source)
         if let line = lines.first(where: { $0.hasPrefix("@start") }),
            let kind = plantUMLStarts[line.dropFirst("@start".count).prefix { $0.isLetter || $0.isNumber || $0 == "_" }.lowercased()] {
-            return "PlantUML \(kind)"
+            return String(localized: "PlantUML \(kind)")
         }
-        let kind = plantUMLRules.first { rule in lines.contains(where: rule.matches) }?.kind ?? "diagram"
-        return "PlantUML \(kind)"
+        let kind = plantUMLRules.first { rule in lines.contains(where: rule.matches) }?.kind ?? String(localized: "diagram")
+        return String(localized: "PlantUML \(kind)")
     }
 
     /// The kinds of Mermaid's first words; see `DetectedDocument.mermaidKeywords`.
     private static let mermaidKinds: [String: String] = [
-        "architecture": "architecture diagram", "block": "block diagram", "c4component": "C4 diagram",
-        "c4container": "C4 diagram", "c4context": "C4 diagram", "c4deployment": "C4 diagram", "c4dynamic": "C4 diagram",
-        "classdiagram": "class diagram", "erdiagram": "entity relationship diagram", "flowchart": "flowchart",
-        "gantt": "Gantt chart", "gitgraph": "Git graph", "graph": "flowchart", "info": "info diagram",
-        "journey": "user journey", "kanban": "Kanban board", "mindmap": "mind map", "packet": "packet diagram",
-        "pie": "pie chart", "quadrantchart": "quadrant chart", "radar": "radar chart",
-        "requirementdiagram": "requirement diagram", "sankey": "Sankey diagram", "sequencediagram": "sequence diagram",
-        "statediagram": "state diagram", "timeline": "timeline", "treemap": "treemap", "xychart": "XY chart",
-        "zenuml": "sequence diagram",
+        "architecture": String(localized: "architecture diagram"), "block": String(localized: "block diagram"), "c4component": String(localized: "C4 diagram"),
+        "c4container": String(localized: "C4 diagram"), "c4context": String(localized: "C4 diagram"), "c4deployment": String(localized: "C4 diagram"), "c4dynamic": String(localized: "C4 diagram"),
+        "classdiagram": String(localized: "class diagram"), "erdiagram": String(localized: "entity relationship diagram"), "flowchart": String(localized: "flowchart"),
+        "gantt": String(localized: "Gantt chart"), "gitgraph": String(localized: "Git graph"), "graph": String(localized: "flowchart"), "info": String(localized: "info diagram"),
+        "journey": String(localized: "user journey"), "kanban": String(localized: "Kanban board"), "mindmap": String(localized: "mind map"), "packet": String(localized: "packet diagram"),
+        "pie": String(localized: "pie chart"), "quadrantchart": String(localized: "quadrant chart"), "radar": String(localized: "radar chart"),
+        "requirementdiagram": String(localized: "requirement diagram"), "sankey": String(localized: "Sankey diagram"), "sequencediagram": String(localized: "sequence diagram"),
+        "statediagram": String(localized: "state diagram"), "timeline": String(localized: "timeline"), "treemap": String(localized: "treemap"), "xychart": String(localized: "XY chart"),
+        "zenuml": String(localized: "sequence diagram"),
     ]
 
     /// The kind from the first word that is not front matter, a comment or a directive.
@@ -161,6 +161,6 @@ package struct DiagramDescription: Equatable {
         var word = line.prefix { !$0.isWhitespace && $0 != ";" && $0 != ":" }.lowercased()
         // `stateDiagram-v2`, `flowchart-elk` and `xychart-beta` are the same kinds.
         if let dash = word.firstIndex(of: "-") { word = String(word[..<dash]) }
-        return "Mermaid " + (mermaidKinds[word] ?? "diagram")
+        return String(localized: "Mermaid \(mermaidKinds[word] ?? String(localized: "diagram"))")
     }
 }

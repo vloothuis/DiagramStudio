@@ -21,8 +21,8 @@ protocol DiagramRenderer {
 
 extension DiagramRenderer {
     func cachedRender(_ source: String, appearance: DiagramAppearance) -> String? { nil }
-    func renderPNG(_ source: String, folder: URL?) async throws -> Data { throw RendererError.renderFailed("\(displayName) cannot export PNG.") }
-    func renderPDF(_ source: String, folder: URL?) async throws -> Data { throw RendererError.renderFailed("\(displayName) cannot export PDF.") }
+    func renderPNG(_ source: String, folder: URL?) async throws -> Data { throw RendererError.renderFailed(String(localized: "\(displayName) cannot export PNG.")) }
+    func renderPDF(_ source: String, folder: URL?) async throws -> Data { throw RendererError.renderFailed(String(localized: "\(displayName) cannot export PDF.")) }
 }
 
 /// The Diagram appearance choice in Settings. It applies to the preview and
@@ -36,9 +36,9 @@ enum DiagramAppearanceSetting: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .system: return "Match System"
-        case .light: return "Light"
-        case .dark: return "Dark"
+        case .system: return String(localized: "Match System")
+        case .light: return String(localized: "Light")
+        case .dark: return String(localized: "Dark")
         }
     }
 

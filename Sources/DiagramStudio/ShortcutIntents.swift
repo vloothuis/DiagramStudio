@@ -94,8 +94,8 @@ struct ShortcutError: LocalizedError, CustomLocalizedStringResourceConvertible {
 /// name files and quote the source, so it stays in Diagram Studio, which
 /// shows it when the diagram is opened there.
 struct ShortcutActions {
-    static let renderFailed = ShortcutError("Could not render the diagram. Open it in Diagram Studio to see the problem.")
-    static let exportFailed = ShortcutError("Could not export the document. Open it in Diagram Studio to see the problem.")
+    static let renderFailed = ShortcutError(String(localized: "Could not render the diagram. Open it in Diagram Studio to see the problem."))
+    static let exportFailed = ShortcutError(String(localized: "Could not export the document. Open it in Diagram Studio to see the problem."))
 
     var registry = RendererRegistry()
 
@@ -131,9 +131,9 @@ struct ShortcutActions {
     /// The renderer for a diagram that is not empty.
     private func renderer(_ id: String, for source: String) throws -> any DiagramRenderer {
         guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw ShortcutError("The diagram is empty, so there is nothing to render.")
+            throw ShortcutError(String(localized: "The diagram is empty, so there is nothing to render."))
         }
-        guard let renderer = registry.renderer(for: id) else { throw ShortcutError("The \(id) renderer is not available.") }
+        guard let renderer = registry.renderer(for: id) else { throw ShortcutError(String(localized: "The \(id) renderer is not available.")) }
         return renderer
     }
 
@@ -142,7 +142,7 @@ struct ShortcutActions {
     /// embedded; without a folder, no local images are.
     func document(markdown: String, baseDirectory: URL?, title: String, format: ShortcutDocumentFormat) async throws -> IntentFile {
         guard !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw ShortcutError("The document is empty, so there is nothing to export.")
+            throw ShortcutError(String(localized: "The document is empty, so there is nothing to export."))
         }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("DiagramStudio-shortcut-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -158,7 +158,7 @@ struct ShortcutActions {
             #endif
             }
         } catch DocumentExportError.pandocMissing {
-            throw ShortcutError("This copy of Diagram Studio cannot export Word and OpenDocument files.")
+            throw ShortcutError(String(localized: "This copy of Diagram Studio cannot export Word and OpenDocument files."))
         } catch {
             throw Self.exportFailed
         }
@@ -172,7 +172,7 @@ struct ShortcutActions {
     /// The text of a file from Shortcuts, which must be UTF-8.
     static func text(of file: IntentFile) throws -> String {
         guard let text = String(data: file.data, encoding: .utf8) else {
-            throw ShortcutError("“\(file.filename)” is not UTF-8 text.")
+            throw ShortcutError(String(localized: "“\(file.filename)” is not UTF-8 text."))
         }
         return text
     }
@@ -203,7 +203,7 @@ struct RenderDiagramIntent: AppIntent {
     var format: ShortcutImageFormat
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Render \(\.$file) as \(\.$format)") {
+        Summary("Render \(\.$file) as \(\.$format)") { // Not localised here: the catalog has the format string.
             \.$text
             \.$renderer
         }
@@ -220,13 +220,13 @@ struct RenderDiagramIntent: AppIntent {
         let folder = file?.fileURL?.deletingLastPathComponent()
         if let file {
             let kind = DocumentKind(url: URL(fileURLWithPath: file.filename))
-            guard kind != .markdown else { throw ShortcutError("“\(file.filename)” is a Markdown document. Use Export Document for Markdown.") }
+            guard kind != .markdown else { throw ShortcutError(String(localized: "“\(file.filename)” is a Markdown document. Use Export Document for Markdown.")) }
             source = try ShortcutActions.text(of: file)
             rendererID = rendererID ?? kind.rendererID
         } else {
             source = text ?? ""
         }
-        return try await actions.image(source: source, renderer: rendererID ?? "plantuml", format: format, name: ShortcutActions.name(of: file, fallback: "Diagram"), folder: folder)
+        return try await actions.image(source: source, renderer: rendererID ?? "plantuml", format: format, name: ShortcutActions.name(of: file, fallback: String(localized: "Diagram")), folder: folder)
     }
 }
 
@@ -234,7 +234,7 @@ struct RenderDiagramIntent: AppIntent {
 struct ExportDocumentIntent: AppIntent {
     static var title: LocalizedStringResource = "Export Document"
     #if APP_STORE
-    static var description = IntentDescription("Exports a Markdown document with its diagrams as PDF or HTML. A diagram file exports as a document with just that diagram.")
+    static var description = IntentDescription("Exports a Markdown document with its diagrams as PDF or HTML. A diagram file exports as a document with just that diagram.") // Not localised here: the catalog has it for the App Store build.
     #else
     static var description = IntentDescription("Exports a Markdown document with its diagrams as PDF, HTML, Word or OpenDocument. A diagram file exports as a document with just that diagram.")
     #endif
@@ -247,7 +247,7 @@ struct ExportDocumentIntent: AppIntent {
     var format: ShortcutDocumentFormat
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Export \(\.$file) as \(\.$format)")
+        Summary("Export \(\.$file) as \(\.$format)") // Not localised here: the catalog has the format string.
     }
 
     func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
@@ -260,7 +260,7 @@ struct ExportDocumentIntent: AppIntent {
         // passes the file's location.
         let baseDirectory = file.fileURL?.deletingLastPathComponent()
         return try await actions.document(markdown: document.exportMarkdown, baseDirectory: baseDirectory,
-                                          title: ShortcutActions.name(of: file, fallback: "Document"), format: format)
+                                          title: ShortcutActions.name(of: file, fallback: String(localized: "Document")), format: format)
     }
 }
 
@@ -277,7 +277,7 @@ struct NewDiagramIntent: AppIntent {
     var kind: ShortcutDocumentKind
 
     static var parameterSummary: some ParameterSummary {
-        Summary("New \(\.$kind) with \(\.$text)")
+        Summary("New \(\.$kind) with \(\.$text)") // Not localised here: the catalog has the format string.
     }
 
     @MainActor
@@ -316,21 +316,23 @@ enum NewDocumentRequest {
 }
 
 /// The phrases for Siri and Spotlight, and the actions that Shortcuts shows
-/// for the app before the user builds a shortcut.
+/// for the app before the user builds a shortcut. The phrases are in English
+/// only: build-app.sh passes --no-app-shortcuts-localization, so there is no
+/// AppShortcuts.xcstrings.
 struct DiagramStudioShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: RenderDiagramIntent(), phrases: [
-            "Render a diagram with \(.applicationName)",
-            "Render a diagram in \(.applicationName)",
-            "Make a diagram image with \(.applicationName)",
+            "Render a diagram with \(.applicationName)", // Not localised
+            "Render a diagram in \(.applicationName)", // Not localised
+            "Make a diagram image with \(.applicationName)", // Not localised
         ], shortTitle: "Render Diagram", systemImageName: "photo")
         AppShortcut(intent: ExportDocumentIntent(), phrases: [
-            "Export a document with \(.applicationName)",
-            "Export a document in \(.applicationName)",
+            "Export a document with \(.applicationName)", // Not localised
+            "Export a document in \(.applicationName)", // Not localised
         ], shortTitle: "Export Document", systemImageName: "doc.richtext")
         AppShortcut(intent: NewDiagramIntent(), phrases: [
-            "New diagram in \(.applicationName)",
-            "Create a diagram in \(.applicationName)",
+            "New diagram in \(.applicationName)", // Not localised
+            "Create a diagram in \(.applicationName)", // Not localised
         ], shortTitle: "New Diagram", systemImageName: "plus.rectangle.on.rectangle")
     }
 }

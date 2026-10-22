@@ -1,0 +1,572 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "": {
+      "shouldTranslate": false
+    },
+    "%@": {
+      "shouldTranslate": false
+    },
+    "%@ and %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ and %2$@"
+          }
+        }
+      }
+    },
+    "%@ cannot export PDF.": {},
+    "%@ cannot export PNG.": {},
+    "%@ could not be opened because it is not UTF-8 text.": {},
+    "%@ could not be opened because it is not a text file.": {},
+    "%@ with %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ with %2$@"
+          }
+        }
+      }
+    },
+    "%@, %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@, %2$@"
+          }
+        }
+      }
+    },
+    "%@, used by %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@, used by %2$@"
+          }
+        }
+      }
+    },
+    "%@, used by %lld components": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$@, used by %2$lld component"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$@, used by %2$lld components"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%@Could not include ‘%@’. Diagram Studio does not bundle this part of PlantUML's standard library.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@Could not include ‘%2$@’. Diagram Studio does not bundle this part of PlantUML's standard library."
+          }
+        }
+      }
+    },
+    "%@Could not include ‘%@’. Only files in the document's folder or below it can be included, and only when the document is saved.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@Could not include ‘%2$@’. Only files in the document's folder or below it can be included, and only when the document is saved."
+          }
+        }
+      }
+    },
+    "%lld": {
+      "shouldTranslate": false
+    },
+    "%lld components, collapsed": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld component, collapsed"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld components, collapsed"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld components, expanded": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld component, expanded"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld components, expanded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld lines": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld line"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld lines"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld more": {},
+    "%lld percent": {},
+    "%lld%%": {
+      "shouldTranslate": false
+    },
+    ", ": {
+      "comment": "Separates the names in a list"
+    },
+    "100%": {
+      "shouldTranslate": false
+    },
+    "A Markdown, PlantUML or Mermaid file.": {},
+    "A PlantUML or Mermaid file. It is used instead of the text.": {},
+    "Acknowledgements": {},
+    "Acknowledgements Unavailable": {},
+    "Acknowledgements…": {},
+    "Actual Size": {},
+    "Add Column After": {},
+    "Add Column Before": {},
+    "Add Link": {},
+    "Add Row Above": {},
+    "Add Row Below": {},
+    "Applies to the Markdown editor and the source editors.": {},
+    "Applies to the preview and to diagrams in Markdown documents. Exports are always light.": {},
+    "Block Quote": {},
+    "Block quote": {},
+    "Bold": {},
+    "Bulleted List": {},
+    "Bulleted list": {},
+    "C4 diagram": {},
+    "Cancel": {},
+    "Check the highlighted diagram source.": {},
+    "Choose a PlantUML, Mermaid or Markdown file.": {},
+    "Choose the engine that renders the diagram": {},
+    "Clear Cache": {},
+    "Click Save to save the document in its original location again, or Save As to choose a new location. Click Close to close the window without saving.": {},
+    "Close": {},
+    "Code Block": {},
+    "Components": {},
+    "Copied diagram as PNG": {},
+    "Copied diagram as SVG": {},
+    "Copied diagram as image": {},
+    "Copied diagram source": {},
+    "Copy Diagram": {},
+    "Copy Image": {},
+    "Copy Source": {},
+    "Copy as PNG": {},
+    "Copy as SVG": {},
+    "Copy the diagram as an image": {},
+    "Copying…": {},
+    "Could not copy the diagram: %@": {},
+    "Could not copy the diagram: the %@ renderer is not available.": {},
+    "Could not export %@: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Could not export %1$@: %2$@"
+          }
+        }
+      }
+    },
+    "Could not export HTML document: %@": {},
+    "Could not export PDF document: %@": {},
+    "Could not export PDF: %@": {},
+    "Could not export PNG: %@": {},
+    "Could not export SVG: %@": {},
+    "Could not export source: %@": {},
+    "Could not export the document. Open it in Diagram Studio to see the problem.": {},
+    "Could not load pandoc: %@": {},
+    "Could not load the Mermaid renderer: %@": {},
+    "Could not load the Milkdown editor: %@": {},
+    "Could not load the PlantUML renderer: %@": {},
+    "Could not print: %@": {},
+    "Could not render the diagram. Open it in Diagram Studio to see the problem.": {},
+    "Could not share the diagram: %@": {},
+    "Could not share the document: %@": {},
+    "Creates a PlantUML or Mermaid diagram, or a Markdown document, with the text, and opens it in Diagram Studio. Without text, a diagram starts from a small example.": {},
+    "Dark": {},
+    "Default": {},
+    "Delete Selected Cells": {},
+    "Diagram": {},
+    "Diagram %lld": {},
+    "Diagram %lld could not be rendered. %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Diagram %1$lld could not be rendered. %2$@"
+          }
+        }
+      }
+    },
+    "Diagram %lld could not be rendered: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Diagram %1$lld could not be rendered: %2$@"
+          }
+        }
+      }
+    },
+    "Diagram %lld · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Diagram %1$lld · %2$@"
+          }
+        }
+      }
+    },
+    "Diagram File": {},
+    "Diagram Size": {},
+    "Diagram Source": {},
+    "Diagram Studio could not render the diagram now.": {},
+    "Diagram Studio opens UTF-8 text only. Save the file as UTF-8 in another editor, then open it again.": {},
+    "Diagram Text": {},
+    "Diagram appearance:": {},
+    "Diagram as PDF…": {},
+    "Diagram as PNG…": {},
+    "Diagram size:": {},
+    "Diagram, %@": {},
+    "Document": {},
+    "Document Format": {},
+    "Document Kind": {},
+    "Document as PDF…": {},
+    "Document as Word…": {},
+    "Document…": {},
+    "EBNF diagram": {},
+    "Editor text size:": {},
+    "Enter the link address.": {},
+    "Error": {},
+    "Error on line %lld.": {},
+    "Export": {},
+    "Export ${file} as ${format}": {
+      "comment": "The summary of the Export Document action in Shortcuts.",
+      "extractionState": "manual"
+    },
+    "Export Document": {},
+    "Export the diagram or the document": {},
+    "Exports a Markdown document with its diagrams as PDF or HTML. A diagram file exports as a document with just that diagram.": {
+      "comment": "The description of the Export Document action in the App Store build.",
+      "extractionState": "manual"
+    },
+    "Exports a Markdown document with its diagrams as PDF, HTML, Word or OpenDocument. A diagram file exports as a document with just that diagram.": {},
+    "Fit": {},
+    "Fit diagram to preview pane": {},
+    "Fit to Page": {},
+    "Format": {},
+    "Gantt chart": {},
+    "Git graph": {},
+    "Graphviz diagram": {},
+    "HTML": {
+      "comment": "A name, which stays the same in every language.",
+      "shouldTranslate": false
+    },
+    "HTML Document…": {},
+    "Heading %lld": {},
+    "Heading level %lld": {},
+    "Headings and diagrams appear here.": {},
+    "Hide Components": {},
+    "Hide Outline": {},
+    "Hide the components": {},
+    "Horizontal Rule": {},
+    "Horizontal rule": {},
+    "Image Format": {},
+    "In a table": {},
+    "Included": {},
+    "Inline Code": {},
+    "Inline code": {},
+    "Insert 3 × 3 Table": {},
+    "Insert Diagram": {},
+    "Insert a ready-to-render Mermaid diagram": {},
+    "Insert a ready-to-render PlantUML diagram": {},
+    "Insert a ready-to-render diagram": {},
+    "Insert or edit a GFM table": {},
+    "Inspector": {},
+    "Italic": {},
+    "JSON diagram": {},
+    "Kanban board": {},
+    "Kind": {},
+    "Large": {},
+    "Larger": {},
+    "Largest": {},
+    "License": {},
+    "License text": {},
+    "Licenses": {},
+    "Light": {},
+    "Line %lld: ": {},
+    "Link": {},
+    "Live": {},
+    "Markdown": {
+      "comment": "A name, which stays the same in every language.",
+      "shouldTranslate": false
+    },
+    "Markdown Document": {},
+    "Markdown document ready": {},
+    "Markdown editor couldn't start": {},
+    "Match System": {},
+    "Mermaid": {
+      "comment": "A name, which stays the same in every language.",
+      "shouldTranslate": false
+    },
+    "Mermaid %@": {},
+    "Mermaid Diagram": {},
+    "Mermaid could not render this diagram.": {},
+    "Mermaid did not finish rendering within %lld seconds. Simplify the diagram and try again.": {},
+    "Milkdown received %lld characters but rendered no document blocks.": {},
+    "Milkdown's local editor script did not initialize.": {},
+    "New ${kind} with ${text}": {
+      "comment": "The summary of the New Diagram action in Shortcuts.",
+      "extractionState": "manual"
+    },
+    "New Diagram": {},
+    "New Markdown Document": {},
+    "New Mermaid Diagram": {},
+    "No Outline": {},
+    "No Selection": {},
+    "No license text.": {},
+    "No text is selected.": {},
+    "No, downloaded when needed": {},
+    "Nothing Selected": {},
+    "Numbered List": {},
+    "Numbered list": {},
+    "OK": {},
+    "Open %@ in your browser": {},
+    "Open in Diagram Studio to render this diagram.": {},
+    "OpenDocument Text": {},
+    "OpenDocument Text…": {},
+    "OpenDocument text": {},
+    "PDF": {
+      "comment": "A name, which stays the same in every language.",
+      "shouldTranslate": false
+    },
+    "PDF Document…": {},
+    "PDF…": {},
+    "PNG": {
+      "comment": "A name, which stays the same in every language.",
+      "shouldTranslate": false
+    },
+    "PNG…": {},
+    "Page Setup…": {},
+    "Paragraph": {},
+    "Part Of": {},
+    "Part of %@": {},
+    "PlantUML": {
+      "comment": "A name, which stays the same in every language.",
+      "shouldTranslate": false
+    },
+    "PlantUML %@": {},
+    "PlantUML Diagram": {},
+    "PlantUML could not render this diagram.": {},
+    "PlantUML could not render this source.": {},
+    "PlantUML did not finish rendering within %lld seconds. Simplify the diagram and try again.": {},
+    "Preview": {},
+    "Preview unavailable": {},
+    "Preview unavailable. %@": {},
+    "Preview, Error": {},
+    "Preview, Live": {},
+    "Print": {},
+    "Print the document": {},
+    "Print…": {},
+    "Render ${file} as ${format}": {
+      "comment": "The summary of the Render Diagram action in Shortcuts.",
+      "extractionState": "manual"
+    },
+    "Render Diagram": {},
+    "Render With": {},
+    "Render error on line %lld": {},
+    "Render error on line %lld.": {},
+    "Rendered diagrams are cached on disk: %@": {},
+    "Rendered locally": {},
+    "Renderer": {},
+    "Rendering diagrams…": {},
+    "Rendering…": {},
+    "Renders a PlantUML or Mermaid diagram as a PNG, PDF or SVG image. Give a diagram file or diagram text. The image is light, like an export.": {},
+    "Return to Markdown Document": {},
+    "SVG": {
+      "comment": "A name, which stays the same in every language.",
+      "shouldTranslate": false
+    },
+    "SVG…": {},
+    "Sankey diagram": {},
+    "Save": {},
+    "Save As…": {},
+    "Save the document to share it.": {},
+    "Search": {},
+    "Select a component to see its license.": {},
+    "Select a diagram or another supported item to inspect it.": {},
+    "Share": {},
+    "Share the document or the diagram": {},
+    "Show %@": {},
+    "Show Components": {},
+    "Show Outline": {},
+    "Show diagram at actual size": {},
+    "Show or hide the inspector": {},
+    "Show the components": {},
+    "Shows the group": {},
+    "Source": {},
+    "Strikethrough": {},
+    "Table": {},
+    "Task List": {},
+    "Task list": {},
+    "Text": {},
+    "Text Style": {},
+    "Text style": {},
+    "The %@ renderer is not available.": {},
+    "The Markdown could not be converted to HTML. %@": {},
+    "The Mermaid diagram has no size to export.": {},
+    "The Mermaid renderer stopped. Try again.": {},
+    "The PlantUML diagram has no size to export.": {},
+    "The PlantUML renderer did not start.": {},
+    "The PlantUML renderer stopped. Try again.": {},
+    "The PlantUML renderer was closed.": {},
+    "The bundled Markdown renderer could not be found.": {},
+    "The bundled Mermaid renderer could not be found.": {},
+    "The bundled Milkdown editor could not be found.": {},
+    "The bundled PlantUML renderer could not be found.": {},
+    "The diagram could not be converted to PNG.": {},
+    "The diagram could not be prepared for printing.": {},
+    "The diagram could not be rendered.": {},
+    "The diagram image URL could not be decoded.": {},
+    "The diagram is empty, so there is nothing to render.": {},
+    "The diagram is too large for a PNG image.": {},
+    "The diagram source could not be rendered. Check the highlighted source.": {},
+    "The diagram source, when there is no file.": {},
+    "The diagram took too long to render.": {},
+    "The diagram's SVG could not be read.": {},
+    "The diagram's output is not an SVG image.": {},
+    "The document is empty, so there is nothing to export.": {},
+    "The document is empty, so there is nothing to share.": {},
+    "The file": {},
+    "The renderer to use. Without one, a .mmd or .mermaid file uses Mermaid and anything else uses PlantUML.": {},
+    "The requested diagram renderer is not available.": {},
+    "The selection has no PlantUML or Mermaid diagram.": {},
+    "There is no diagram to share.": {},
+    "There is no rendered diagram to export yet. Wait until the preview shows the diagram, then try again.": {},
+    "This copy of Diagram Studio cannot export Word and OpenDocument files.": {},
+    "This copy of Diagram Studio does not include pandoc, so it cannot export Word and OpenDocument files.": {},
+    "This copy of Diagram Studio does not include pandoc.": {},
+    "This diagram uses other files, which Quick Look cannot read. Open it in Diagram Studio to render it.": {},
+    "Untitled": {},
+    "Untitled Heading": {},
+    "Used For": {},
+    "Version": {},
+    "Waiting for preview": {},
+    "Website": {},
+    "Word Document": {},
+    "Word Document…": {},
+    "Word document": {},
+    "XY chart": {},
+    "YAML diagram": {},
+    "Zoom": {},
+    "Zoom In": {},
+    "Zoom Out": {},
+    "Zoom in": {},
+    "Zoom out": {},
+    "Zoom the preview out or in": {},
+    "Zoom to Fit": {},
+    "activity diagram": {},
+    "architecture diagram": {},
+    "block diagram": {},
+    "board": {},
+    "class diagram": {},
+    "component diagram": {},
+    "deployment diagram": {},
+    "diagram": {},
+    "ditaa diagram": {},
+    "entity relationship diagram": {},
+    "file tree": {},
+    "flowchart": {},
+    "formula": {},
+    "info diagram": {},
+    "mind map": {},
+    "network diagram": {},
+    "object diagram": {},
+    "packet diagram": {},
+    "pandoc could not convert the document.": {},
+    "pandoc could not start: %@": {},
+    "pandoc did not finish converting the document within %lld seconds.": {},
+    "pandoc did not start within %lld seconds.": {},
+    "pandoc stopped. Try again.": {},
+    "pandoc stopped: %@": {},
+    "pandoc was closed.": {},
+    "pie chart": {},
+    "quadrant chart": {},
+    "radar chart": {},
+    "regular expression diagram": {},
+    "requirement diagram": {},
+    "sequence diagram": {},
+    "state diagram": {},
+    "text": {},
+    "timeline": {},
+    "treemap": {},
+    "use case diagram": {},
+    "user journey": {},
+    "wireframe": {},
+    "work breakdown structure": {},
+    "“%@”": {},
+    "“%@” is a Markdown document. Use Export Document for Markdown.": {},
+    "“%@” is not UTF-8 text.": {},
+    "“%@” was deleted.": {},
+    "“%@” was moved to the Trash.": {}
+  },
+  "version": "1.0"
+}

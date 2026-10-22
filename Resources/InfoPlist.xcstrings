@@ -1,0 +1,34 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Markdown Document" : {
+      "comment" : "The kind of a Markdown file, in Finder and in the Open panel.",
+      "extractionState" : "manual"
+    },
+    "Mermaid Diagram" : {
+      "comment" : "The kind of a Mermaid file, in Finder and in the Open panel.",
+      "extractionState" : "manual"
+    },
+    "NSHumanReadableCopyright" : {
+      "comment" : "The copyright line in the About panel.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copyright © 2026 Adaptive Constant"
+          }
+        }
+      }
+    },
+    "Plain Text Document" : {
+      "comment" : "The kind of a plain text file that the app opens.",
+      "extractionState" : "manual"
+    },
+    "PlantUML Diagram" : {
+      "comment" : "The kind of a PlantUML file, in Finder and in the Open panel.",
+      "extractionState" : "manual"
+    }
+  },
+  "version" : "1.0"
+}

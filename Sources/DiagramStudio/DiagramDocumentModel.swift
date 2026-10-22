@@ -353,7 +353,7 @@ final class DiagramDocumentModel: ObservableObject {
     /// the inspector, so its own render does not run again.
     func renderEmbeddedDiagram(_ source: String, renderer id: String) async throws -> String {
         guard let renderer = registry.renderer(for: id) else {
-            throw RendererError.renderFailed("The requested diagram renderer is not available.")
+            throw RendererError.renderFailed(String(localized: "The requested diagram renderer is not available."))
         }
         let input = RenderInput(renderer: renderer.id, source: source, folder: includeFolder, appearance: diagramAppearance)
         let result = await sharedRender(input, with: renderer)

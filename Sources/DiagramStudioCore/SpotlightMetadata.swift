@@ -188,7 +188,7 @@ struct DiagramText {
     /// argument. Relations and layout macros name no element.
     private static func macroName(_ line: String) -> String? {
         guard let groups = macro.groups(in: line), let name = groups[0], let label = groups[1] else { return nil }
-        if ["Rel", "BiRel", "Lay", "Update", "Add", "Set", "Show", "Hide", "Increment"].contains(where: name.hasPrefix) { return nil }
+        if ["Rel", "BiRel", "Lay", "Update", "Add", "Set", "Show", "Hide", "Increment"].contains(where: name.hasPrefix) { return nil } // Not localised
         return label
     }
 
@@ -383,9 +383,9 @@ struct DiagramText {
 
     /// Lines that only structure a diagram and hold no text.
     private static let structuralLines: Set<String> = [
-        "else", "end", "end box", "end fork", "end group", "end legend", "end merge", "end note", "end split",
-        "end title", "endfooter", "endheader", "endif", "endlegend", "endnote", "endrnote", "endhnote", "endtitle",
-        "endwhile", "fork", "fork again", "repeat", "split", "split again", "start", "stop", "detach", "kill",
+        "else", "end", "end box", "end fork", "end group", "end legend", "end merge", "end note", "end split", // Not localised
+        "end title", "endfooter", "endheader", "endif", "endlegend", "endnote", "endrnote", "endhnote", "endtitle", // Not localised
+        "endwhile", "fork", "fork again", "repeat", "split", "split again", "start", "stop", "detach", "kill", // Not localised
     ]
 
     /// What `cleaned` removes, in order: `\n` breaks, colours such as `#red`

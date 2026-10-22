@@ -194,12 +194,12 @@ final class ExternalFileMonitor {
         let restoreURL = originalURL ?? url
         let alert = NSAlert()
         alert.messageText = ExternalFileChange.isInTrash(url)
-            ? "“\(restoreURL.lastPathComponent)” was moved to the Trash."
-            : "“\(restoreURL.lastPathComponent)” was deleted."
-        alert.informativeText = "Click Save to save the document in its original location again, or Save As to choose a new location. Click Close to close the window without saving."
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Save As…")
-        alert.addButton(withTitle: "Close")
+            ? String(localized: "“\(restoreURL.lastPathComponent)” was moved to the Trash.")
+            : String(localized: "“\(restoreURL.lastPathComponent)” was deleted.")
+        alert.informativeText = String(localized: "Click Save to save the document in its original location again, or Save As to choose a new location. Click Close to close the window without saving.")
+        alert.addButton(withTitle: String(localized: "Save"))
+        alert.addButton(withTitle: String(localized: "Save As…"))
+        alert.addButton(withTitle: String(localized: "Close"))
         alert.beginSheetModal(for: window) { [weak self] response in
             MainActor.assumeIsolated {
                 self?.isAskingAboutDeletion = false

@@ -6,7 +6,7 @@ import DiagramStudioCore
 /// Mermaid diagrams cannot include files, so `folder` is not used.
 struct MermaidRenderer: DiagramRenderer {
     let id = "mermaid"
-    let displayName = "Mermaid"
+    let displayName = "Mermaid" // Not localised: a name
     var cache = RenderCache.shared
     /// PNG exports have two pixels per CSS pixel, which is 192 dpi.
     static let pngScale: CGFloat = 2

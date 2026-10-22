@@ -148,14 +148,14 @@ enum DiagramDragName {
     /// A diagram file is named after the document, or after its title while
     /// it is untitled.
     static func forFile(_ diagram: DiagramSource, fileURL: URL?) -> String {
-        clean(fileURL?.deletingPathExtension().lastPathComponent) ?? clean(title(of: diagram)) ?? "Diagram"
+        clean(fileURL?.deletingPathExtension().lastPathComponent) ?? clean(title(of: diagram)) ?? String(localized: "Diagram")
     }
 
     /// A diagram in a Markdown document is named after its title, or after
     /// the document and its number, as the outline counts it.
     static func forMarkdownDiagram(_ diagram: DiagramSource, index: Int, fileURL: URL?) -> String {
         if let title = clean(title(of: diagram)) { return title }
-        let number = "Diagram \(index + 1)"
+        let number = String(localized: "Diagram \(index + 1)")
         return clean(fileURL?.deletingPathExtension().lastPathComponent).map { "\($0) \(number)" } ?? number
     }
 

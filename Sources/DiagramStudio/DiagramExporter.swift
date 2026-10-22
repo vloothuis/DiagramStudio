@@ -24,13 +24,13 @@ struct DiagramExporter {
 
         var menuTitle: String {
             switch self {
-            case .svg: "SVG…"
-            case .png: "PNG…"
-            case .pdf: "PDF…"
-            case .docx: "Word Document…"
-            case .odt: "OpenDocument Text…"
-            case .htmlDocument: "HTML Document…"
-            case .pdfDocument: "PDF Document…"
+            case .svg: String(localized: "SVG…")
+            case .png: String(localized: "PNG…")
+            case .pdf: String(localized: "PDF…")
+            case .docx: String(localized: "Word Document…")
+            case .odt: String(localized: "OpenDocument Text…")
+            case .htmlDocument: String(localized: "HTML Document…")
+            case .pdfDocument: String(localized: "PDF Document…")
             }
         }
 
@@ -66,20 +66,20 @@ struct DiagramExporter {
     /// Exports the preview's diagram. A dark preview is rendered light first.
     func exportSVG() {
         guard !model.svg.isEmpty else {
-            return onError("There is no rendered diagram to export yet. Wait until the preview shows the diagram, then try again.")
+            return onError(String(localized: "There is no rendered diagram to export yet. Wait until the preview shows the diagram, then try again."))
         }
         guard let url = exportURL(extension: "svg", type: UTType(filenameExtension: "svg") ?? .image) else { return }
         Task {
             do {
                 let svg = try await model.lightSVG()
                 try Data(svg.utf8).write(to: url, options: .atomic)
-            } catch { onError("Could not export SVG: \(error.localizedDescription)") }
+            } catch { onError(String(localized: "Could not export SVG: \(error.localizedDescription)")) }
         }
     }
 
     func exportPNG() {
         let source = model.source
-        guard !source.isEmpty else { return onError("The document is empty, so there is nothing to export.") }
+        guard !source.isEmpty else { return onError(String(localized: "The document is empty, so there is nothing to export.")) }
         guard let url = exportURL(extension: "png", type: .png) else { return }
         let renderer = model.previewRenderer
         let folder = model.includeFolder
@@ -87,13 +87,13 @@ struct DiagramExporter {
             do {
                 let data = try await renderer.renderPNG(source, folder: folder)
                 try data.write(to: url, options: .atomic)
-            } catch { onError("Could not export PNG: \(error.localizedDescription)") }
+            } catch { onError(String(localized: "Could not export PNG: \(error.localizedDescription)")) }
         }
     }
 
     func exportPDF() {
         let source = model.source
-        guard !source.isEmpty else { return onError("The document is empty, so there is nothing to export.") }
+        guard !source.isEmpty else { return onError(String(localized: "The document is empty, so there is nothing to export.")) }
         guard let url = exportURL(extension: "pdf", type: .pdf) else { return }
         let renderer = model.previewRenderer
         let folder = model.includeFolder
@@ -101,7 +101,7 @@ struct DiagramExporter {
             do {
                 let data = try await renderer.renderPDF(source, folder: folder)
                 try data.write(to: url, options: .atomic)
-            } catch { onError("Could not export PDF: \(error.localizedDescription)") }
+            } catch { onError(String(localized: "Could not export PDF: \(error.localizedDescription)")) }
         }
     }
 
@@ -112,38 +112,38 @@ struct DiagramExporter {
         let baseDirectory = model.fileURL?.deletingLastPathComponent()
         Task {
             do { try await DocumentExporter().export(markdown: markdown, baseDirectory: baseDirectory, format: format, to: url) }
-            catch { onError("Could not export \(format.displayName): \(error.localizedDescription)") }
+            catch { onError(String(localized: "Could not export \(format.displayName): \(error.localizedDescription)")) }
         }
     }
 
     /// Exports the whole document as one HTML file, or as a PDF printed from it.
     func exportWebDocument(asPDF: Bool) {
         let markdown = model.document.exportMarkdown
-        guard !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return onError("The document is empty, so there is nothing to export.") }
+        guard !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return onError(String(localized: "The document is empty, so there is nothing to export.")) }
         guard let url = exportURL(extension: asPDF ? "pdf" : "html", type: asPDF ? .pdf : .html) else { return }
         let baseDirectory = model.fileURL?.deletingLastPathComponent()
-        let title = model.fileURL?.deletingPathExtension().lastPathComponent ?? "Document"
+        let title = model.fileURL?.deletingPathExtension().lastPathComponent ?? String(localized: "Document")
         Task {
             do {
                 let exporter = HTMLDocumentExporter()
                 if asPDF { try await exporter.exportPDF(markdown: markdown, baseDirectory: baseDirectory, title: title, to: url) }
                 else { try await exporter.exportHTML(markdown: markdown, baseDirectory: baseDirectory, title: title, to: url) }
-            } catch { onError("Could not export \(asPDF ? "PDF document" : "HTML document"): \(error.localizedDescription)") }
+            } catch { onError(asPDF ? String(localized: "Could not export PDF document: \(error.localizedDescription)") : String(localized: "Could not export HTML document: \(error.localizedDescription)")) }
         }
     }
 
     func exportSource() {
         let source = model.source
-        guard !source.isEmpty else { return onError("The document is empty, so there is nothing to export.") }
+        guard !source.isEmpty else { return onError(String(localized: "The document is empty, so there is nothing to export.")) }
         guard let url = exportURL(extension: model.document.kind == .mermaid ? "mmd" : "puml", type: .plainText) else { return }
         do { try source.write(to: url, atomically: true, encoding: .utf8) }
-        catch { onError("Could not export source: \(error.localizedDescription)") }
+        catch { onError(String(localized: "Could not export source: \(error.localizedDescription)")) }
     }
 
     private func exportURL(extension fileExtension: String, type: UTType) -> URL? {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [type]
-        let base = model.fileURL?.deletingPathExtension().lastPathComponent ?? "Diagram"
+        let base = model.fileURL?.deletingPathExtension().lastPathComponent ?? String(localized: "Diagram")
         panel.nameFieldStringValue = "\(base).\(fileExtension)"
         return panel.runModal() == .OK ? panel.url : nil
     }

@@ -81,7 +81,7 @@ package final class PandocEngine: NSObject, WKNavigationDelegate {
                                                       contentWorld: .page) as? [String: Any]
             }
             if result?["timedOut"] as? Bool == true { throw self.timeoutError }
-            if let error = result?["error"] as? String { throw RendererError.renderFailed("pandoc stopped: \(error)") }
+            if let error = result?["error"] as? String { throw RendererError.renderFailed(String(localized: "pandoc stopped: \(error)")) }
             let stderr = (result?["stderr"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if stderr.hasPrefix("ERROR") || stderr.contains("\nERROR") { throw RendererError.renderFailed(stderr) }
             return Result(stdout: result?["stdout"] as? String ?? "", stderr: stderr,
@@ -148,7 +148,7 @@ package final class PandocEngine: NSObject, WKNavigationDelegate {
     }
 
     private var timeoutError: RendererError {
-        .renderFailed("pandoc did not finish converting the document within \(timeout.components.seconds) seconds.")
+        .renderFailed(String(localized: "pandoc did not finish converting the document within \(timeout.components.seconds) seconds."))
     }
 
     /// The page, once its worker has loaded pandoc. A page that is not ready
@@ -160,7 +160,7 @@ package final class PandocEngine: NSObject, WKNavigationDelegate {
             Task { @MainActor [weak self, weak webView = self.webView] in
                 try? await Task.sleep(for: Self.startTime)
                 guard let self, let webView, webView === self.webView, !self.isReady else { return }
-                self.reset(RendererError.engineUnavailable("pandoc did not start within \(Self.startTime.components.seconds) seconds."))
+                self.reset(RendererError.engineUnavailable(String(localized: "pandoc did not start within \(Self.startTime.components.seconds) seconds.")))
             }
         }
         return try await withCheckedThrowingContinuation { readyWaiters.append($0) }
@@ -168,7 +168,7 @@ package final class PandocEngine: NSObject, WKNavigationDelegate {
 
     private func load() throws {
         guard let folder, FileManager.default.fileExists(atPath: folder.appendingPathComponent("pandoc.wasm").path) else {
-            throw RendererError.engineUnavailable("This copy of Diagram Studio does not include pandoc.")
+            throw RendererError.engineUnavailable(String(localized: "This copy of Diagram Studio does not include pandoc."))
         }
         let configuration = WKWebViewConfiguration()
         // The web view is never on screen. WebKit would otherwise suspend it
@@ -186,7 +186,7 @@ package final class PandocEngine: NSObject, WKNavigationDelegate {
     /// Closes the page when no conversion waits for it. The next conversion loads it again.
     package func close() {
         guard readyWaiters.isEmpty else { return }
-        reset(RendererError.engineUnavailable("pandoc was closed."))
+        reset(RendererError.engineUnavailable(String(localized: "pandoc was closed.")))
     }
 
     /// Drops the page, and fails the conversions that wait for it to load.
@@ -206,7 +206,7 @@ package final class PandocEngine: NSObject, WKNavigationDelegate {
     fileprivate func pageReady(_ webView: WKWebView?, body: Any) {
         guard let webView, webView === self.webView, !isReady else { return }
         if let message = body as? String {
-            reset(RendererError.engineUnavailable("pandoc could not start: \(message)"))
+            reset(RendererError.engineUnavailable(String(localized: "pandoc could not start: \(message)")))
             return
         }
         isReady = true
@@ -221,17 +221,17 @@ package final class PandocEngine: NSObject, WKNavigationDelegate {
 
     package func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
         guard webView === self.webView else { return }
-        reset(RendererError.engineUnavailable("Could not load pandoc: \(error.localizedDescription)"))
+        reset(RendererError.engineUnavailable(String(localized: "Could not load pandoc: \(error.localizedDescription)")))
     }
 
     package func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
         guard webView === self.webView else { return }
-        reset(RendererError.engineUnavailable("Could not load pandoc: \(error.localizedDescription)"))
+        reset(RendererError.engineUnavailable(String(localized: "Could not load pandoc: \(error.localizedDescription)")))
     }
 
     package func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard webView === self.webView else { return }
-        reset(RendererError.engineUnavailable("pandoc stopped. Try again."))
+        reset(RendererError.engineUnavailable(String(localized: "pandoc stopped. Try again.")))
     }
 
     #if DEBUG

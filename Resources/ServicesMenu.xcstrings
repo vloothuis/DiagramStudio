@@ -1,0 +1,18 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Copy Diagram as Image" : {
+      "comment" : "A Services menu item in other apps. It copies the selected diagram text as an image.",
+      "extractionState" : "manual"
+    },
+    "New Diagram from Selection" : {
+      "comment" : "A Services menu item in other apps. It opens the selected text as a new diagram.",
+      "extractionState" : "manual"
+    },
+    "Render Diagram as Image" : {
+      "comment" : "A Services menu item in other apps. It replaces the selected diagram text with its image.",
+      "extractionState" : "manual"
+    }
+  },
+  "version" : "1.0"
+}

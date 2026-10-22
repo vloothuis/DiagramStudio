@@ -18,7 +18,7 @@ package struct QuickLookPreview {
         case failed(String)
     }
 
-    package static let openInApp = "Open in Diagram Studio to render this diagram."
+    package static let openInApp = String(localized: "Open in Diagram Studio to render this diagram.")
     /// How far a diagram file's preview enlarges a small diagram.
     package static let maximumScale = 3
 
@@ -34,7 +34,7 @@ package struct QuickLookPreview {
     package func html(source: String, kind: DocumentKind, title: String) async -> String {
         let body: String
         if let renderer = kind.rendererID {
-            body = await figure(renderer: renderer, source: source, className: "diagram file")
+            body = await figure(renderer: renderer, source: source, className: "diagram file") // Not localised
         } else {
             do {
                 body = try await DocumentHTML.body(markdown: source, policy: ExportImagePolicy(baseDirectory: nil)) { block in
@@ -44,7 +44,7 @@ package struct QuickLookPreview {
                 body = "<pre class=\"source\"><code>\(DocumentHTML.escaped(source))</code></pre>"
             }
         }
-        return DocumentHTML.page(title: title, body: body, style: Self.stylesheet, colorScheme: "light dark")
+        return DocumentHTML.page(title: title, body: body, style: Self.stylesheet, colorScheme: "light dark") // Not localised
     }
 
     private func figure(renderer: String, source: String, className: String) async -> String {
