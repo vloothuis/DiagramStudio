@@ -255,7 +255,7 @@ struct DiagramStudioApp: App {
         Window("Acknowledgements", id: AcknowledgementsView.windowID) {
             AcknowledgementsView()
         }
-        .defaultSize(width: 820, height: 560)
+        .defaultSize(width: 900, height: 620)
         .commandsRemoved()
         .handlesExternalEvents(matching: [AcknowledgementsView.urlHost])
     }

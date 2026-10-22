@@ -17,6 +17,12 @@
 // leaves out a notice when its folders are not in the bundle, such as Pandoc
 // in the App Store build. "{sourceURL}" in a note becomes sourceURL from
 // components.json: where the source code of copyleft components is published.
+//
+// The window shows the components in the groups of components.json, such as
+// Mermaid with the packages in its bundle. A group takes the components that
+// its packages name, then the other components in its folders. The script
+// fails when a component is in no group. Each group lists its different
+// licence texts once, without their copyright lines.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -99,11 +105,11 @@ function addPackage(name, version, folder, directory = packageFolder(name, versi
 
 function packageLicense(directory) {
   const files = fs.readdirSync(directory).filter((file) => /^(licen[cs]e|copying)([-._].*)?$/i.test(file)).sort()
-  return files.map((file) => fs.readFileSync(path.join(directory, file), 'utf8').replace(/\r\n?/g, '\n').trim()).join('\n\n')
+  return files.map((file) => fs.readFileSync(path.join(directory, file), 'utf8').replace(/\r\n?/g, '\n').replace(/^\s*\n/, '').trimEnd()).join('\n\n')
 }
 
 function readLicense(file) {
-  return fs.readFileSync(path.join(here, 'licenses', file), 'utf8').replace(/\r\n?/g, '\n').trim()
+  return fs.readFileSync(path.join(here, 'licenses', file), 'utf8').replace(/\r\n?/g, '\n').replace(/^\s*\n/, '').trimEnd()
 }
 
 // The SPDX expression of a package, without the parentheses around a choice.
@@ -126,9 +132,14 @@ function projectURL(json) {
 // The copyright lines at the start of lines in a licence text. Licence
 // templates, such as "Copyright [yyyy] [name of copyright owner]", do not count.
 function copyrightLines(text) {
-  const lines = text.split('\n').map((line) => line.trim().replace(/^[*#/\s]+/, ''))
-    .filter((line) => /^(copyright\s*(\(c\)|©|\d)|\(c\)\s*(\d|copyright)|©)/i.test(line))
+  const lines = text.split('\n').map(copyrightLine).filter(Boolean)
   return lines.length ? [...new Set(lines)].join('\n') : null
+}
+
+// The line without comment marks when it is a copyright line, or null.
+function copyrightLine(line) {
+  const text = line.trim().replace(/^[*#/\s]+/, '')
+  return /^(copyright\s*(\(c\)|©|\d)|\(c\)\s*(\d|copyright)|©)/i.test(text) ? text : null
 }
 
 function author(json) {
@@ -297,9 +308,24 @@ const notices = [...components.values()].map((component) => ({
   folders: [...component.folders].sort(),
   ...(component.note ? { note: component.note.replaceAll('{sourceURL}', config.sourceURL) } : {}),
   bundled: component.bundled !== false,
+  group: groupOf(component.name, [...component.folders])?.name,
   licenseText: component.licenseText,
 })).sort((a, b) => sortKey(a.name).localeCompare(sortKey(b.name), 'en') || a.name.localeCompare(b.name, 'en'))
+const groups = config.groups.map((group) => {
+  const members = notices.filter((notice) => notice.group === group.name)
+  const main = members.find((notice) => notice.name === group.main)
+  if (group.main && members.length && !main) errors.push(`The group ${group.name} names ${group.main}, which it does not contain.`)
+  return {
+    name: group.name,
+    summary: group.summary,
+    ...(main ? { main: main.name } : {}),
+    url: group.url ?? main?.url ?? '',
+    components: members.map((notice) => notice.name),
+    licenses: licenseTexts(members),
+  }
+}).filter((group) => group.components.length)
 for (const notice of notices) {
+  if (!notice.group) errors.push(`${notice.name} is in no group. Add it to a group in notices/components.json.`)
   if (!notice.bundled) continue
   if (!notice.licenseText) errors.push(`${notice.name} ${notice.version} has no licence text. Add a licence file to notices/licenses and to packages in components.json.`)
   if (!notice.license) errors.push(`${notice.name} ${notice.version} has no licence name. Add it to packages in components.json.`)
@@ -314,8 +340,38 @@ function sortKey(name) {
   return name.replace(/^@/, '').toLowerCase()
 }
 
+// The group of a component: the first group whose packages name it, such as
+// "@codemirror/*", or else the first group with one of its folders.
+function groupOf(name, folders) {
+  const named = (pattern) => pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : name === pattern
+  return config.groups.find((group) => (group.packages ?? []).some(named))
+    ?? config.groups.find((group) => (group.folders ?? []).some((folder) => folders.includes(folder)))
+}
+
+// The different licence texts of a group, each once, with the components
+// that use it, most used first. Texts that differ only in their copyright
+// lines, a title such as "(The MIT License)", quote marks, case and white
+// space are the same. The window lists the copyright lines of the
+// components apart, so the text leaves them out.
+function licenseTexts(members) {
+  const texts = new Map()
+  for (const notice of members) {
+    if (!notice.licenseText) continue
+    const text = notice.licenseText.split('\n').filter((line) => !copyrightLine(line)).join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\s*\n/, '').trimEnd()
+    const key = text.replace(/^\(?(the )?[\w.-]+ licen[cs]e( \([\w.-]+\))?\)?\s*\n/i, '')
+      .replace(/all rights reserved\.?/gi, '').replace(/['"`“”‘’]/g, '"').replace(/\s+/g, ' ').trim().toLowerCase()
+    const entry = texts.get(key) ?? { licenses: new Set(), components: [], text }
+    entry.licenses.add(notice.license)
+    entry.components.push(notice.name)
+    texts.set(key, entry)
+  }
+  return [...texts.values()]
+    .sort((a, b) => b.components.length - a.components.length)
+    .map(({ licenses, components, text }) => ({ license: [...licenses].sort().join(', '), components, text }))
+}
+
 fs.mkdirSync(path.join(resources, 'Notices'), { recursive: true })
-fs.writeFileSync(path.join(resources, 'Notices', 'notices.json'), JSON.stringify({ components: notices }, null, 1) + '\n')
+fs.writeFileSync(path.join(resources, 'Notices', 'notices.json'), JSON.stringify({ groups, components: notices }, null, 1) + '\n')
 console.log(`Wrote the notices of ${notices.length} components.`)
 if (new URL(config.sourceURL).hostname.endsWith('.invalid')) {
   console.warn(`sourceURL in notices/components.json is a placeholder: ${config.sourceURL}`)
