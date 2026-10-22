@@ -89,7 +89,8 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
 
     /// Renders source to SVG. Includes are read from `folder` and below it;
     /// without a folder, a diagram cannot include files. A source error
-    /// throws `RendererError.renderFailed` with the failing line.
+    /// throws `RendererError.renderFailed` with the failing line. A render
+    /// that does not finish in time throws `RendererError.engineUnavailable`.
     package func svg(for source: String, appearance: DiagramAppearance, folder: URL?) async throws -> String {
         try await serially {
             let webView = try await self.readyWebView()
@@ -190,8 +191,10 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
         }
     }
 
+    /// A render that runs out of time is not a source error: a slow or busy
+    /// engine can render the same source in time later, so it is tried again.
     private var timeoutError: RendererError {
-        .renderFailed(String(localized: "PlantUML did not finish rendering within \(timeout.components.seconds) seconds. Simplify the diagram and try again."))
+        .engineUnavailable(String(localized: "PlantUML did not finish rendering within \(timeout.components.seconds) seconds. Simplify the diagram and try again."))
     }
 
     private func readyWebView() async throws -> WKWebView {

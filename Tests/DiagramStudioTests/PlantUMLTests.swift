@@ -375,7 +375,8 @@ struct PlantUMLRendererTests {
     }
 
     /// A render that does not finish in time stops the worker, and the next
-    /// render uses a new one.
+    /// render uses a new one. The timeout is an engine error, not a source
+    /// error, so the app tries the diagram again later.
     @Test func stopsARenderThatHangs() async throws {
         let engine = PlantUMLEngine(timeout: .seconds(2))
         // Graphviz takes many seconds to lay out this graph.
@@ -384,9 +385,7 @@ struct PlantUMLRendererTests {
         do {
             _ = try await engine.svg(for: hang, appearance: .light, folder: nil)
             Issue.record("The render did not time out.")
-        } catch RendererError.engineUnavailable {
-            return
-        } catch RendererError.renderFailed(let message) {
+        } catch RendererError.engineUnavailable(let message) {
             #expect(message.contains("did not finish rendering within 2 seconds"))
         }
         let svg = try await engine.svg(for: "@startuml\nA -> B : after\n@enduml", appearance: .light, folder: nil)

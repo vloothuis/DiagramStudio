@@ -506,6 +506,24 @@ function withCard(url, action, attempt = 0) {
   else if (attempt < 60) setTimeout(() => withCard(url, action, attempt + 1), 50)
 }
 
+// A render that failed because the engine failed or ran out of time is
+// tried again a little later, at most twice for each source. The new URL
+// keeps WebKit from showing the error image from its cache.
+const diagramRetryDelay = 1000
+const diagramRetries = new Map()
+
+function retryDiagram(url) {
+  const base = url.replace(/\?.*$/, '')
+  const attempt = (diagramRetries.get(base) ?? 0) + 1
+  if (attempt > 2) return
+  diagramRetries.set(base, attempt)
+  setTimeout(() => {
+    for (const image of document.querySelectorAll('.plantuml-card img')) {
+      if (image.src === url) image.src = `${base}?revision=${diagramRevision}&retry=${attempt}`
+    }
+  }, diagramRetryDelay)
+}
+
 // How long a diagram waits after the last change to its source before it
 // renders again. Typing in the inspector then renders once per pause.
 const diagramRenderDelay = 400
@@ -1020,11 +1038,13 @@ async function initialize() {
         describeCard(card, description, true)
         notify('diagramRenderFailed', { index, message: payload.message, line: payload.line || null })
       })
+      if (payload.retry) retryDiagram(payload.url)
     },
     // A render can finish after the source editor already cleared the
     // previous error, so this clears only the card that shows the URL, now
     // and once more after the editor has updated it.
     diagramRendered(payload) {
+      diagramRetries.delete(payload.url.replace(/\?.*$/, ''))
       rememberDiagram(payload.url, payload.description, false)
       withCard(payload.url, (card, index) => {
         const clear = () => {

@@ -295,6 +295,30 @@ struct DiagramDocumentModelTests {
         #expect(model.focusedDiagram?.code == "A -> B")
     }
 
+    /// The Markdown editor reports its text a moment after each change from
+    /// the inspector. A report from before the inspector's last change keeps
+    /// that change and the focus.
+    @Test func ignoresMarkdownTextThatIsBehindTheInspector() async throws {
+        let model = makeModel(DiagramDocument(text: "x\n```plantuml\nA\n```", kind: .markdown))
+        model.renderDocument()
+        await model.waitForRender()
+        try #require(model.focusDiagram(0))
+        for code in ["AB", "ABC"] {
+            model.focusedDiagramCode = code
+            model.focusedDiagramCodeChanged(code)
+        }
+        model.markdownChanged("x\n```plantuml\nAB\n```")
+        await model.waitForRender()
+        #expect(model.source == "x\n```plantuml\nABC\n```")
+        #expect(model.focusedDiagram?.code == "ABC")
+
+        // Text that changes more than the focused block is taken.
+        model.markdownChanged("y\n```plantuml\nABC\n```")
+        await model.waitForRender()
+        #expect(model.source == "y\n```plantuml\nABC\n```")
+        #expect(model.focusedDiagramID == 0)
+    }
+
     @Test func editsTheFocusedDiagramBeforeTheNextDiagramSearch() async throws {
         let model = makeModel(DiagramDocument(text: "x\n```plantuml\nA\n```", kind: .markdown), renderer: StubRenderer())
         model.renderDocument()
