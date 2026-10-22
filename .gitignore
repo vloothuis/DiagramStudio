@@ -10,3 +10,4 @@ Diagram Studio Debug App Store.app/
 # Copied and verified by WebEditor/pandoc/wasm.sh; too large for the repository.
 Sources/DiagramStudioCore/Resources/Pandoc/pandoc.wasm
 dist/
+.ignored/
