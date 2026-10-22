@@ -80,6 +80,52 @@
   }
  ],
  "sourceURL": "https://example.invalid/diagram-studio/source",
+ "groups": [
+  {
+   "name": "Mermaid",
+   "main": "mermaid",
+   "summary": "Mermaid draws Mermaid diagrams. The app contains mermaid.min.js, which bundles Mermaid with the packages below, such as D3, Cytoscape, dagre, elkjs, KaTeX and Langium.",
+   "folders": ["Mermaid"]
+  },
+  {
+   "name": "PlantUML",
+   "main": "@plantuml/core",
+   "summary": "PlantUML draws PlantUML diagrams. The app contains its official JavaScript build, Graphviz compiled to WebAssembly by Viz.js, Smetana, and the standard library, themes and icons.",
+   "folders": ["PlantUML"]
+  },
+  {
+   "name": "Milkdown and ProseMirror",
+   "main": "@milkdown/crepe",
+   "summary": "Milkdown is the editor of Markdown documents. It is built on ProseMirror.",
+   "packages": ["@milkdown/*", "prosemirror-*", "orderedmap", "rope-sequence", "@floating-ui/*", "@vue/*", "@ocavue/utils", "clsx", "nanoid"]
+  },
+  {
+   "name": "CodeMirror",
+   "main": "@codemirror/view",
+   "url": "https://codemirror.net",
+   "summary": "CodeMirror is the source editor of diagrams and the code block editor of Markdown documents. Lezer parses the code for highlighting.",
+   "packages": ["codemirror", "@codemirror/*", "@lezer/*", "style-mod", "crelt", "w3c-keyname", "@marijn/find-cluster-break"]
+  },
+  {
+   "name": "unified, remark and micromark",
+   "main": "unified",
+   "url": "https://unifiedjs.com",
+   "summary": "These packages read and write Markdown in the editor, and turn it into HTML for document export and Quick Look.",
+   "packages": ["unified", "remark-*", "micromark", "micromark-*", "mdast-*", "hast-*", "unist-*", "vfile", "vfile-*", "bail", "trough", "extend", "is-plain-obj", "ccount", "character-*", "comma-separated-tokens", "space-separated-tokens", "property-information", "html-void-elements", "stringify-entities", "trim-lines", "zwitch", "longest-streak", "markdown-table", "decode-named-character-reference", "devlop", "escape-string-regexp", "@ungap/structured-clone"]
+  },
+  {
+   "name": "pandoc",
+   "main": "pandoc",
+   "summary": "pandoc converts documents to Word and OpenDocument. The App Store version does not include it.",
+   "folders": ["Pandoc"]
+  },
+  {
+   "name": "DOMPurify",
+   "main": "dompurify",
+   "summary": "DOMPurify removes scripts and other unsafe parts from HTML before Mermaid and the Markdown editor show it.",
+   "packages": ["dompurify"]
+  }
+ ],
  "stdlib": {
   "c4": {
    "name": "C4-PlantUML",

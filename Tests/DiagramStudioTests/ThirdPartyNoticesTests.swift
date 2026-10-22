@@ -78,6 +78,137 @@ struct ThirdPartyNoticesTests {
         #expect(ThirdPartyNotices.filter(notices, query: "no such component").isEmpty)
     }
 
+    /// Every component is in one group, each group names its main component,
+    /// and each group lists every licence text of its components once.
+    @Test func groupsComponentsByWhatShips() throws {
+        let catalog = try ThirdPartyNotices.catalog()
+        #expect(catalog.groups.map(\.name) == ["Mermaid", "PlantUML", "Milkdown and ProseMirror", "CodeMirror", "unified, remark and micromark", "pandoc", "DOMPurify"]
+            || !PandocEngine.isBundled)
+        let grouped = catalog.groups.flatMap(\.components)
+        #expect(grouped.count == catalog.notices.count && Set(grouped) == Set(catalog.notices.map(\.name)))
+        for group in catalog.groups {
+            #expect(catalog.notices(in: group).allSatisfy { $0.group == group.name }, "\(group.name)")
+            #expect(group.main.map { group.components.contains($0) } == true, "\(group.name) has no main component")
+            #expect(group.projectURL != nil, "\(group.name)")
+            let licensed = group.licenses.flatMap(\.components)
+            #expect(licensed.count == Set(licensed).count, "\(group.name) lists a component twice")
+            #expect(Set(licensed) == Set(catalog.notices(in: group).filter { !$0.licenseText.isEmpty }.map(\.name)), "\(group.name)")
+            #expect(Set(group.licenses.map(\.text)).count == group.licenses.count, "\(group.name) repeats a text")
+        }
+        let mermaid = try #require(catalog.groups.first { $0.name == "Mermaid" })
+        #expect(["d3-shape", "elkjs", "cytoscape", "@mermaid-js/parser"].allSatisfy { mermaid.components.contains($0) })
+        #expect(catalog.version(of: mermaid) == catalog.notice(named: "mermaid")?.version)
+        // The 23 MIT texts of the Mermaid bundle that differ only in their
+        // copyright lines show once, and their copyright lines show apart.
+        let mit = try #require(mermaid.licenses.first { $0.license == "MIT" })
+        #expect(mit.components.count > 10 && !mit.text.contains("Copyright (c)"))
+        #expect(catalog.copyright(of: mit.components).count >= mit.components.count / 2)
+        let plantUML = try #require(catalog.groups.first { $0.name == "PlantUML" })
+        #expect(["@plantuml/core", "Graphviz", "Viz.js", "Smetana", "C4-PlantUML"].allSatisfy { plantUML.components.contains($0) })
+        #expect(catalog.groups.first { $0.name == "CodeMirror" }?.components.contains("@lezer/highlight") == true)
+        #expect(catalog.groups.first { $0.name == "Milkdown and ProseMirror" }?.components.contains("prosemirror-view") == true)
+        #expect(catalog.licenses(of: mermaid).first == "ISC")
+    }
+
+    /// Without the Pandoc folder the pandoc group is left out too.
+    @Test func leavesOutGroupsThatAreNotBundled() throws {
+        let resources = FileManager.default.temporaryDirectory.appendingPathComponent("notices-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: resources.appendingPathComponent("Mermaid"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: resources) }
+        let catalog = try ThirdPartyNotices.catalog(resources: resources)
+        #expect(catalog.groups.map(\.name) == ["Mermaid", "DOMPurify"])
+        #expect(catalog.groups.allSatisfy { group in group.licenses.allSatisfy { $0.components.allSatisfy { catalog.notice(named: $0) != nil } } })
+    }
+
+    @Test func searchShowsGroupsWithTheirMatches() throws {
+        let catalog = try ThirdPartyNotices.catalog()
+        #expect(catalog.filtered("").count == catalog.groups.count)
+        let graphviz = catalog.filtered(" graphviz")
+        #expect(graphviz.map(\.group.name) == ["PlantUML"] && graphviz.first?.notices.map(\.name) == ["Graphviz"])
+        // A group's name shows all its components.
+        let codeMirror = catalog.filtered("CodeMirror")
+        #expect(codeMirror.first { $0.group.name == "CodeMirror" }?.notices.count == catalog.groups.first { $0.name == "CodeMirror" }?.components.count)
+        #expect(catalog.filtered("no such component").isEmpty)
+    }
+
+    @Test func reflowsHardWrappedLicences() {
+        let mit = """
+        MIT License
+
+        Permission is hereby granted, free of charge, to any person obtaining a copy
+        of this software and associated documentation files (the "Software"), to deal
+        in the Software without restriction, including without limitation the rights
+        to use, copy, modify, merge, publish, distribute, sublicense, and/or sell non-
+        exclusive copies.
+
+        The above copyright notice shall be included in all copies.
+        """
+        let paragraphs = LicenseText.paragraphs(mit)
+        #expect(paragraphs.map(\.lines.count) == [1, 1, 1])
+        #expect(paragraphs[1].lines[0].hasPrefix("Permission is hereby granted, free of charge, to any person obtaining a copy of this software"))
+        #expect(paragraphs[1].lines[0].hasSuffix("sell non-exclusive copies."))
+        #expect(paragraphs.allSatisfy { $0.startsBlock })
+    }
+
+    @Test func keepsListsTitlesAndLayout() {
+        let text = """
+        \t\t    GNU GENERAL PUBLIC LICENSE
+        \t\t       Version 2, June 1991
+
+        Redistribution and use in source and binary forms, with or without
+        modification, are permitted provided that the following conditions are met:
+        1. Redistributions of source code must retain the above copyright notice,
+           this list of conditions and the following disclaimer.
+        2. Redistributions in binary form must reproduce the above copyright
+           notice.
+
+        Name          Version     License
+        foo           1.0         MIT
+        bar           2.0         ISC
+
+        John Doe
+        1 Main Street
+        Springfield
+        """
+        let paragraphs = LicenseText.paragraphs(text)
+        #expect(paragraphs.map(\.kind) == [.title, .title, .text, .listItem, .listItem, .preformatted, .text])
+        #expect(paragraphs[0].lines == ["GNU GENERAL PUBLIC LICENSE"])
+        #expect(paragraphs[3].lines == ["1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer."])
+        #expect(paragraphs[3].indent == 0 && !paragraphs[3].startsBlock)
+        #expect(paragraphs[5].lines[1] == "foo           1.0         MIT")
+        // Short lines, such as an address, keep their breaks.
+        #expect(paragraphs[6].lines == ["John Doe", "1 Main Street", "Springfield"])
+    }
+
+    /// Licences written in Markdown, such as the EPL of elkjs, lose their
+    /// marks, and a list with spaces after its markers is no table.
+    @Test func readsMarkdownLicences() {
+        let text = """
+        ## 1. DEFINITIONS
+
+        -   a\\) in the case of the initial Contributor, the initial content
+            Distributed under this Agreement, and
+        -   b\\) in the case of each subsequent Contributor:
+        """
+        let paragraphs = LicenseText.paragraphs(text)
+        #expect(paragraphs.map(\.kind) == [.title, .listItem, .listItem])
+        #expect(paragraphs[0].lines == ["1. DEFINITIONS"])
+        #expect(paragraphs[1].lines == ["-   a) in the case of the initial Contributor, the initial content Distributed under this Agreement, and"])
+    }
+
+    /// Real licence texts become far fewer lines, and keep all their words.
+    @Test func reflowsTheBundledLicences() throws {
+        for name in ["pandoc", "Graphviz", "mermaid", "@codemirror/view"] {
+            guard let notice = notices.first(where: { $0.name == name }) else { continue }
+            let paragraphs = LicenseText.paragraphs(notice.licenseText)
+            let lines = paragraphs.reduce(0) { $0 + $1.lines.count }
+            #expect(lines * 2 < notice.licenseText.split(separator: "\n").count, "\(name): \(lines) lines")
+            let words = { (text: String) in text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+            #expect(words(paragraphs.flatMap(\.lines).joined(separator: " ")).replacingOccurrences(of: "- ", with: "-")
+                == words(notice.licenseText.replacingOccurrences(of: #"(?m)^\s*#+\s"#, with: "", options: .regularExpression)).replacingOccurrences(of: "- ", with: "-"), "\(name)")
+        }
+    }
+
     @Test func failsForAMissingOrBrokenFile() throws {
         #expect(throws: (any Error).self) { try ThirdPartyNotices.load(from: nil) }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("notices-\(UUID().uuidString).json")

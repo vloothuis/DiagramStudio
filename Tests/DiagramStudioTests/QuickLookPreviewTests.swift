@@ -137,6 +137,25 @@ struct QuickLookPreviewTests {
         }
     }
 
+    @Test func readsTheSizeOfADiagram() async throws {
+        let fixtures = Self.packageDirectory.appendingPathComponent("Tests/DiagramStudioTests/Fixtures")
+        let plantUML = try QuickLookPreview.size(ofSVG: String(contentsOf: fixtures.appendingPathComponent("plantuml-sequence.svg"), encoding: .utf8))
+        #expect(plantUML?.width == 319 && plantUML?.height == 397)
+        let mermaid = try QuickLookPreview.size(ofSVG: String(contentsOf: fixtures.appendingPathComponent("mermaid-flowchart.svg"), encoding: .utf8))
+        #expect(mermaid?.width == 638 && mermaid?.height == 220)
+        // A size in percent takes the view box's aspect ratio.
+        let percent = QuickLookPreview.size(ofSVG: #"<svg width="100%" style="max-width: 300px" viewBox="0 0 300 150" height='75'>"#)
+        #expect(percent?.width == 150 && percent?.height == 75)
+        #expect(QuickLookPreview.size(ofSVG: #"<svg viewBox="-5,-5 40 20">"#)?.width == 40)
+        for bad in [#"<svg width="100%" height="100%">"#, #"<svg width="0" height="0">"#, #"<svg viewBox="0 0 x 2">"#, "<html>", ""] {
+            #expect(QuickLookPreview.size(ofSVG: bad) == nil, "\(bad)")
+        }
+        // The style gets numbers only, so an attribute cannot add CSS.
+        let html = await Self.preview(["mermaid light": .svg(#"<svg xmlns="http://www.w3.org/2000/svg" width="40;x:url(y)" viewBox="0 0 40 20"/>"#)])
+            .html(source: "x", kind: .mermaid, title: "a.mmd")
+        #expect(html.contains(#"style="--width: 40.0; --height: 20.0""#))
+    }
+
     @Test func extensionSupportsTheAppsDocumentTypes() throws {
         let url = Self.packageDirectory.appendingPathComponent("Resources/QuickLook/Info.plist")
         let plist = try #require(try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any])
