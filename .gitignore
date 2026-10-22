@@ -11,3 +11,4 @@ Diagram Studio Debug App Store.app/
 Sources/DiagramStudioCore/Resources/Pandoc/pandoc.wasm
 dist/
 .ignored/
+Resources/AppIcon.icon/Assets/

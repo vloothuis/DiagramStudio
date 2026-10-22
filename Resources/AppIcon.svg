@@ -18,6 +18,11 @@
     Every connector is 32 px wide and bends with a radius of 48 at its
     centre line. The drawing spans 224 to 803 across and 224 to 800 down,
     so it is centred on the canvas.
+
+    The groups "connectors" and "shapes" are also the two layers of the
+    Icon Composer icon, Resources/AppIcon.icon, which macOS 26 uses for its
+    dark, tinted and clear icons. Scripts/make-icon-layers.swift copies
+    them without their shadows, which the system draws there.
   -->
   <defs>
     <linearGradient id="background" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
@@ -68,14 +73,14 @@
 
   <g clip-path="url(#bodyClip)">
     <!-- Connectors. Their ends sit under the shapes. -->
-    <g fill="none" stroke-width="32" filter="url(#lineShadow)">
+    <g id="connectors" fill="none" stroke-width="32" filter="url(#lineShadow)">
       <path d="M400 320 H464 A48 48 0 0 1 512 368 V400 A48 48 0 0 0 560 448 H640" stroke="url(#warmLine)"/>
       <path d="M320 528 A48 48 0 0 0 368 576 H432 A48 48 0 0 1 480 624 V656 A48 48 0 0 0 528 704 H640" stroke="url(#branch)"/>
       <path d="M320 400 V640" stroke="url(#trunk)"/>
     </g>
 
     <!-- Shapes. -->
-    <g filter="url(#shapeShadow)">
+    <g id="shapes" filter="url(#shapeShadow)">
       <circle cx="320" cy="320" r="96" fill="url(#warm)"/>
       <circle cx="320" cy="704" r="96" fill="url(#cool)"/>
       <rect x="608" y="352" width="192" height="192" rx="32" fill="url(#cool)"/>

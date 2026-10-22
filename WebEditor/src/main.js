@@ -180,6 +180,12 @@ function sourceEditorState(source, selection) {
         reportUndoState(undoNames.state(undoDepth(update.state), redoDepth(update.state)))
       }),
       EditorView.theme({ '&': { height: '100%', fontSize: '13px' }, '.cm-scroller': { overflow: 'auto', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' } }),
+      // The selection has the system's highlight colour, and is grey while
+      // the editor does not have the focus; the app sets the colour. See
+      // SystemColors.swift.
+      EditorView.theme({
+        '.cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': { background: 'var(--system-selection, Highlight)' },
+      }),
     ],
   })
 }

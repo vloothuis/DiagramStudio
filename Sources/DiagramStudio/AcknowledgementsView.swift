@@ -397,6 +397,6 @@ struct AcknowledgementsButton: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("Acknowledgements…") { openWindow(id: AcknowledgementsView.windowID) }
+        Button("Acknowledgements…", systemImage: "text.book.closed") { openWindow(id: AcknowledgementsView.windowID) }
     }
 }
