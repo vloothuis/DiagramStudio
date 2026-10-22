@@ -97,6 +97,29 @@ pages="$help/Contents/Resources/en.lproj"
 hiutil -I corespotlight -C -a -s en -f "$(dirname "$iconset")/DiagramStudio.cshelpindex" "$pages"
 mv "$(dirname "$iconset")/DiagramStudio.cshelpindex" "$pages/DiagramStudio.cshelpindex"
 
+# The localised text. SwiftPM leaves String Catalogs out of an executable's
+# bundle, so the script compiles them to .strings and .stringsdict files in
+# the app's .lproj folders: Localizable for the app's text, InfoPlist for the
+# document kinds and the copyright line, and ServicesMenu for the Services
+# items. The Quick Look extension gets Localizable too. A debug build also
+# gets the pseudo-language en-XA; see README.md.
+strings="$(dirname "$iconset")/strings"
+mkdir -p "$strings"
+rm -rf "$app/Contents/Resources/"*.lproj "$appex/Contents/Resources/"*.lproj
+mkdir -p "$app/Contents/Resources/en.lproj" "$appex/Contents/Resources/en.lproj"
+catalogs=Resources
+if [[ "$configuration" == debug ]]; then
+  swiftc -O Scripts/pseudo-localize.swift -o "$strings/pseudo-localize"
+  for table in Localizable InfoPlist ServicesMenu; do
+    "$strings/pseudo-localize" "Resources/$table.xcstrings" "$strings/$table.xcstrings"
+  done
+  catalogs="$strings"
+fi
+for table in Localizable InfoPlist ServicesMenu; do
+  xcrun xcstringstool compile "$catalogs/$table.xcstrings" --output-directory "$app/Contents/Resources"
+done
+xcrun xcstringstool compile "$catalogs/Localizable.xcstrings" --output-directory "$appex/Contents/Resources"
+
 # The one source of the version. The app and the extension get the same
 # version and build number. Raise the build number for each release.
 # The About panel shows them as "Version 0.1.0 (1)".
@@ -123,6 +146,13 @@ if [[ "$configuration" == debug ]]; then
   for ((index = 0; index < services; index++)); do
     title="$(/usr/libexec/PlistBuddy -c "Print :NSServices:$index:NSMenuItem:default" "$app/Contents/Info.plist")"
     /usr/libexec/PlistBuddy -c "Set :NSServices:$index:NSMenuItem:default $title (Debug)" "$app/Contents/Info.plist"
+    # Their translations are found by the new titles.
+    for menu in "$app/Contents/Resources/"*.lproj/ServicesMenu.strings; do
+      [[ -f "$menu" ]] || continue
+      translation="$(plutil -extract "$title" raw "$menu")"
+      plutil -remove "$title" "$menu"
+      plutil -insert "$title (Debug)" -string "$translation (Debug)" "$menu"
+    done
   done
   # The debug build's URL scheme opens its own Acknowledgements window.
   /usr/libexec/PlistBuddy -c "Set :CFBundleURLTypes:0:CFBundleURLName $identifier.debug" "$app/Contents/Info.plist"

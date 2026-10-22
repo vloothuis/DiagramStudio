@@ -37,5 +37,5 @@ enum AccessibilityAnnouncer {
 /// editor pages, as ⌘+ does in Safari.
 enum EditorTextSize {
     static let key = "editorTextSize"
-    static let sizes: [(name: String, scale: Double)] = [("Default", 1), ("Large", 1.25), ("Larger", 1.5), ("Largest", 2)]
+    static let sizes: [(name: LocalizedStringResource, scale: Double)] = [("Default", 1), ("Large", 1.25), ("Larger", 1.5), ("Largest", 2)]
 }

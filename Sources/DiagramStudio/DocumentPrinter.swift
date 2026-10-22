@@ -57,7 +57,7 @@ final class DocumentPrinter {
             let html = try await HTMLDocumentExporter(registry: registry).html(markdown: markdown, baseDirectory: baseDirectory, title: title)
             return try await HTMLPrinter().print(html, info: info, window: window, configure: configure)
         case .diagram(let diagram):
-            guard let renderer = registry.renderer(for: diagram.renderer) else { throw RendererError.renderFailed("The \(diagram.renderer) renderer is not available.") }
+            guard let renderer = registry.renderer(for: diagram.renderer) else { throw RendererError.renderFailed(String(localized: "The \(diagram.renderer) renderer is not available.")) }
             let view = try DiagramPrintView(pdf: try await renderer.renderPDF(diagram.source, folder: diagram.folder), info: info)
             let operation = NSPrintOperation(view: view, printInfo: info)
             configure(operation)
@@ -100,7 +100,7 @@ final class DiagramPrintView: NSView {
 
     init(pdf: Data, info: NSPrintInfo) throws {
         guard let provider = CGDataProvider(data: pdf as CFData), let page = CGPDFDocument(provider)?.page(at: 1) else {
-            throw RendererError.renderFailed("The diagram could not be prepared for printing.")
+            throw RendererError.renderFailed(String(localized: "The diagram could not be prepared for printing."))
         }
         self.page = page
         super.init(frame: NSRect(origin: .zero, size: Self.printableSize(info)))
@@ -154,16 +154,16 @@ final class DiagramPrintView: NSView {
 final class DiagramPrintOptions: NSViewController, NSPrintPanelAccessorizing {
     @objc dynamic var fitsToPage = true { didSet { onChange(fitsToPage) } }
     var onChange: (Bool) -> Void = { _ in }
-    private static let titles = ["Fit to Page", "Actual Size"]
+    private static let titles = [String(localized: "Fit to Page"), String(localized: "Actual Size")]
 
     override func loadView() {
-        title = "Diagram"
+        title = String(localized: "Diagram")
         let popUp = NSPopUpButton(frame: .zero, pullsDown: false)
         popUp.addItems(withTitles: Self.titles)
         popUp.selectItem(at: fitsToPage ? 0 : 1)
         popUp.target = self
         popUp.action = #selector(sizeChanged(_:))
-        let row = NSStackView(views: [NSTextField(labelWithString: "Diagram size:"), popUp])
+        let row = NSStackView(views: [NSTextField(labelWithString: String(localized: "Diagram size:")), popUp])
         row.edgeInsets = NSEdgeInsets(top: 12, left: 20, bottom: 12, right: 20)
         view = row
     }
@@ -173,7 +173,7 @@ final class DiagramPrintOptions: NSViewController, NSPrintPanelAccessorizing {
     }
 
     func localizedSummaryItems() -> [[NSPrintPanel.AccessorySummaryKey: String]] {
-        [[.itemName: "Diagram Size", .itemDescription: Self.titles[fitsToPage ? 0 : 1]]]
+        [[.itemName: String(localized: "Diagram Size"), .itemDescription: Self.titles[fitsToPage ? 0 : 1]]]
     }
 
     func keyPathsForValuesAffectingPreview() -> Set<String> { ["fitsToPage"] }

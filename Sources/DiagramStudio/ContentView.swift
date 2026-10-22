@@ -89,7 +89,10 @@ struct ContentView: View {
         // without the focus moving to them.
         .onChange(of: model.error) { _, error in
             guard !model.isMarkdownDocument else { return }
-            if let error { announce("Preview unavailable. " + (model.errorLine.map { "Render error on line \($0)." } ?? error), about: "preview") }
+            if let error {
+                let detail = model.errorLine.map { String(localized: "Render error on line \($0).") } ?? error
+                announce(String(localized: "Preview unavailable. \(detail)"), about: "preview")
+            }
             else { AccessibilityAnnouncer.clear(announcementSubject("preview")) }
         }
         .onChange(of: copier.status) { _, status in
@@ -129,7 +132,8 @@ struct ContentView: View {
                         model.markdownChanged(value, isUndoOrRedo: isUndoOrRedo)
                     }, onDiagramFocus: { id in focusDiagram(id) }, onDiagramBlur: { model.clearDiagramFocus() }, onDiagramRenderFailure: { id, message, line in
                         model.diagramRenderFailed(id, message: message, line: line)
-                        announce("Diagram \(id + 1) could not be rendered. " + (line.map { "Error on line \($0)." } ?? message), about: "diagram \(id)")
+                        let detail = line.map { String(localized: "Error on line \($0).") } ?? message
+                        announce(String(localized: "Diagram \(id + 1) could not be rendered. \(detail)"), about: "diagram \(id)")
                     }, onDiagramRendered: { AccessibilityAnnouncer.clear(announcementSubject("diagram \($0)")) }, textScale: editorTextSize, onOutlineSection: { outlineSection = $0 }, onDiagramCopy: { [model] diagram, format in copyDiagram(diagram.in(model.includeFolder), as: format) }, makeDrag: { [model] diagram, index, current in
                         DiagramDrag.make(diagram.in(model.includeFolder), fileName: DiagramDragName.forMarkdownDiagram(diagram, index: index, fileURL: model.fileURL), registry: model.registry, reusing: current)
                     }, onViewState: { editorViewState = $0 }, onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
@@ -137,7 +141,7 @@ struct ContentView: View {
             } else {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
-                    paneHeader("SOURCE", detail: model.fileURL?.lastPathComponent ?? (model.document.kind == .mermaid ? "Untitled.mmd" : "Untitled.puml"))
+                    paneHeader(String(localized: "Source"), detail: model.fileURL?.lastPathComponent ?? String(localized: "Untitled") + (model.document.kind == .mermaid ? ".mmd" : ".puml"))
                     SourceCodeEditor(text: model.source, historyID: model.historyID, language: model.selectedRenderer, diagnostic: model.sourceDiagnostic, viewState: editorViewState, onViewState: { editorViewState = $0 }, textScale: editorTextSize) { text, isUndoOrRedo in
                         model.editSource(text, isUndoOrRedo: isUndoOrRedo)
                     }
@@ -153,7 +157,7 @@ struct ContentView: View {
                     if let error = model.error {
                         ContentUnavailableView("Preview unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
                     } else if !model.svg.isEmpty {
-                        SVGPreview(svg: model.svg, description: model.previewDescription?.text ?? "Diagram", zoom: Binding(get: { CGFloat(previewZoom) }, set: { previewZoom = $0 }), fitScale: $previewFitScale, makeDrag: { [model] current in
+                        SVGPreview(svg: model.svg, description: model.previewDescription?.text ?? String(localized: "Diagram"), zoom: Binding(get: { CGFloat(previewZoom) }, set: { previewZoom = $0 }), fitScale: $previewFitScale, makeDrag: { [model] current in
                             let diagram = model.copyableDiagram
                             return DiagramDrag.make(diagram, fileName: diagram.map { DiagramDragName.forFile($0, fileURL: model.fileURL) } ?? "", registry: model.registry, reusing: current)
                         }) { format in copyDiagram(model.copyableDiagram, as: format) }
@@ -199,7 +203,7 @@ struct ContentView: View {
             if item.kind == .diagram {
                 Label(item.title, systemImage: "point.3.connected.trianglepath.dotted")
             } else {
-                Text(item.title.isEmpty ? "Untitled Heading" : item.title)
+                Text(item.title.isEmpty ? String(localized: "Untitled Heading") : item.title)
                     .fontWeight(isTopLevel ? .semibold : .regular)
             }
         }
@@ -208,7 +212,7 @@ struct ContentView: View {
         // VoiceOver reads the kind after the title, such as "Heading level 2"
         // or "Diagram, Mermaid flowchart".
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(item.title.isEmpty ? "Untitled Heading" : item.title)
+        .accessibilityLabel(item.title.isEmpty ? String(localized: "Untitled Heading") : item.title)
         .accessibilityValue(outlineRowValue(item))
         .contextMenu {
             if item.kind == .diagram, let diagram = model.markdownDiagram(item.index) {
@@ -221,9 +225,9 @@ struct ContentView: View {
     }
 
     private func outlineRowValue(_ item: MarkdownOutlineItem) -> String {
-        guard item.kind == .diagram else { return "Heading level \(item.level)" }
-        guard let diagram = model.markdownDiagram(item.index) else { return "Diagram" }
-        return "Diagram, " + DiagramDescription.kind(source: diagram.source, renderer: diagram.renderer)
+        guard item.kind == .diagram else { return String(localized: "Heading level \(item.level)") }
+        guard let diagram = model.markdownDiagram(item.index) else { return String(localized: "Diagram") }
+        return String(localized: "Diagram, \(DiagramDescription.kind(source: diagram.source, renderer: diagram.renderer))")
     }
 
     /// Asks VoiceOver to read a message about a subject of this window.
@@ -242,10 +246,10 @@ struct ContentView: View {
     /// Prints the document with the print panel as a sheet on this window.
     private func printDocument() {
         guard let window = hostWindow.window, let content = model.printContent else { return }
-        let title = hostWindow.document?.displayName ?? model.fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled"
+        let title = hostWindow.document?.displayName ?? model.fileURL?.deletingPathExtension().lastPathComponent ?? String(localized: "Untitled")
         Task {
             do { try await printer.print(content, title: title, on: window, registry: model.registry) }
-            catch { printError = "Could not print: \(error.localizedDescription)" }
+            catch { printError = String(localized: "Could not print: \(error.localizedDescription)") }
         }
     }
 
@@ -265,7 +269,7 @@ struct ContentView: View {
     private var statusBar: some View {
         let error = model.error, svg = model.svg, isMarkdownDocument = model.isMarkdownDocument, markdownRendering = model.markdownRendering
         // The preview and the source editor show the full message of a render error.
-        let errorStatus = model.errorLine.map { "Render error on line \($0)" } ?? error
+        let errorStatus = model.errorLine.map { String(localized: "Render error on line \($0)") } ?? error
         let isReady = error == nil && (!svg.isEmpty || isMarkdownDocument && !markdownRendering)
         return HStack {
             // With Differentiate Without Color the state also has a shape.
@@ -278,7 +282,8 @@ struct ContentView: View {
                 }
             }
             .accessibilityHidden(true)
-            Text(errorStatus ?? (isMarkdownDocument ? (markdownRendering ? "Rendering diagrams…" : "Markdown document ready") : (!svg.isEmpty ? "Rendered locally" : "Rendering…")))
+            Text(errorStatus ?? (isMarkdownDocument ? (markdownRendering ? String(localized: "Rendering diagrams…") : String(localized: "Markdown document ready"))
+                : (!svg.isEmpty ? String(localized: "Rendered locally") : String(localized: "Rendering…"))))
                 .lineLimit(1).truncationMode(.middle)
             Spacer()
             copyStatus
@@ -365,7 +370,7 @@ struct ContentView: View {
         Group {
             if let block = model.focusedDiagram {
                 VStack(alignment: .leading, spacing: 0) {
-                    paneHeader("DIAGRAM SOURCE", detail: "Diagram \(block.id + 1) · \(model.fileURL?.lastPathComponent ?? "Markdown")")
+                    paneHeader(String(localized: "Diagram Source"), detail: String(localized: "Diagram \(block.id + 1) · \(model.fileURL?.lastPathComponent ?? String(localized: "Markdown"))"))
                     if let markdownDiagramError = model.markdownDiagramError {
                         Label(markdownDiagramError, systemImage: "exclamationmark.triangle.fill")
                             .font(.system(size: 12))
@@ -472,6 +477,8 @@ struct ContentView: View {
                     Label(DocumentToolbarItem.table.title, systemImage: DocumentToolbarItem.table.symbol)
                 }
                 .help(DocumentToolbarItem.table.help)
+                // A menu takes its VoiceOver name from the symbol otherwise.
+                .accessibilityLabel(DocumentToolbarItem.table.title)
                 .accessibilityValue(markdownFormatState.inTable ? "In a table" : "")
                 .disabled(!canFormat)
             }
@@ -532,6 +539,8 @@ struct ContentView: View {
                 Label(DocumentToolbarItem.insertDiagram.title, systemImage: DocumentToolbarItem.insertDiagram.symbol)
             }
             .help(DocumentToolbarItem.insertDiagram.help)
+            // A menu takes its VoiceOver name from the symbol otherwise.
+            .accessibilityLabel(DocumentToolbarItem.insertDiagram.title)
             .disabled(!canFormat)
         }
         toolbarItem(.insertPlantUML) { toolbarButton(.insertPlantUML) { sendMarkdownCommand("insertPlantUML") }.disabled(!canFormat) }
@@ -595,6 +604,8 @@ struct ContentView: View {
                 Label(DocumentToolbarItem.export.title, systemImage: DocumentToolbarItem.export.symbol)
             }
             .help(DocumentToolbarItem.export.help)
+            // A menu takes its VoiceOver name from the symbol otherwise.
+            .accessibilityLabel(DocumentToolbarItem.export.title)
         }
     }
 
@@ -615,6 +626,8 @@ struct ContentView: View {
                 Label(DocumentToolbarItem.share.title, systemImage: DocumentToolbarItem.share.symbol)
             }
             .help(DocumentToolbarItem.share.help)
+            // A menu takes its VoiceOver name from the symbol otherwise.
+            .accessibilityLabel(DocumentToolbarItem.share.title)
             .disabled(!DiagramShare.Item.available.contains(where: actions.canShare))
         }
     }
@@ -622,13 +635,13 @@ struct ContentView: View {
     private func sendMarkdownCommand(_ command: String, payload: String = "") {
         if command == "link" {
             let alert = NSAlert()
-            alert.messageText = "Add Link"
-            alert.informativeText = "Enter the link address."
+            alert.messageText = String(localized: "Add Link")
+            alert.informativeText = String(localized: "Enter the link address.")
             let field = NSTextField(string: "https://")
             field.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
             alert.accessoryView = field
-            alert.addButton(withTitle: "Add Link")
-            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: String(localized: "Add Link"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
             guard alert.runModal() == .alertFirstButtonReturn else { return }
             markdownCommandPayload = field.stringValue
         } else {
@@ -638,23 +651,24 @@ struct ContentView: View {
         markdownCommandSequence += 1
     }
 
+    /// The header of a pane. The title shows in capitals.
     private func paneHeader(_ title: String, detail: String) -> some View {
         HStack {
-            Text(title).font(.system(size: 10, weight: .semibold, design: .rounded)).tracking(1.2)
+            Text(title).textCase(.uppercase).font(.system(size: 10, weight: .semibold, design: .rounded)).tracking(1.2)
             Spacer()
             Text(detail).font(.system(size: 10)).foregroundStyle(.secondary)
         }.padding(.horizontal, 14).padding(.vertical, 9).background(.quaternary.opacity(0.35))
         // VoiceOver reads the header as one heading, such as "Source, Login.puml",
         // and not the capitals letter by letter.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title.capitalized), \(detail)")
+        .accessibilityLabel("\(title), \(detail)")
         .accessibilityAddTraits(.isHeader)
     }
 
     private var previewHeader: some View {
         HStack(spacing: 7) {
             HStack(spacing: 7) {
-                Text("PREVIEW").font(.system(size: 10, weight: .semibold, design: .rounded)).tracking(1.2)
+                Text("Preview").textCase(.uppercase).font(.system(size: 10, weight: .semibold, design: .rounded)).tracking(1.2)
                 Text(model.error == nil ? "Live" : "Error").font(.system(size: 10)).foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .ignore)
@@ -719,7 +733,7 @@ struct HostingWindowReader: NSViewRepresentable {
 struct SVGPreview: NSViewRepresentable {
     let svg: String
     /// What VoiceOver reads for the diagram; see `DiagramDescription`.
-    var description = "Diagram"
+    var description = String(localized: "Diagram")
     @Binding var zoom: CGFloat
     /// The scale that the page fitted the diagram to, which it reports.
     @Binding var fitScale: CGFloat
@@ -765,7 +779,7 @@ struct SVGPreview: NSViewRepresentable {
         weak var previewView: DiagramMenuWebView?
         var makeDrag: (DiagramDrag?) -> DiagramDrag? = { _ in nil }
         private var isLoaded = false
-        private var desired: (svg: String, zoom: CGFloat, description: String) = ("", 0, "Diagram")
+        private var desired: (svg: String, zoom: CGFloat, description: String) = ("", 0, String(localized: "Diagram"))
         /// What the page shows, so the same SVG is not sent again.
         private var shown: (svg: String, zoom: CGFloat, description: String)?
 

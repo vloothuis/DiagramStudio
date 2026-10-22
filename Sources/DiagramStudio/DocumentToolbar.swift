@@ -52,28 +52,28 @@ enum DocumentToolbarItem: String, CaseIterable {
     /// VoiceOver.
     var title: String {
         switch self {
-        case .renderer: "Renderer"
-        case .zoom: "Zoom"
-        case .textStyle: "Text Style"
-        case .bold: "Bold"
-        case .italic: "Italic"
-        case .strikethrough: "Strikethrough"
-        case .inlineCode: "Inline Code"
-        case .link: "Link"
-        case .bulletList: "Bulleted List"
-        case .numberedList: "Numbered List"
-        case .taskList: "Task List"
-        case .quote: "Block Quote"
-        case .table: "Table"
-        case .horizontalRule: "Horizontal Rule"
-        case .insertDiagram: "Insert Diagram"
-        case .insertPlantUML: "PlantUML"
-        case .insertMermaid: "Mermaid"
-        case .inspector: "Inspector"
-        case .copyDiagram: "Copy Diagram"
-        case .export: "Export"
-        case .print: "Print"
-        case .share: "Share"
+        case .renderer: String(localized: "Renderer")
+        case .zoom: String(localized: "Zoom")
+        case .textStyle: String(localized: "Text Style")
+        case .bold: String(localized: "Bold")
+        case .italic: String(localized: "Italic")
+        case .strikethrough: String(localized: "Strikethrough")
+        case .inlineCode: String(localized: "Inline Code")
+        case .link: String(localized: "Link")
+        case .bulletList: String(localized: "Bulleted List")
+        case .numberedList: String(localized: "Numbered List")
+        case .taskList: String(localized: "Task List")
+        case .quote: String(localized: "Block Quote")
+        case .table: String(localized: "Table")
+        case .horizontalRule: String(localized: "Horizontal Rule")
+        case .insertDiagram: String(localized: "Insert Diagram")
+        case .insertPlantUML: String(localized: "PlantUML")
+        case .insertMermaid: String(localized: "Mermaid")
+        case .inspector: String(localized: "Inspector")
+        case .copyDiagram: String(localized: "Copy Diagram")
+        case .export: String(localized: "Export")
+        case .print: String(localized: "Print")
+        case .share: String(localized: "Share")
         }
     }
 
@@ -107,25 +107,25 @@ enum DocumentToolbarItem: String, CaseIterable {
     /// The tooltip.
     var help: String {
         switch self {
-        case .renderer: "Choose the engine that renders the diagram"
-        case .zoom: "Zoom the preview out or in"
-        case .textStyle: "Text style"
+        case .renderer: String(localized: "Choose the engine that renders the diagram")
+        case .zoom: String(localized: "Zoom the preview out or in")
+        case .textStyle: String(localized: "Text style")
         case .bold, .italic, .strikethrough, .link: title
-        case .inlineCode: "Inline code"
-        case .bulletList: "Bulleted list"
-        case .numberedList: "Numbered list"
-        case .taskList: "Task list"
-        case .quote: "Block quote"
-        case .table: "Insert or edit a GFM table"
-        case .horizontalRule: "Horizontal rule"
-        case .insertDiagram: "Insert a ready-to-render diagram"
-        case .insertPlantUML: "Insert a ready-to-render PlantUML diagram"
-        case .insertMermaid: "Insert a ready-to-render Mermaid diagram"
-        case .inspector: "Show or hide the inspector"
-        case .copyDiagram: "Copy the diagram as an image"
-        case .export: "Export the diagram or the document"
-        case .print: "Print the document"
-        case .share: "Share the document or the diagram"
+        case .inlineCode: String(localized: "Inline code")
+        case .bulletList: String(localized: "Bulleted list")
+        case .numberedList: String(localized: "Numbered list")
+        case .taskList: String(localized: "Task list")
+        case .quote: String(localized: "Block quote")
+        case .table: String(localized: "Insert or edit a GFM table")
+        case .horizontalRule: String(localized: "Horizontal rule")
+        case .insertDiagram: String(localized: "Insert a ready-to-render diagram")
+        case .insertPlantUML: String(localized: "Insert a ready-to-render PlantUML diagram")
+        case .insertMermaid: String(localized: "Insert a ready-to-render Mermaid diagram")
+        case .inspector: String(localized: "Show or hide the inspector")
+        case .copyDiagram: String(localized: "Copy the diagram as an image")
+        case .export: String(localized: "Export the diagram or the document")
+        case .print: String(localized: "Print the document")
+        case .share: String(localized: "Share the document or the diagram")
         }
     }
 }

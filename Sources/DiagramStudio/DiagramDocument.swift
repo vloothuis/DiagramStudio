@@ -9,19 +9,19 @@ enum DocumentReadError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .notUTF8(let fileName): return "\(Self.name(fileName)) could not be opened because it is not UTF-8 text."
-        case .notAFile(let fileName): return "\(Self.name(fileName)) could not be opened because it is not a text file."
+        case .notUTF8(let fileName): return String(localized: "\(Self.name(fileName)) could not be opened because it is not UTF-8 text.")
+        case .notAFile(let fileName): return String(localized: "\(Self.name(fileName)) could not be opened because it is not a text file.")
         }
     }
 
     var recoverySuggestion: String? {
         switch self {
-        case .notUTF8: return "Diagram Studio opens UTF-8 text only. Save the file as UTF-8 in another editor, then open it again."
-        case .notAFile: return "Choose a PlantUML, Mermaid or Markdown file."
+        case .notUTF8: return String(localized: "Diagram Studio opens UTF-8 text only. Save the file as UTF-8 in another editor, then open it again.")
+        case .notAFile: return String(localized: "Choose a PlantUML, Mermaid or Markdown file.")
         }
     }
 
-    private static func name(_ fileName: String?) -> String { fileName.map { "“\($0)”" } ?? "The file" }
+    private static func name(_ fileName: String?) -> String { fileName.map { String(localized: "“\($0)”") } ?? String(localized: "The file") }
 }
 
 /// The text of a document and the kind of file it is. It holds no window or

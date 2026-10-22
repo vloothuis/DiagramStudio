@@ -6,7 +6,7 @@ import Foundation
 /// the extension only the previewed file, so a PlantUML diagram cannot
 /// include other files; the bundled standard library still works.
 package struct QuickLookRenderer {
-    package static let readsFiles = "This diagram uses other files, which Quick Look cannot read. Open it in Diagram Studio to render it."
+    package static let readsFiles = String(localized: "This diagram uses other files, which Quick Look cannot read. Open it in Diagram Studio to render it.")
 
     /// Engines suited to Quick Look. It waits a limited time for a preview,
     /// and stops extensions that use much memory. Renders fail sooner than in

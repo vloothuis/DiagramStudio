@@ -160,6 +160,7 @@ The app stays in the background while a script drives it, so you can keep typing
 | `type` | `window`, `text` | Types each character as a key |
 | `menu` | `window`, `path` | The item's `title`, `enabled`, `state`, `keyEquivalent`, `action` (the selector) and `tag`. `path` is a list of titles, such as `["Edit", "Undo"]`. A trailing "…" may be left out, and Undo and Redo match "Undo Typing" and so on. Titles that follow the window, such as Hide Toolbar, match the window's state |
 | `perform-menu` | `window`, `path` | Chooses the item, as a click does; fails when it is disabled |
+| `menus` | | `menus`: the menu bar as a tree of `title` and `items`, without separators, hidden items and the Services menu |
 | `eval` | `window`, `script`, `editor` | `results`: one per web view, with `editor` (`markdown`, `source` or `preview`) and `value` or `error`. The script is a function body, so use `return`; it may use `await`. `editor` limits the web views; the default is `all` |
 | `document` | `window` | The window, plus `text`, `renderer`, `previewZoom` (0 is Fit, null in a Markdown document), `previewFitScale` (the scale that Fit shows), `inspectedDiagram` (the index of the diagram in the inspector, or null), `error` (the render error, or null), `svgLength` (the bytes of the preview's SVG), and the `undo` and `redo` menu items |
 | `zoom` | `window`, `zoom` or `step` | Sets the preview zoom of a diagram file, as the View menu does; 0 is Fit. A `step` of 1 or -1 zooms in or out, as Zoom In and Zoom Out do. Replies with `previewZoom` and `previewFitScale`, the scale that Fit shows |
@@ -220,6 +221,37 @@ Implement `DiagramRenderer` in `Sources/DiagramStudio/DiagramRenderer.swift` and
 - Keyboard: Tab in the editors indents, as in other text editors, so ⌃Tab and ⌃⇧Tab move the focus out of them. With Full Keyboard Access, Tab reaches every control. The diagram cards and the preview show a focus ring; Return or Space opens a card in the inspector and Escape closes it
 - Settings > Editor text size makes the text of the Markdown editor and the source editors larger: Default, Large, Larger or Largest
 - Increase Contrast gives the editors stronger text, borders, error messages and find matches. Differentiate Without Color adds a symbol to the status bar. Reduce Motion turns off smooth scrolling, transitions and animations in the editors
+
+## Localisation
+
+The app's text is in String Catalogs in `Resources`, with English as the source language:
+
+- `Localizable.xcstrings`: the text of the app and of the Quick Look extension, including the Shortcuts actions, menus, alerts, Settings and error messages
+- `InfoPlist.xcstrings`: the document kinds that Finder shows and the copyright line
+- `ServicesMenu.xcstrings`: the items in the Services menu
+
+SwiftUI looks up the text of `Text`, `Button` and similar views itself. Other code uses `String(localized:)` or `LocalizedStringResource`. `build-app.sh` compiles the catalogs into `.strings` and `.stringsdict` files with `xcrun xcstringstool compile`, into the app and the Quick Look extension.
+
+`Scripts/check-localization.sh` builds the app with the compiler's string extraction and fails when:
+
+- a Swift string literal looks like text for people but is not localised. The test is a heuristic: a capital letter followed by lowercase letters, or two words. Text that people never see, such as log messages, needs a `// Not localised` comment on its line or the line above
+- `Localizable.xcstrings` is missing a string the code uses, or keeps one it no longer uses. Run `Scripts/check-localization.sh --update` to bring it up to date, then review the change
+- `InfoPlist.xcstrings` or `ServicesMenu.xcstrings` is missing a document kind or a Services item from `Resources/Info.plist`
+
+Debug builds also get the pseudo-language `en-XA`, made from the catalogs by `Scripts/pseudo-localize.swift`. Each string is accented, a third longer and in brackets, such as `[Éẋþöŕţ ··]`. English text in the app then shows what is not localised, and cut-off text shows where a longer translation would not fit. To run it in the background:
+
+```sh
+"Diagram Studio Debug.app/Contents/MacOS/DiagramStudio" -AppleLanguages '(en-XA)' &
+```
+
+`Scripts/check-pseudo-localization.sh` does this, opens a diagram, a Markdown document, Settings and Acknowledgements, and fails when a menu item or a label in the accessibility tree shows the English text of a string in the catalog. Pass `--keep` to leave the app running. The text that macOS supplies, such as most of the Edit menu, stays English, because macOS has no `en-XA`.
+
+Not localised yet:
+
+- The text inside the web editors: Milkdown's and CodeMirror's menus, placeholders and find bar
+- Error messages from PlantUML, Mermaid and pandoc, which come from the engines
+- The Siri phrases of the Shortcuts actions, which are English only
+- The component descriptions in Acknowledgements, the license texts and the Help book
 
 ## Current scope
 

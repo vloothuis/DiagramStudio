@@ -39,7 +39,7 @@ package enum DocumentHTML {
     package static func bodyHTML(markdown: String, policy: ExportImagePolicy, diagrams: [String: String] = [:]) throws -> String {
         guard let url = Bundle.module.url(forResource: "document-html", withExtension: "js", subdirectory: "Document"),
               let script = try? String(contentsOf: url, encoding: .utf8), let context = JSContext() else {
-            throw RendererError.renderFailed("The bundled Markdown renderer could not be found.")
+            throw RendererError.renderFailed(String(localized: "The bundled Markdown renderer could not be found."))
         }
         var failure: String?
         context.exceptionHandler = { _, exception in failure = exception?.toString() }
@@ -57,7 +57,7 @@ package enum DocumentHTML {
         }
         let html = renderer?.invokeMethod("documentHTML", withArguments: [markdown, ["images": images, "diagrams": diagrams]])?.toString()
         guard failure == nil, let html else {
-            throw RendererError.renderFailed("The Markdown could not be converted to HTML. \(failure ?? "")")
+            throw RendererError.renderFailed(String(localized: "The Markdown could not be converted to HTML. \(failure ?? "")"))
         }
         return html
     }

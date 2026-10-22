@@ -7,8 +7,8 @@ enum DocumentExportError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .pandocMissing: return "This copy of Diagram Studio does not include pandoc, so it cannot export Word and OpenDocument files."
-        case .pandocFailed(let message): return message.isEmpty ? "pandoc could not convert the document." : message
+        case .pandocMissing: return String(localized: "This copy of Diagram Studio does not include pandoc, so it cannot export Word and OpenDocument files.")
+        case .pandocFailed(let message): return message.isEmpty ? String(localized: "pandoc could not convert the document.") : message
         }
     }
 }
@@ -22,7 +22,7 @@ struct DocumentExporter {
         case docx, odt
 
         var id: String { rawValue }
-        var displayName: String { self == .docx ? "Word document" : "OpenDocument text" }
+        var displayName: String { self == .docx ? String(localized: "Word document") : String(localized: "OpenDocument text") }
     }
 
     /// Whether this build has Word and OpenDocument export. The App Store
@@ -42,13 +42,13 @@ struct DocumentExporter {
         guard Self.isIncluded, PandocEngine.isBundled else { throw DocumentExportError.pandocMissing }
         let document = await MarkdownDiagramParser().replacingDiagrams(in: markdown) { block in
             do {
-                guard let renderer = registry.renderer(for: block.renderer) else { throw RendererError.renderFailed("The \(block.renderer) renderer is not available.") }
+                guard let renderer = registry.renderer(for: block.renderer) else { throw RendererError.renderFailed(String(localized: "The \(block.renderer) renderer is not available.")) }
                 let png = try await renderer.renderPNG(block.code, folder: baseDirectory)
                 let size = Self.pngWidth(png).map { Self.widthAttribute(inches: Double($0) / Double(Self.diagramDPI)) } ?? ""
                 return "![](data:image/png;base64,\(png.base64EncodedString()))\(size)"
             } catch {
                 let message = error.localizedDescription.replacingOccurrences(of: "\n", with: " ")
-                return "Diagram \(block.id + 1) could not be rendered: \(message)"
+                return String(localized: "Diagram \(block.id + 1) could not be rendered: \(message)")
             }
         }
 

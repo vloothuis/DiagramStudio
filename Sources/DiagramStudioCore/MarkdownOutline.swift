@@ -113,7 +113,7 @@ package struct MarkdownOutlineParser {
                 remaining.removeFirst()
             }
             let level = min((items.last { $0.kind == .heading }?.level ?? 0) + 1, 6)
-            let title = (block.renderer == "mermaid" ? mermaidTitle(in: block.code) : diagramTitle(in: block.code)) ?? "Diagram \(block.id + 1)"
+            let title = (block.renderer == "mermaid" ? mermaidTitle(in: block.code) : diagramTitle(in: block.code)) ?? String(localized: "Diagram \(block.id + 1)")
             items.append(MarkdownOutlineItem(kind: .diagram, index: block.id, level: level, title: title, range: block.blockRange))
         }
         return items + remaining

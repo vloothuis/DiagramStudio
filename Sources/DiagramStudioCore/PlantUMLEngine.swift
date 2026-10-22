@@ -108,7 +108,7 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
                 return svg
             }
             let message = (result?["error"] as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
-            throw RendererError.renderFailed(message.isEmpty ? "PlantUML could not render this diagram." : message)
+            throw RendererError.renderFailed(message.isEmpty ? String(localized: "PlantUML could not render this diagram.") : message)
         }
     }
 
@@ -119,7 +119,7 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
             let webView = try await self.readyWebView()
             let size = try await webView.callAsyncJavaScript("return await showForExport(svg)", arguments: ["svg": svg], contentWorld: .page) as? [String: Any]
             guard let width = size?["width"] as? Double, let height = size?["height"] as? Double, width > 0, height > 0 else {
-                throw RendererError.renderFailed("The PlantUML diagram has no size to export.")
+                throw RendererError.renderFailed(String(localized: "The PlantUML diagram has no size to export."))
             }
             webView.frame.size = CGSize(width: max(width, 1024), height: max(height, 768))
             let configuration = WKPDFConfiguration()
@@ -191,7 +191,7 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
     }
 
     private var timeoutError: RendererError {
-        .renderFailed("PlantUML did not finish rendering within \(timeout.components.seconds) seconds. Simplify the diagram and try again.")
+        .renderFailed(String(localized: "PlantUML did not finish rendering within \(timeout.components.seconds) seconds. Simplify the diagram and try again."))
     }
 
     private func readyWebView() async throws -> WKWebView {
@@ -202,7 +202,7 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
 
     private func load() throws {
         guard let folder = Self.folder else {
-            throw RendererError.engineUnavailable("The bundled PlantUML renderer could not be found.")
+            throw RendererError.engineUnavailable(String(localized: "The bundled PlantUML renderer could not be found."))
         }
         let configuration = WKWebViewConfiguration()
         // The web view is never on screen. WebKit would otherwise suspend it
@@ -224,7 +224,7 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
     /// Closes the page when no render waits for it. The next render loads it again.
     private func close() {
         guard readyWaiters.isEmpty else { return }
-        reset(RendererError.engineUnavailable("The PlantUML renderer was closed."))
+        reset(RendererError.engineUnavailable(String(localized: "The PlantUML renderer was closed.")))
     }
 
     /// Drops the page, and fails the renders that wait for it to load.
@@ -274,23 +274,23 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
         Task { @MainActor [weak self, weak webView] in
             try? await Task.sleep(for: .seconds(10))
             guard let self, let webView, webView === self.webView, !self.isReady else { return }
-            self.reset(RendererError.engineUnavailable("The PlantUML renderer did not start."))
+            self.reset(RendererError.engineUnavailable(String(localized: "The PlantUML renderer did not start.")))
         }
     }
 
     package func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
         guard webView === self.webView else { return }
-        reset(RendererError.engineUnavailable("Could not load the PlantUML renderer: \(error.localizedDescription)"))
+        reset(RendererError.engineUnavailable(String(localized: "Could not load the PlantUML renderer: \(error.localizedDescription)")))
     }
 
     package func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
         guard webView === self.webView else { return }
-        reset(RendererError.engineUnavailable("Could not load the PlantUML renderer: \(error.localizedDescription)"))
+        reset(RendererError.engineUnavailable(String(localized: "Could not load the PlantUML renderer: \(error.localizedDescription)")))
     }
 
     package func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard webView === self.webView else { return }
-        reset(RendererError.engineUnavailable("The PlantUML renderer stopped. Try again."))
+        reset(RendererError.engineUnavailable(String(localized: "The PlantUML renderer stopped. Try again.")))
     }
 }
 
@@ -312,7 +312,7 @@ private final class PlantUMLMessageHandler: NSObject, WKScriptMessageHandler, WK
                 let file = try engine.file(message.body, from: message.webView)
                 replyHandler(["id": file.id, "text": file.text], nil)
             } catch {
-                replyHandler(nil, "cannot include")
+                replyHandler(nil, "cannot include") // Not localised: the page reads it
             }
         }
     }

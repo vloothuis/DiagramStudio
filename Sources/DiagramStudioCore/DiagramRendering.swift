@@ -14,15 +14,15 @@ package enum RendererError: LocalizedError {
 
     package var errorDescription: String? {
         switch self {
-        case .renderFailed(let message): return message.isEmpty ? "PlantUML could not render this source." : message
+        case .renderFailed(let message): return message.isEmpty ? String(localized: "PlantUML could not render this source.") : message
         case .engineUnavailable(let message): return message
         }
     }
 }
 
 package enum PlantUMLDiagnostics {
-    private static let fallback = "The diagram source could not be rendered. Check the highlighted source."
-    private static let advice = " Check the highlighted diagram source."
+    private static let fallback = String(localized: "The diagram source could not be rendered. Check the highlighted source.")
+    private static let advice = " " + String(localized: "Check the highlighted diagram source.")
 
     package static func summary(from data: Data) -> String {
         guard let decoded = String(data: data, encoding: .utf8) else { return fallback }
@@ -33,7 +33,7 @@ package enum PlantUMLDiagnostics {
             .map { plainText(String($0.output.1)) }.filter { !$0.isEmpty }.joined(separator: " ")
         let text = plainText(decoded)
         guard !text.isEmpty else { return fallback }
-        let line = (text.firstMatch(of: #/\(line (\d+)\)/#).flatMap { Int($0.output.1) } ?? lineNumber(in: text)).map { "Line \($0): " } ?? ""
+        let line = (text.firstMatch(of: #/\(line (\d+)\)/#).flatMap { Int($0.output.1) } ?? lineNumber(in: text)).map(linePrefix(line:)) ?? ""
 
         // PlantUML prepends marketing and welcome text to its error responses.
         // Prefer the actionable diagnostic and keep service metadata out of the UI.
@@ -41,9 +41,9 @@ package enum PlantUMLDiagnostics {
         if let range = detail.range(of: #"(?i)cannot include\s+(.+)$"#, options: .regularExpression) {
             let file = String(detail[range]).replacingOccurrences(of: #"(?i)^cannot include\s+"#, with: "", options: .regularExpression)
             if file.hasPrefix("<") {
-                return "\(line)Could not include ‘\(file)’. Diagram Studio does not bundle this part of PlantUML's standard library."
+                return String(localized: "\(line)Could not include ‘\(file)’. Diagram Studio does not bundle this part of PlantUML's standard library.")
             }
-            return "\(line)Could not include ‘\(file)’. Only files in the document's folder or below it can be included, and only when the document is saved."
+            return String(localized: "\(line)Could not include ‘\(file)’. Only files in the document's folder or below it can be included, and only when the document is saved.")
         }
         if !errorText.isEmpty { return "\(line)\(sentence(errorText))\(advice)" }
         if let match = text.range(of: #"(?i)(syntax error[^.]*)(?:\.|$)"#, options: .regularExpression) {
@@ -69,12 +69,24 @@ package enum PlantUMLDiagnostics {
     /// The part of a summary that the source editor shows at the failing line,
     /// without the line number and the advice to check the highlighted line.
     package static func editorMessage(for summary: String) -> String {
-        var message = summary.replacingOccurrences(of: #"^Line \d+: "#, with: "", options: .regularExpression)
+        var message = summary
+        if let prefix = linePrefix(of: message) { message.removeFirst(prefix.length) }
         if message.hasSuffix(advice) { message.removeLast(advice.count) }
         return message
     }
 
+    /// The prefix that names the failing line, such as "Line 3: ", in the
+    /// app's language.
+    package static func linePrefix(line: Int) -> String { String(localized: "Line \(line): ") }
+
+    private static func linePrefix(of message: String) -> (line: Int, length: Int)? {
+        guard let digits = message.firstMatch(of: #/\d+/#), let line = Int(digits.output) else { return nil }
+        let prefix = linePrefix(line: line)
+        return message.hasPrefix(prefix) ? (line, prefix.count) : nil
+    }
+
     package static func lineNumber(in message: String) -> Int? {
+        if let prefix = linePrefix(of: message) { return prefix.line }
         guard let match = message.range(of: #"(?i)\bline\s+(\d+)"#, options: .regularExpression),
               let number = Int(message[match].split(whereSeparator: { !$0.isNumber }).last ?? "") else { return nil }
         return number

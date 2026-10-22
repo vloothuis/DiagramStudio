@@ -52,7 +52,7 @@ final class DiagramServices: NSObject {
     /// The image of the diagram in the text, or of the first diagram in Markdown.
     func imageItem(for text: String) async throws -> NSPasteboardItem {
         guard let diagram = DetectedDocument(text: text).diagram else {
-            throw ShortcutError("The selection has no PlantUML or Mermaid diagram.")
+            throw ShortcutError(String(localized: "The selection has no PlantUML or Mermaid diagram."))
         }
         return try await actions.imageItem(source: diagram.source, renderer: diagram.renderer)
     }
@@ -66,7 +66,7 @@ final class DiagramServices: NSObject {
     /// The text on the pasteboard that the other app sends. It is never blank.
     static func text(on pasteboard: NSPasteboard) throws -> String {
         guard let text = pasteboard.string(forType: .string), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw ShortcutError("No text is selected.")
+            throw ShortcutError(String(localized: "No text is selected."))
         }
         return text
     }
@@ -96,7 +96,7 @@ final class DiagramServices: NSObject {
         }
         guard let result = box.result else {
             task.cancel()
-            throw ShortcutError(box.mainQueueRuns ? "The diagram took too long to render." : "Diagram Studio could not render the diagram now.")
+            throw ShortcutError(box.mainQueueRuns ? String(localized: "The diagram took too long to render.") : String(localized: "Diagram Studio could not render the diagram now."))
         }
         return try result.get()
     }

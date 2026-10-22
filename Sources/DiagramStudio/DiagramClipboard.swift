@@ -45,20 +45,20 @@ struct DiagramClipboard {
 
         var menuTitle: String {
             switch self {
-            case .image: return "Copy Image"
-            case .svg: return "Copy as SVG"
-            case .png: return "Copy as PNG"
-            case .source: return "Copy Source"
+            case .image: return String(localized: "Copy Image")
+            case .svg: return String(localized: "Copy as SVG")
+            case .png: return String(localized: "Copy as PNG")
+            case .source: return String(localized: "Copy Source")
             }
         }
 
         /// Describes the copy in a confirmation.
         var copiedMessage: String {
             switch self {
-            case .image: return "Copied diagram as image"
-            case .svg: return "Copied diagram as SVG"
-            case .png: return "Copied diagram as PNG"
-            case .source: return "Copied diagram source"
+            case .image: return String(localized: "Copied diagram as image")
+            case .svg: return String(localized: "Copied diagram as SVG")
+            case .png: return String(localized: "Copied diagram as PNG")
+            case .source: return String(localized: "Copied diagram source")
             }
         }
     }
@@ -137,7 +137,7 @@ final class DiagramCopier: ObservableObject {
     func copy(_ diagram: DiagramSource?, as format: DiagramClipboard.Format, registry: RendererRegistry) {
         guard let diagram else { return }
         guard let renderer = registry.renderer(for: diagram.renderer) else {
-            return show(.failed("Could not copy the diagram: the \(diagram.renderer) renderer is not available."))
+            return show(.failed(String(localized: "Could not copy the diagram: the \(diagram.renderer) renderer is not available.")))
         }
         copyTask?.cancel()
         hideTask?.cancel()
@@ -151,7 +151,7 @@ final class DiagramCopier: ObservableObject {
                 show(.copied(format.copiedMessage))
             } catch {
                 guard !Task.isCancelled else { return }
-                show(.failed("Could not copy the diagram: \(error.localizedDescription)"))
+                show(.failed(String(localized: "Could not copy the diagram: \(error.localizedDescription)")))
             }
         }
     }
@@ -328,7 +328,7 @@ private final class ClosureMenuItem: NSMenuItem {
 
 /// Draws PDF pages as bitmaps, for PNG export and copies.
 enum PDFRasterizer {
-    static let conversionFailed = RendererError.renderFailed("The diagram could not be converted to PNG.")
+    static let conversionFailed = RendererError.renderFailed(String(localized: "The diagram could not be converted to PNG."))
 
     /// Draws the first page of a PDF on white at a scale. With `keepsPointSize`,
     /// the bitmap keeps the page's size in points, so its PNG and TIFF record
@@ -340,7 +340,7 @@ enum PDFRasterizer {
         let box = page.getBoxRect(.mediaBox)
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: Int((box.width * scale).rounded(.up)), height: Int((box.height * scale).rounded(.up)), bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
-            throw RendererError.renderFailed("The diagram is too large for a PNG image.")
+            throw RendererError.renderFailed(String(localized: "The diagram is too large for a PNG image."))
         }
         context.setFillColor(.white)
         context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))

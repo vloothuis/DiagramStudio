@@ -11,11 +11,11 @@ struct DiagramShare {
 
         var menuTitle: String {
             switch self {
-            case .document: return "Document…"
-            case .documentPDF: return "Document as PDF…"
-            case .documentWord: return "Document as Word…"
-            case .diagramPNG: return "Diagram as PNG…"
-            case .diagramPDF: return "Diagram as PDF…"
+            case .document: return String(localized: "Document…")
+            case .documentPDF: return String(localized: "Document as PDF…")
+            case .documentWord: return String(localized: "Document as Word…")
+            case .diagramPNG: return String(localized: "Diagram as PNG…")
+            case .diagramPDF: return String(localized: "Diagram as PDF…")
             }
         }
 
@@ -46,13 +46,13 @@ struct DiagramShare {
 
     /// The name of a shared PDF or Word file without its extension: the
     /// document's file name, as File > Export suggests it.
-    var documentName: String { documentURL?.deletingPathExtension().lastPathComponent ?? "Untitled" }
+    var documentName: String { documentURL?.deletingPathExtension().lastPathComponent ?? String(localized: "Untitled") }
 
     /// The diagram that Copy Diagram copies, named as a drag of it is named.
     @MainActor
     init(model: DiagramDocumentModel) {
         let diagram = model.copyableDiagram
-        var name = "Diagram"
+        var name = String(localized: "Diagram")
         if let diagram {
             if model.isMarkdownDocument, let id = model.focusedDiagramID {
                 name = DiagramDragName.forMarkdownDiagram(diagram, index: id, fileURL: model.fileURL)
@@ -81,10 +81,10 @@ struct DiagramShare {
     func files(for item: Item, registry: RendererRegistry, in directory: URL) async throws -> [URL] {
         switch item {
         case .document:
-            guard let documentURL else { throw RendererError.renderFailed("Save the document to share it.") }
+            guard let documentURL else { throw RendererError.renderFailed(String(localized: "Save the document to share it.")) }
             return [documentURL]
         case .documentPDF, .documentWord:
-            guard canShare(item), let markdown else { throw RendererError.renderFailed("The document is empty, so there is nothing to share.") }
+            guard canShare(item), let markdown else { throw RendererError.renderFailed(String(localized: "The document is empty, so there is nothing to share.")) }
             let baseDirectory = documentURL?.deletingLastPathComponent()
             let url = try Self.newFile(named: documentName, extension: item == .documentPDF ? "pdf" : "docx", in: directory)
             do {
@@ -99,9 +99,9 @@ struct DiagramShare {
             }
             return [url]
         case .diagramPNG, .diagramPDF:
-            guard let diagram else { throw RendererError.renderFailed("There is no diagram to share.") }
+            guard let diagram else { throw RendererError.renderFailed(String(localized: "There is no diagram to share.")) }
             guard let renderer = registry.renderer(for: diagram.renderer) else {
-                throw RendererError.renderFailed("The \(diagram.renderer) renderer is not available.")
+                throw RendererError.renderFailed(String(localized: "The \(diagram.renderer) renderer is not available."))
             }
             let data: Data, fileExtension: String
             if item == .diagramPNG {
@@ -127,7 +127,7 @@ struct DiagramShare {
     /// The folder for shared diagram files. Folders from shares more than
     /// a day old are removed; the system also empties it in time.
     static func directory() -> URL {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Shared Diagrams", isDirectory: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Shared Diagrams", isDirectory: true) // Not localised: a temporary folder
         let old = Date().addingTimeInterval(-24 * 60 * 60)
         let folders = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey])) ?? []
         for folder in folders where ((try? folder.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantFuture) < old {
@@ -160,7 +160,7 @@ final class DiagramSharer {
                 show(urls, in: window)
             } catch {
                 guard !Task.isCancelled else { return }
-                onError("Could not share the \(item.isDocument ? "document" : "diagram"): \(error.localizedDescription)")
+                onError(item.isDocument ? String(localized: "Could not share the document: \(error.localizedDescription)") : String(localized: "Could not share the diagram: \(error.localizedDescription)"))
             }
         }
     }
@@ -175,7 +175,7 @@ final class DiagramSharer {
     /// trailing end of the toolbar.
     static func pickerPlace(in window: NSWindow) -> (view: NSView, rect: NSRect, edge: NSRectEdge, isButton: Bool)? {
         if window.toolbar?.isVisible == true,
-           let button = window.toolbar?.items.first(where: { $0.label == "Share" })?.view,
+           let button = window.toolbar?.items.first(where: { $0.label == DocumentToolbarItem.share.title })?.view,
            button.window === window, !button.isHiddenOrHasHiddenAncestor, !button.visibleRect.isEmpty {
             return (button, button.bounds, button.isFlipped ? .maxY : .minY, true)
         }

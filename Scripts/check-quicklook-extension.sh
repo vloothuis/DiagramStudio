@@ -41,5 +41,7 @@ resources="$appex/Contents/Resources/DiagramStudio_DiagramStudioCore.bundle/Cont
 for file in Mermaid/index.html Mermaid/mermaid.min.js Mermaid/purify.min.js Mermaid/renderer.js PlantUML/index.html PlantUML/plantuml.js PlantUML/viz-global.js PlantUML/renderer.js PlantUML/worker.js PlantUML/worker-dom.js Document/document-html.js; do
   [[ -f "$resources/$file" ]] || fail "$file is missing"
 done
+# The extension's texts, such as its error messages.
+[[ -f "$appex/Contents/Resources/en.lproj/Localizable.strings" ]] || fail "en.lproj/Localizable.strings is missing"
 
 exit $((failures > 0))

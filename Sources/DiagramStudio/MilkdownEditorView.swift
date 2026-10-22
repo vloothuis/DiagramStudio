@@ -73,7 +73,7 @@ struct MilkdownEditorView: NSViewRepresentable {
             context.coordinator.page = page
             webView.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
         } else {
-            context.coordinator.onError("The bundled Milkdown editor could not be found.")
+            context.coordinator.onError(String(localized: "The bundled Milkdown editor could not be found."))
         }
         return webView
     }
@@ -201,7 +201,7 @@ struct MilkdownEditorView: NSViewRepresentable {
                    let sourceCharacters = state["sourceCharacters"] as? Int,
                    let renderedBlocks = state["renderedBlocks"] as? Int,
                    sourceCharacters > 0, renderedBlocks == 0 {
-                    onError("Milkdown received \(sourceCharacters) characters but rendered no document blocks.")
+                    onError(String(localized: "Milkdown received \(sourceCharacters) characters but rendered no document blocks."))
                 }
             case "formattingState":
                 if let values = message.body as? [String: Any] {
@@ -281,17 +281,17 @@ struct MilkdownEditorView: NSViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            onError("Could not load the Milkdown editor: \(error.localizedDescription)")
+            onError(String(localized: "Could not load the Milkdown editor: \(error.localizedDescription)"))
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            onError("Could not load the Milkdown editor: \(error.localizedDescription)")
+            onError(String(localized: "Could not load the Milkdown editor: \(error.localizedDescription)"))
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
                 guard let self, !self.editorReady else { return }
-                self.onError("Milkdown's local editor script did not initialize.")
+                self.onError(String(localized: "Milkdown's local editor script did not initialize."))
             }
         }
     }
@@ -356,11 +356,11 @@ private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
             var description: DiagramDescription?
             do {
                 guard let source = Self.source(from: urlSchemeTask.request.url) else {
-                    throw RendererError.renderFailed("The diagram image URL could not be decoded.")
+                    throw RendererError.renderFailed(String(localized: "The diagram image URL could not be decoded."))
                 }
                 let components = urlSchemeTask.request.url?.pathComponents ?? []
                 guard urlSchemeTask.request.url?.host == "render", components.count >= 2 else {
-                    throw RendererError.renderFailed("The requested diagram renderer is not available.")
+                    throw RendererError.renderFailed(String(localized: "The requested diagram renderer is not available."))
                 }
                 // A long source takes a while to read, so it is described off
                 // the main actor while the diagram renders.
@@ -433,12 +433,12 @@ private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
 
     private static func errorMessage(from svg: String) -> String {
         guard let range = svg.range(of: #"data-diagramstudio-error=\"([^\"]+)\""#, options: .regularExpression) else {
-            return "The diagram could not be rendered."
+            return String(localized: "The diagram could not be rendered.")
         }
         let token = String(svg[range]).dropFirst("data-diagramstudio-error=\"".count).dropLast()
         guard let data = Data(base64Encoded: String(token)),
               let message = String(data: data, encoding: .utf8) else {
-            return "The diagram could not be rendered."
+            return String(localized: "The diagram could not be rendered.")
         }
         return message
     }

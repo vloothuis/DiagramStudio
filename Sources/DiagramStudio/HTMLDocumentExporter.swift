@@ -21,11 +21,11 @@ struct HTMLDocumentExporter {
     func html(markdown: String, baseDirectory: URL?, title: String) async throws -> String {
         let body = try await DocumentHTML.body(markdown: markdown, policy: ExportImagePolicy(baseDirectory: baseDirectory)) { block in
             do {
-                guard let renderer = registry.renderer(for: block.renderer) else { throw RendererError.renderFailed("The \(block.renderer) renderer is not available.") }
+                guard let renderer = registry.renderer(for: block.renderer) else { throw RendererError.renderFailed(String(localized: "The \(block.renderer) renderer is not available.")) }
                 return .figure(DocumentHTML.inlineSVG(try await renderer.render(block.code, appearance: .light, folder: baseDirectory)))
             } catch {
                 let message = error.localizedDescription.replacingOccurrences(of: "\n", with: " ")
-                return .text("Diagram \(block.id + 1) could not be rendered: \(message)")
+                return .text(String(localized: "Diagram \(block.id + 1) could not be rendered: \(message)"))
             }
         }
         return DocumentHTML.page(title: title, body: body)

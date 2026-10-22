@@ -171,6 +171,10 @@ final class DebugControlServer {
             let item = try menuItem(arguments)
             return describe(item, in: try? targetWindow(arguments))
         },
+        "menus": { _ in
+            guard let menu = NSApp.mainMenu else { throw DebugError("The app has no main menu.") }
+            return ["menus": menuTree(menu)]
+        },
         "perform-menu": { arguments in
             let item = try menuItem(arguments)
             try perform(item, in: try? targetWindow(arguments))
@@ -239,7 +243,9 @@ final class DebugControlServer {
             return ["documents": controller.documents.filter { $0.fileURL?.standardizedFileURL == url.standardizedFileURL }.count]
         },
         "new": { arguments in
-            let titles = ["plantuml": "New", "markdown": "New Markdown Document", "mermaid": "New Mermaid Diagram"]
+            // The titles as the menu shows them, also in another language. New
+            // is SwiftUI's own item.
+            let titles = ["plantuml": "New", "markdown": String(localized: "New Markdown Document"), "mermaid": String(localized: "New Mermaid Diagram")]
             let kind = arguments["kind"] as? String ?? "plantuml"
             guard let title = titles[kind] else { throw DebugError("The kind must be plantuml, markdown or mermaid.") }
             let before = Set(NSDocumentController.shared.documents.map(ObjectIdentifier.init))
@@ -604,6 +610,18 @@ final class DebugControlServer {
             menu = submenu
         }
         throw DebugError("No menu item.")
+    }
+
+    /// The titles of a menu's items and of their submenus, without
+    /// separators, hidden items and the items of the Services menu, which
+    /// come from other apps.
+    private static func menuTree(_ menu: NSMenu) -> [[String: Any]] {
+        update(menu)
+        return menu.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map { item in
+            var entry: [String: Any] = ["title": item.title]
+            if let submenu = item.submenu, submenu !== NSApp.servicesMenu { entry["items"] = menuTree(submenu) }
+            return entry
+        }
     }
 
     /// SwiftUI fills in its items when a menu is about to show.

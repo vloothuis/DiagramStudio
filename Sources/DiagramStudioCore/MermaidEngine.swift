@@ -5,7 +5,7 @@ import WebKit
 /// Turns a Mermaid error into a short message that starts with the failing
 /// line, as PlantUML's messages do, so the editors can mark the line.
 package enum MermaidDiagnostics {
-    package static let fallback = "Mermaid could not render this diagram."
+    package static let fallback = String(localized: "Mermaid could not render this diagram.")
 
     /// Mermaid's parse errors repeat the failing line with a `---^` marker
     /// below it. The marker only makes sense in a monospaced font, so it is
@@ -29,7 +29,7 @@ package enum MermaidDiagnostics {
         }
         let number = (line ?? PlantUMLDiagnostics.lineNumber(in: message)).map(original)
         let body = text.isEmpty ? fallback : (text.last.map { ".!?".contains($0) } == true ? text : text + ".")
-        return number.map { "Line \($0): \(body)" } ?? body
+        return number.map { PlantUMLDiagnostics.linePrefix(line: $0) + body } ?? body
     }
 
     /// For each line that Mermaid's parser sees, the line of the source it
@@ -106,7 +106,7 @@ package final class MermaidEngine: NSObject, WKNavigationDelegate {
             let webView = try await self.loadedWebView()
             let size = try await webView.callAsyncJavaScript("return showForExport(svg)", arguments: ["svg": svg], contentWorld: .page) as? [String: Any]
             guard let width = size?["width"] as? Double, let height = size?["height"] as? Double, width > 0, height > 0 else {
-                throw RendererError.renderFailed("The Mermaid diagram has no size to export.")
+                throw RendererError.renderFailed(String(localized: "The Mermaid diagram has no size to export."))
             }
             webView.frame.size = CGSize(width: max(width, 1024), height: max(height, 768))
             let configuration = WKPDFConfiguration()
@@ -131,7 +131,7 @@ package final class MermaidEngine: NSObject, WKNavigationDelegate {
             timer = Task { @MainActor in
                 try? await Task.sleep(for: self.timeout)
                 guard !Task.isCancelled, !finished else { return }
-                let error = RendererError.renderFailed("Mermaid did not finish rendering within \(self.timeout.components.seconds) seconds. Simplify the diagram and try again.")
+                let error = RendererError.renderFailed(String(localized: "Mermaid did not finish rendering within \(self.timeout.components.seconds) seconds. Simplify the diagram and try again."))
                 self.reset(error)
                 finish(.failure(error))
             }
@@ -149,7 +149,7 @@ package final class MermaidEngine: NSObject, WKNavigationDelegate {
 
     private func load() throws {
         guard let page = WebPagePolicy.bundledPage("Mermaid") else {
-            throw RendererError.engineUnavailable("The bundled Mermaid renderer could not be found.")
+            throw RendererError.engineUnavailable(String(localized: "The bundled Mermaid renderer could not be found."))
         }
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 1024, height: 768), configuration: WKWebViewConfiguration())
         webView.navigationDelegate = self
@@ -183,16 +183,16 @@ package final class MermaidEngine: NSObject, WKNavigationDelegate {
 
     package func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
         guard webView === self.webView else { return }
-        reset(RendererError.engineUnavailable("Could not load the Mermaid renderer: \(error.localizedDescription)"))
+        reset(RendererError.engineUnavailable(String(localized: "Could not load the Mermaid renderer: \(error.localizedDescription)")))
     }
 
     package func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
         guard webView === self.webView else { return }
-        reset(RendererError.engineUnavailable("Could not load the Mermaid renderer: \(error.localizedDescription)"))
+        reset(RendererError.engineUnavailable(String(localized: "Could not load the Mermaid renderer: \(error.localizedDescription)")))
     }
 
     package func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard webView === self.webView else { return }
-        reset(RendererError.engineUnavailable("The Mermaid renderer stopped. Try again."))
+        reset(RendererError.engineUnavailable(String(localized: "The Mermaid renderer stopped. Try again.")))
     }
 }
