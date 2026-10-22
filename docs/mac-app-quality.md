@@ -62,7 +62,7 @@ In September 2026, Simmons argued that stock macOS UI is no longer automatically
 
 - It uses DocumentGroup and NSDocument, so autosave, Versions, Revert and the standard File menu work.
 - It notices when another app changes an open file.
-- The Quick Look extension previews `.puml`, `.mmd` and `.md` files.
+- The Quick Look extension previews `.puml`, `.mmd` and `.md` files. A diagram file's preview fits the diagram to the window, as Preview does with an image.
 - A Spotlight import extension indexes the titles, names, labels and notes in their diagrams, and the headings of Markdown.
 - It has Print and Page Setup with a print preview.
 - Copy Diagram (⌥⌘C) copies a diagram as an image.
