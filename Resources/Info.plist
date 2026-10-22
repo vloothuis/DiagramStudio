@@ -14,6 +14,10 @@
 	<string>Diagram Studio</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>CFBundleHelpBookFolder</key>
+	<string>DiagramStudio.help</string>
+	<key>CFBundleHelpBookName</key>
+	<string>com.adaptiveconstant.diagramstudio.help</string>
 	<key>CFBundleShortVersionString</key>
 	<string>0.1.0</string>
 	<key>CFBundleVersion</key>

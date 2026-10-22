@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Write a Markdown document</title>
+<meta name="description" content="Format text, add PlantUML and Mermaid diagrams, edit them in the inspector and move around with the outline.">
+<meta name="keywords" content="Markdown, editor, Milkdown, format, bold, italic, heading, list, table, task list, quote, link, insert diagram, inspector, outline, sidebar, spelling, smart quotes, undo">
+<meta name="robots" content="anchors">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<a name="markdown-editor"></a>
+<nav><a href="index.html">Diagram Studio Help</a></nav>
+<h1>Write a Markdown document</h1>
+<p class="summary">A Markdown document shows its text as it will look, with headings, lists and tables. Its diagrams show as pictures in the text.</p>
+
+<h2><a name="format-text"></a>Format text</h2>
+<p>Use the buttons in the toolbar to format text. A button is on when the selection has that format.</p>
+<ul>
+<li><span class="menu">Text Style</span> sets the paragraph style: body text or a heading of level 1 to 6.</li>
+<li><span class="menu">Bold</span>, <span class="menu">Italic</span> and <span class="menu">Link</span> format the selected text.</li>
+<li><span class="menu">Bulleted List</span> and <span class="menu">Table</span> add a list or a table. When the cursor is in a table, the toolbar shows table controls.</li>
+</ul>
+<p>With no text selected, <kbd>⌘B</kbd>, <kbd>⌘I</kbd> and the toolbar set the style of the text you type next.</p>
+<p>More formats wait in the toolbar's palette: Strikethrough, Inline Code, Numbered List, Task List, Block Quote and Horizontal Rule. To add them, choose <span class="menu">View &gt; Customize Toolbar</span>. See <a href="settings.html#toolbar">Change the toolbar</a>.</p>
+<p>You can also type Markdown, such as <code>## </code> for a heading or <code>- </code> for a list. See <a href="shortcuts.html#markdown-keys">Keyboard shortcuts</a> for the formatting keys.</p>
+
+<h2><a name="add-diagram"></a>Add a diagram</h2>
+<p>Click <span class="menu">Insert Diagram</span> in the toolbar, then choose PlantUML or Mermaid. The app adds a small diagram that is ready to draw.</p>
+<p>You can also type a fenced code block with the language <code>plantuml</code> or <code>mermaid</code>:</p>
+<p><code>```mermaid</code></p>
+<p>An empty diagram shows "Empty PlantUML diagram. Click to edit." or the same for Mermaid.</p>
+
+<h2><a name="inspector"></a>Edit a diagram in the inspector</h2>
+<ol>
+<li>Click a diagram. The inspector opens next to the document and shows the diagram's source.</li>
+<li>Edit the source. The diagram in the document changes shortly after you stop typing.</li>
+<li>To return to the text, click elsewhere in the document. You can also click <span class="menu">Inspector</span> in the toolbar or choose <span class="menu">Diagram &gt; Return to Markdown Document</span> (<kbd>⌥⌘I</kbd>).</li>
+</ol>
+<p>While the inspector is open, the formatting buttons are off. If the diagram has an error, the inspector and the diagram show the message.</p>
+<p>A diagram acts like a picture in the text. The arrow keys select it as a whole, and <kbd>Delete</kbd> removes it. When a diagram has the focus, <kbd>Return</kbd> or <kbd>Space</kbd> opens it in the inspector, and <kbd>Escape</kbd> closes the inspector.</p>
+
+<h2><a name="outline"></a>Use the outline</h2>
+<p>The sidebar shows an outline of the document: its headings and its diagrams. A diagram shows its title, or "Diagram 1", "Diagram 2" and so on.</p>
+<ul>
+<li>Click an item to go to it. A diagram opens in the inspector.</li>
+<li>The outline marks the section you are in.</li>
+<li>To show or hide the outline, choose <span class="menu">View &gt; Show Outline</span> (<kbd>⌃⌘S</kbd>) or click the sidebar button. The choice applies to all windows.</li>
+</ul>
+<p>PlantUML and Mermaid files have no outline.</p>
+
+<h2><a name="spelling"></a>Spelling and quotes</h2>
+<p>The Markdown editor checks spelling as you type. It follows the system settings for smart quotes, smart dashes and text replacement. To change them, use <span class="menu">Edit &gt; Spelling and Grammar</span> and <span class="menu">Edit &gt; Substitutions</span>. Code gets no spelling checks and keeps straight quotes.</p>
+
+<h2><a name="undo"></a>Undo</h2>
+<p><span class="menu">Edit &gt; Undo</span> (<kbd>⌘Z</kbd>) undoes the last step in the editor you are using. The menu names the step, such as Undo Typing, Undo Paste or Undo Bold. All changes during one visit to a diagram are one step: Undo Diagram Change.</p>
+</body>
+</html>

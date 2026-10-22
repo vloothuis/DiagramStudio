@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Edit a diagram file</title>
+<meta name="description" content="Write PlantUML and Mermaid source, see the preview, use completion and templates, fix errors and zoom.">
+<meta name="keywords" content="source editor, preview, PlantUML, Mermaid, completion, templates, Control-Space, error, line number, zoom, fit, actual size">
+<meta name="robots" content="anchors">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<a name="source-editor"></a>
+<nav><a href="index.html">Diagram Studio Help</a></nav>
+<h1>Edit a diagram file</h1>
+<p class="summary">A PlantUML or Mermaid file opens with the source editor on one side and the preview on the other. The preview draws the diagram again shortly after you stop typing.</p>
+
+<h2><a name="write-source"></a>Write the source</h2>
+<p>The source editor colours the PlantUML or Mermaid syntax and shows line numbers. It uses the system's monospaced font. The inspector of a Markdown document uses the same editor.</p>
+<p><kbd>Tab</kbd> indents the line. To move the focus out of the editor, press <kbd>⌃Tab</kbd> or <kbd>⌃⇧Tab</kbd>.</p>
+
+<h2><a name="completion"></a>Completion and templates</h2>
+<p>Press <kbd>⌃Space</kbd> to see a list of suggestions. Press <kbd>Return</kbd> to accept one.</p>
+<ul>
+<li>In PlantUML, the list has keywords, directives, arrows, common <code>skinparam</code> names, <code>!theme</code> names and the names in your diagram.</li>
+<li>In an empty PlantUML file, the list has templates for sequence, class, component, activity, state, use case, mind map and Gantt diagrams.</li>
+<li>In an empty Mermaid file, the list has templates for flowchart, sequence, class, state, entity relationship, Gantt, pie and mind map diagrams.</li>
+</ul>
+<p>A template has fields to fill in. Press <kbd>Tab</kbd> to go to the next field.</p>
+
+<h2><a name="errors"></a>Fix an error</h2>
+<p>When a diagram has an error, the app shows where:</p>
+<ul>
+<li>The editor underlines the line and marks it next to the line number.</li>
+<li>For PlantUML, hold the pointer over the line to see the message.</li>
+<li>The preview shows the full message, and the status bar shows the line.</li>
+</ul>
+<p>The mark moves with your edits. It goes away when the diagram draws again.</p>
+
+<h2><a name="zoom"></a>Zoom the preview</h2>
+<p>The preview starts at Zoom to Fit, which shows the whole diagram.</p>
+<table>
+<tr><th>Command</th><th>Shortcut</th></tr>
+<tr><td>View &gt; Actual Size</td><td><kbd>⌘0</kbd></td></tr>
+<tr><td>View &gt; Zoom to Fit</td><td><kbd>⌘9</kbd></td></tr>
+<tr><td>View &gt; Zoom In</td><td><kbd>⌘+</kbd> or <kbd>⌘=</kbd></td></tr>
+<tr><td>View &gt; Zoom Out</td><td><kbd>⌘-</kbd></td></tr>
+</table>
+<p>Zoom In and Zoom Out go in steps of 10%. You can also hold <kbd>⌘</kbd> and scroll to zoom, and scroll with the trackpad to move around. Each window keeps its own zoom.</p>
+
+<h2><a name="choose-renderer"></a>Choose the renderer</h2>
+<p>The file name decides whether PlantUML or Mermaid draws the diagram. To choose another, use <span class="menu">Diagram &gt; Render With</span> or the Renderer button in the toolbar. See <a href="renderers.html">PlantUML and Mermaid</a>.</p>
+</body>
+</html>

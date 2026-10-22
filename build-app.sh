@@ -87,12 +87,22 @@ iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 # Diagram Studio > Acknowledgements through the app's URL scheme.
 cp Resources/Credits.rtf "$app/Contents/Resources/Credits.rtf"
 
+# The Help book. Help > Diagram Studio Help opens it through the
+# CFBundleHelpBook keys in Info.plist. The Help menu's search finds its
+# topics through the Spotlight index that hiutil builds from the pages.
+help="$app/Contents/Resources/DiagramStudio.help"
+rm -rf "$help"
+cp -R Resources/DiagramStudio.help "$help"
+pages="$help/Contents/Resources/en.lproj"
+hiutil -I corespotlight -C -a -s en -f "$(dirname "$iconset")/DiagramStudio.cshelpindex" "$pages"
+mv "$(dirname "$iconset")/DiagramStudio.cshelpindex" "$pages/DiagramStudio.cshelpindex"
+
 # The one source of the version. The app and the extension get the same
 # version and build number. Raise the build number for each release.
 # The About panel shows them as "Version 0.1.0 (1)".
 version="0.1.0"
 build="1"
-for plist in "$app/Contents/Info.plist" "$appex/Contents/Info.plist" "$spotlight/Contents/Info.plist"; do
+for plist in "$app/Contents/Info.plist" "$appex/Contents/Info.plist" "$spotlight/Contents/Info.plist" "$help/Contents/Info.plist"; do
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build" "$plist"
 done
@@ -105,6 +115,9 @@ if [[ "$configuration" == debug ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $identifier.debug" "$app/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $identifier.debug.quicklook" "$appex/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $identifier.debug.spotlight" "$spotlight/Contents/Info.plist"
+  # The Help book too, so Help Viewer keeps the two books apart.
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $identifier.debug.help" "$help/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleHelpBookName $identifier.debug.help" "$app/Contents/Info.plist"
   # The Services menu names the debug build's items apart from the app's.
   services="$(/usr/libexec/PlistBuddy -c "Print :NSServices" "$app/Contents/Info.plist" | grep -c "NSMessage")"
   for ((index = 0; index < services; index++)); do
@@ -186,6 +199,7 @@ codesign --force --sign "$identity" --entitlements Resources/Spotlight/Spotlight
 codesign --force --sign "$identity" "$app"
 Scripts/check-quicklook-extension.sh "$app"
 Scripts/check-spotlight-extension.sh "$app"
+Scripts/check-help-book.sh "$app"
 if $appStore && [[ -n "$(find "$app" -iname '*pandoc*' -print -quit)" ]]; then
   echo "$app contains pandoc files." >&2
   exit 1

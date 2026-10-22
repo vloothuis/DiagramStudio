@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shortcuts and Services</title>
+<meta name="description" content="Render diagrams and export documents from the Shortcuts app, and turn selected text in other apps into a diagram.">
+<meta name="keywords" content="Shortcuts, Siri, automation, Render Diagram, Export Document, New Diagram, Services, Render Diagram as Image, Copy Diagram as Image, New Diagram from Selection">
+<meta name="robots" content="anchors">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<a name="automation"></a>
+<nav><a href="index.html">Diagram Studio Help</a></nav>
+<h1>Shortcuts and Services</h1>
+<p class="summary">You can use Diagram Studio from the Shortcuts app and from the Services menu of other apps.</p>
+
+<h2><a name="shortcuts-actions"></a>Actions in the Shortcuts app</h2>
+<ul>
+<li><span class="menu">Render Diagram</span> turns a PlantUML or Mermaid file, or diagram text, into a PNG, PDF or SVG file. If you do not choose a renderer, a <code>.mmd</code> or <code>.mermaid</code> file uses Mermaid, and anything else uses PlantUML.</li>
+<li><span class="menu">Export Document</span> exports a Markdown file as PDF, HTML, Word or OpenDocument. The App Store version offers only PDF and HTML.</li>
+<li><span class="menu">New Diagram</span> opens a new PlantUML diagram, Mermaid diagram or Markdown document with the text you give it.</li>
+</ul>
+<p>Render Diagram and Export Document open no window. The results are light, the same as File &gt; Export.</p>
+<p>If the actions do not show in Shortcuts, open Diagram Studio once.</p>
+
+<h2><a name="services"></a>Services for selected text</h2>
+<p>Select diagram text in another app. Then choose an item from the app menu's Services submenu, or Control-click the selection:</p>
+<ul>
+<li><span class="menu">Render Diagram as Image</span> replaces the text with the diagram. It shows only in apps that can take an image, such as TextEdit, Pages or Mail.</li>
+<li><span class="menu">Copy Diagram as Image</span> puts the diagram on the clipboard. It also works in apps that take only text.</li>
+<li><span class="menu">New Diagram from Selection</span> opens a new document in Diagram Studio with the text.</li>
+</ul>
+<p>The app looks at the text to choose the renderer. Text that starts with <code>@startuml</code> is PlantUML. Text that starts with a Mermaid keyword, such as <code>flowchart</code> or <code>sequenceDiagram</code>, is Mermaid. For Markdown text, the image items draw the first diagram.</p>
+<p>If the items do not show, open Diagram Studio once. You can also turn them on in <span class="menu">System Settings &gt; Keyboard &gt; Keyboard Shortcuts &gt; Services &gt; Text</span>.</p>
+</body>
+</html>

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Export, print and share</title>
+<meta name="description" content="Export a diagram as SVG, PNG or PDF, export a document as PDF, HTML, Word or OpenDocument, print, and share.">
+<meta name="keywords" content="export, SVG, PNG, PDF, HTML, Word, docx, OpenDocument, odt, pandoc, print, page setup, share, AirDrop, Mail, images">
+<meta name="robots" content="anchors">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<a name="export"></a>
+<nav><a href="index.html">Diagram Studio Help</a></nav>
+<h1>Export, print and share</h1>
+<p class="summary">Use <span class="menu">File &gt; Export</span> to save a diagram as an image, or a whole document in another format. Exports are always light.</p>
+
+<h2><a name="export-diagram"></a>Export a diagram</h2>
+<p>In a PlantUML or Mermaid file, choose <span class="menu">File &gt; Export</span>, then one of these:</p>
+<ul>
+<li><span class="menu">SVG</span>: a vector image for web pages and drawing apps.</li>
+<li><span class="menu">PNG</span> (<kbd>⇧⌘E</kbd>): an image that slides, wikis and chat apps all accept.</li>
+<li><span class="menu">PDF</span>: a vector image for print and for apps such as Pages and Keynote.</li>
+</ul>
+<p>A Markdown document has no preview, so these items are off there. To export one diagram of a Markdown document, copy it instead. See <a href="copy-drag.html">Copy and drag diagrams</a>.</p>
+
+<h2><a name="export-document"></a>Export a document</h2>
+<p>Choose <span class="menu">File &gt; Export</span>, then one of these. In a Markdown document, <kbd>⇧⌘E</kbd> exports a PDF document.</p>
+<table>
+<tr><th>Item</th><th>What you get</th></tr>
+<tr><td>Word Document</td><td>A <code>.docx</code> file for Microsoft Word and Pages.</td></tr>
+<tr><td>OpenDocument Text</td><td>An <code>.odt</code> file for LibreOffice.</td></tr>
+<tr><td>HTML Document</td><td>One web page with the diagrams inside it.</td></tr>
+<tr><td>PDF Document</td><td>A PDF on A4 paper, or on Letter paper where that is usual.</td></tr>
+</table>
+<p>A diagram file exports as a document with just that diagram.</p>
+<p>Word and OpenDocument export use pandoc, which is part of the app. The first export after a while takes about a second, because pandoc has to start.</p>
+<p class="note">The App Store version of Diagram Studio has no Word or OpenDocument export.</p>
+
+<h2><a name="export-images"></a>Images in an export</h2>
+<p>An export contains the diagrams and only these images:</p>
+<ul>
+<li>image files in the document's folder, or in a folder inside it;</li>
+<li>images that are in the document itself as data.</li>
+</ul>
+<p>The image types are PNG, JPEG, GIF, BMP and TIFF. Images from the web become links. Other images are left out, and their description stays as text. This way an export never contains your other files.</p>
+
+<h2><a name="print"></a>Print</h2>
+<p>Choose <span class="menu">File &gt; Print</span> (<kbd>⌘P</kbd>). The print panel shows a preview.</p>
+<ul>
+<li>A Markdown document prints like its PDF export. The toolbars and the selection do not print.</li>
+<li>A diagram file prints the diagram on one page. Choose Fit to Page to fill the page, or Actual Size.</li>
+</ul>
+<p>To set the paper size, orientation and scale, choose <span class="menu">File &gt; Page Setup</span> (<kbd>⇧⌘P</kbd>).</p>
+
+<h2><a name="share"></a>Share</h2>
+<p>Click the Share button in the toolbar, or choose <span class="menu">File &gt; Share</span>. You can share with Mail, Messages, AirDrop and other services.</p>
+<ul>
+<li><span class="menu">Document</span> shares the file. Save an untitled document first.</li>
+<li><span class="menu">Document as PDF</span> and <span class="menu">Document as Word</span> share a Markdown document as File &gt; Export makes it. The App Store version has no Document as Word.</li>
+<li><span class="menu">Diagram as PNG</span> and <span class="menu">Diagram as PDF</span> share the diagram. In a Markdown document, select a diagram first.</li>
+</ul>
+</body>
+</html>

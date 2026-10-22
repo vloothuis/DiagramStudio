@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PlantUML and Mermaid</title>
+<meta name="description" content="How Diagram Studio draws PlantUML and Mermaid diagrams, how to choose a renderer, include files and use dark diagrams.">
+<meta name="keywords" content="renderer, render with, PlantUML, Mermaid, include, !include, standard library, C4, theme, dark mode, offline, network, cache">
+<meta name="robots" content="anchors">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<a name="renderers"></a>
+<nav><a href="index.html">Diagram Studio Help</a></nav>
+<h1>PlantUML and Mermaid</h1>
+<p class="summary">Diagram Studio has two renderers: PlantUML and Mermaid. A renderer turns the text of a diagram into a picture. Both are part of the app.</p>
+
+<h2><a name="offline"></a>No download and no network</h2>
+<p>The app contains the official PlantUML engine and Mermaid. It needs no Java, no server and no internet connection. The renderers never load anything from the network.</p>
+<p>A first diagram takes about a second, because the renderer has to start. Later diagrams are faster. A PlantUML diagram that takes more than 20 seconds stops with an error. For Mermaid the limit is 15 seconds.</p>
+
+<h2><a name="render-with"></a>Choose the renderer</h2>
+<p>A <code>.puml</code> file uses PlantUML, and a <code>.mmd</code> file uses Mermaid. To choose another renderer for a diagram file, choose <span class="menu">Diagram &gt; Render With</span>:</p>
+<table>
+<tr><th>Renderer</th><th>Shortcut</th></tr>
+<tr><td>Mermaid</td><td><kbd>⌃⌘1</kbd></td></tr>
+<tr><td>PlantUML</td><td><kbd>⌃⌘2</kbd></td></tr>
+</table>
+<p>In a Markdown document, each diagram names its renderer in its code block, such as <code>```plantuml</code>. So the menu is off there.</p>
+
+<h2><a name="include"></a>Include other files in PlantUML</h2>
+<p>A PlantUML diagram can include other files with <code>!include</code>, <code>!include_once</code>, <code>!include_many</code>, <code>!includesub</code> and <code>!theme … from</code>.</p>
+<ul>
+<li>The files must be in the folder of the saved document, or in a folder inside it.</li>
+<li>Paths outside that folder, paths that start with <code>/</code> or <code>~</code>, and web addresses do not work.</li>
+<li>Each file must be UTF-8 text of at most 1 MB.</li>
+<li>An untitled document has no folder yet. Save it first.</li>
+</ul>
+<p>PlantUML cannot load files from the web with <code>!includeurl</code>, and it cannot show images from <code>&lt;img:…&gt;</code> or data from <code>%load_json</code>.</p>
+
+<h2><a name="standard-library"></a>The PlantUML standard library</h2>
+<p><code>!include &lt;…&gt;</code> reads from the part of PlantUML's standard library that comes with the app. It has C4, for example <code>!include &lt;C4/C4_Container&gt;</code>, Archimate, Azure, cloudinsight, EIP, k8s, kubernetes and DomainStory. Themes, emoji and Open Iconic icons work too. The AWS library is not included.</p>
+
+<h2><a name="dark-diagrams"></a>Dark diagrams</h2>
+<p>In Dark Mode, the preview and the diagrams in Markdown documents are dark. They change when the appearance changes. To keep them light or dark, see <a href="settings.html#diagram-appearance">Diagram appearance</a>.</p>
+<ul>
+<li>A dark PlantUML diagram uses PlantUML's own dark mode.</li>
+<li>A dark Mermaid diagram uses Mermaid's <code>dark</code> theme, unless the diagram sets its own theme.</li>
+</ul>
+<p>Exports, copies and prints are always light, because documents usually go on white paper.</p>
+
+<h2><a name="cache"></a>Diagrams that draw at once</h2>
+<p>The app keeps the diagrams it has drawn, up to 100 MB. A diagram you have seen before shows at once, also after a restart. Diagrams that read other files always draw again. To clear the cache, see <a href="settings.html#cache">Settings</a>.</p>
+
+<h2><a name="safety"></a>Diagrams from other people</h2>
+<p>The app checks every diagram before it shows it. It removes scripts and links to other files, so a diagram cannot run code or read your files. Links to web pages and email addresses stay.</p>
+</body>
+</html>
