@@ -244,6 +244,24 @@ These ideas come after the plan. They are not scheduled yet.
   - JavaScript plugins in a Web Worker, isolated like the renderers. The app keeps OAuth tokens in the Keychain and makes network calls on the plugin's behalf.
   - ExtensionKit app extensions. These are more native and sandboxed by default, but plugin authors must write Swift and sign their code.
 
+### Writing help with a language model
+
+Backlog, in priority order. The model suggests and the writer decides: results show next to the original, nothing is overwritten unasked, and each accepted change is one named undo step, such as "Undo Generate Text".
+
+0. **Foundation.**
+   - A small provider layer: Apple's on-device Foundation Models for short jobs, and Claude with the user's own API key for the rest. The key is kept in the Keychain.
+   - Show what is sent where, and send nothing by default.
+   - Check first whether macOS Writing Tools already work in both editors.
+1. **Fix a diagram.** A diagram that fails to render shows a Fix button next to the error. The model gets the source, the error and the engine, and its fix shows as a diff to accept. The fix is rendered before it is offered.
+2. **Convert a diagram** between Mermaid and PlantUML. The result is rendered next to the original to compare.
+3. **Text to diagram.** Select text and choose Insert Diagram, or insert an empty diagram with a prompt. A few short questions set the diagram: kind (sequence, flow, class, C4, state), engine, and level of detail. The model may suggest the kind from the text. The diagram goes below the text, or replaces it.
+4. **Generate text.** Write notes or an outline, select them, and replace them with generated prose. The context is the rest of the document, and optionally linked files and web pages that the model may fetch. The writer sees the list of sources and can remove any of them before sending.
+5. **Review panel.** An on-demand side panel that reviews the document as comments anchored to text. A comment may hold a suggested change to accept or reject.
+   - Review modes with their own instructions: clarity and plain language, structure, technical accuracy, consistency between text and diagrams, and a reader such as a new engineer or a decision maker. Users can add their own modes.
+   - Comments stay outside the Markdown file until accepted. This prepares for the review surface under Publishing to other services.
+
+Not planned: agents that edit through the app. Agents can edit the Markdown file directly, and the app reloads it.
+
 ### Suggested order
 
 1. A `Publisher` protocol, with Google Docs as the first one-way publisher.
