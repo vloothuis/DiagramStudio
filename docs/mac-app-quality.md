@@ -206,6 +206,8 @@ Each task is small enough for one branch. The order puts quick wins and foundati
    Known limits. The palette has no Space or Flexible Space items. Saving a document as the other kind switches the window to the other toolbar. The palette lists the shown items before the others.
 16. **Polish the icon and visuals.** Check the icon at every size, use SF Symbols throughout, follow the accent colour, and test with Liquid Glass on the current macOS. *Done when* screenshots look right in light, dark and tinted modes.
 
+   The icon is done. Its source is `Resources/AppIcon.svg`, redrawn from the old 1254 px PNG on a 16 px grid. The bottom circle now sits exactly under the top circle, the shapes share their columns and rows, and every connector is 32 px wide. The body follows Apple's 1024 px template: an 824 px rounded square with the corner shape and shadow of the icons of macOS 26. `Resources/AppIcon-small.svg` is a simplified variant for 16 and 32 px with pixel-aligned shapes. `build-app.sh` renders every size with `Scripts/render-icon.swift`, which draws the SVG with WebKit offscreen. SF Symbols, the accent colour and the tinted modes are still open.
+
 ### Phase 5: Performance and distribution
 
 17. **Set performance budgets.** Measure cold launch, the time to the first rendered diagram, typing latency in a large document, and memory with ten windows open. Record targets and add a repeatable measurement script. *Done when* the script reports each figure and the targets are documented.

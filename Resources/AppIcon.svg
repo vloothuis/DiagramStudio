@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!--
+    The Diagram Studio app icon. build-app.sh renders it at 64 px and up;
+    AppIcon-small.svg is the variant for 16 and 32 px.
+
+    The canvas is Apple's 1024 px macOS icon canvas. The body is the
+    824 px rounded square at 100 px from each side. Its corners have a
+    radius of 215 with 60% corner smoothing, which matches the icons of
+    macOS 26 to within a pixel. Its shadow is black at 25%, 8 px down,
+    with a standard deviation of 16 px, also measured from those icons.
+
+    The drawing sits on a 16 px grid, and most lines fall on 32 px.
+    The two circles share the column x = 320, with a radius of 96.
+    The square and the diamond share the column x = 704.
+    The top row is y = 320, the square's row y = 448 and the bottom row
+    y = 704. The square is 192 px with corners of 32. The diamond's corners
+    are at 112 px from its centre, rounded with a radius of 32.
+    Every connector is 32 px wide and bends with a radius of 48 at its
+    centre line. The drawing spans 224 to 803 across and 224 to 800 down,
+    so it is centred on the canvas.
+  -->
+  <defs>
+    <linearGradient id="background" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0E1C86"/>
+      <stop offset="1" stop-color="#060E5A"/>
+    </linearGradient>
+    <linearGradient id="warm" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#FFDA92"/>
+      <stop offset="0.5" stop-color="#FC6E60"/>
+      <stop offset="1" stop-color="#FB3862"/>
+    </linearGradient>
+    <linearGradient id="cool" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#EEF3FE"/>
+      <stop offset="0.5" stop-color="#8EA5FD"/>
+      <stop offset="1" stop-color="#4357FD"/>
+    </linearGradient>
+    <linearGradient id="warmLine" x1="416" y1="0" x2="608" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FC4C62"/>
+      <stop offset="0.45" stop-color="#FD8460"/>
+      <stop offset="1" stop-color="#FC7560"/>
+    </linearGradient>
+    <!-- The trunk ends in the colour where the branch starts, so they join without a seam. -->
+    <linearGradient id="trunk" x1="0" y1="416" x2="0" y2="560" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4A5DFD"/>
+      <stop offset="1" stop-color="#7690FD"/>
+    </linearGradient>
+    <linearGradient id="branch" x1="336" y1="0" x2="608" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7690FD"/>
+      <stop offset="0.6" stop-color="#9FB2FD"/>
+      <stop offset="1" stop-color="#90A4FD"/>
+    </linearGradient>
+    <filter id="bodyShadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="16" flood-color="#000" flood-opacity="0.25"/>
+    </filter>
+    <filter id="lineShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#01031C" flood-opacity="0.45"/>
+    </filter>
+    <filter id="shapeShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="16" stdDeviation="20" flood-color="#01031C" flood-opacity="0.75"/>
+    </filter>
+    <path id="body" d="M580 100 c120.41 0 180.62 0 226.61 23.43 a215 215 0 0 1 93.96 93.96 c23.43 45.99 23.43 106.2 23.43 226.61 V580 c0 120.41 0 180.62 -23.43 226.61 a215 215 0 0 1 -93.96 93.96 c-45.99 23.43 -106.2 23.43 -226.61 23.43 H444 c-120.41 0 -180.62 0 -226.61 -23.43 a215 215 0 0 1 -93.96 -93.96 c-23.43 -45.99 -23.43 -106.2 -23.43 -226.61 V444 c0 -120.41 0 -180.62 23.43 -226.61 a215 215 0 0 1 93.96 -93.96 c45.99 -23.43 106.2 -23.43 226.61 -23.43 Z"/>
+    <clipPath id="bodyClip">
+      <use href="#body"/>
+    </clipPath>
+  </defs>
+
+  <use href="#body" fill="url(#background)" filter="url(#bodyShadow)"/>
+
+  <g clip-path="url(#bodyClip)">
+    <!-- Connectors. Their ends sit under the shapes. -->
+    <g fill="none" stroke-width="32" filter="url(#lineShadow)">
+      <path d="M400 320 H464 A48 48 0 0 1 512 368 V400 A48 48 0 0 0 560 448 H640" stroke="url(#warmLine)"/>
+      <path d="M320 528 A48 48 0 0 0 368 576 H432 A48 48 0 0 1 480 624 V656 A48 48 0 0 0 528 704 H640" stroke="url(#branch)"/>
+      <path d="M320 400 V640" stroke="url(#trunk)"/>
+    </g>
+
+    <!-- Shapes. -->
+    <g filter="url(#shapeShadow)">
+      <circle cx="320" cy="320" r="96" fill="url(#warm)"/>
+      <circle cx="320" cy="704" r="96" fill="url(#cool)"/>
+      <rect x="608" y="352" width="192" height="192" rx="32" fill="url(#cool)"/>
+      <path d="M681.37 614.63 A32 32 0 0 1 726.63 614.63 L793.37 681.37 A32 32 0 0 1 793.37 726.63 L726.63 793.37 A32 32 0 0 1 681.37 793.37 L614.63 726.63 A32 32 0 0 1 614.63 681.37 Z" fill="url(#warm)"/>
+    </g>
+  </g>
+</svg>

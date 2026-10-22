@@ -73,12 +73,15 @@ cp $buildPath/$configuration/DiagramStudioSpotlight "$spotlight/Contents/MacOS/D
 iconset="$(mktemp -d)/AppIcon.iconset"
 mkdir -p "$iconset"
 trap 'rm -rf "$(dirname "$iconset")"' EXIT
-icon="Resources/AppIcon.png"
-for size in 16 32 128 256 512; do
-  sips -s format png -z "$size" "$size" "$icon" --out "$iconset/icon_${size}x${size}.png" >/dev/null
-  double=$((size * 2))
-  sips -s format png -z "$double" "$double" "$icon" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
-done
+# WebKit renders each size from the SVG source, offscreen. Sizes of 32 px
+# and less come from a simplified variant that stays sharp.
+swiftc -O Scripts/render-icon.swift -o "$(dirname "$iconset")/render-icon"
+"$(dirname "$iconset")/render-icon" Resources/AppIcon-small.svg \
+  "$iconset/icon_16x16.png" 16 "$iconset/icon_16x16@2x.png" 32 "$iconset/icon_32x32.png" 32
+"$(dirname "$iconset")/render-icon" Resources/AppIcon.svg \
+  "$iconset/icon_32x32@2x.png" 64 "$iconset/icon_128x128.png" 128 "$iconset/icon_128x128@2x.png" 256 \
+  "$iconset/icon_256x256.png" 256 "$iconset/icon_256x256@2x.png" 512 "$iconset/icon_512x512.png" 512 \
+  "$iconset/icon_512x512@2x.png" 1024
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 # The About panel shows Credits.rtf from the app's resources. Its link opens
 # Diagram Studio > Acknowledgements through the app's URL scheme.
