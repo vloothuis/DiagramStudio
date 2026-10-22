@@ -354,6 +354,9 @@ private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
             guard let self else { return }
             let image: Data
             var description: DiagramDescription?
+            // An engine that failed or ran out of time may render the diagram
+            // later, so the page asks again.
+            var mayRetry = false
             do {
                 guard let source = Self.source(from: urlSchemeTask.request.url) else {
                     throw RendererError.renderFailed(String(localized: "The diagram image URL could not be decoded."))
@@ -369,6 +372,7 @@ private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
                 image = Data(try await render(source, renderer).utf8)
                 description = await describing.value
             } catch {
+                if case .renderFailed = error as? RendererError {} else { mayRetry = true }
                 image = Data(Self.errorSVG(error.localizedDescription, dark: webView.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua).utf8)
             }
             guard !Task.isCancelled else { return }
@@ -382,6 +386,7 @@ private final class PlantUMLImageSchemeHandler: NSObject, WKURLSchemeHandler {
             if let svg = String(data: image, encoding: .utf8), svg.contains("data-diagramstudio-error=\"") {
                 let message = Self.errorMessage(from: svg)
                 payload["message"] = message
+                if mayRetry { payload["retry"] = true }
                 if let line = Self.errorLine(from: svg) ?? PlantUMLDiagnostics.lineNumber(in: message) { payload["line"] = line }
                 if let json = Self.jsonString(payload) {
                     _ = try? await webView.evaluateJavaScript("window.diagramStudio?.reportDiagramError(\(json))")

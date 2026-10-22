@@ -61,6 +61,10 @@ final class DiagramDocumentModel: ObservableObject {
     /// `focusedDiagramCode`, it does not run ahead of the document while the
     /// inspector reports an edit.
     private var focusedBlockCode = ""
+    /// The codes that the inspector replaced in the focused block. The
+    /// Markdown editor reports its text a moment after each change, so a
+    /// report can still hold one of them.
+    private var replacedBlockCodes: Set<String> = []
     private var markdownDiagramErrors: [Int: SourceDiagnostic] = [:]
     private var markdownRenderGeneration = 0
     private var renderTask: Task<Void, Never>?
@@ -193,10 +197,23 @@ final class DiagramDocumentModel: ObservableObject {
 
     /// Text reported by the Markdown editor.
     func markdownChanged(_ text: String, isUndoOrRedo: Bool = false) {
-        guard text != source else { return }
+        // Once the editor has caught up, its later reports are not behind.
+        guard text != source else { return replacedBlockCodes.removeAll() }
+        guard isUndoOrRedo || !isBehindTheInspector(text) else { return }
         document.text = text
         scheduleMarkdownRender()
         reportEdit(isUndoOrRedo: isUndoOrRedo)
+    }
+
+    /// Whether text from the Markdown editor is the document before a later
+    /// change in the inspector. It differs only in the focused block, which
+    /// holds code that the inspector replaced. Taking it would undo that
+    /// change and end the focus.
+    private func isBehindTheInspector(_ text: String) -> Bool {
+        guard let id = focusedDiagramID, !replacedBlockCodes.isEmpty else { return false }
+        let blocks = MarkdownDiagramParser().parse(text)
+        guard blocks.indices.contains(id), blocks[id].code != focusedBlockCode, replacedBlockCodes.contains(blocks[id].code) else { return false }
+        return DiagramDocument(text: text, kind: .markdown).replacingCode(of: blocks[id], with: focusedBlockCode) == source
     }
 
     /// The editors keep their own undo history. After an undo or redo, the
@@ -377,6 +394,7 @@ final class DiagramDocumentModel: ObservableObject {
     func focusDiagram(_ id: Int) -> Bool {
         guard let block = markdownDiagrams.first(where: { $0.id == id }) else { return false }
         focusedDiagramID = id; focusedDiagramCode = block.code; focusedBlockCode = block.code; error = nil
+        replacedBlockCodes = []
         focusedDiagramDiagnostic = markdownDiagramErrors[id]
         return true
     }
@@ -387,6 +405,7 @@ final class DiagramDocumentModel: ObservableObject {
         guard focusedDiagramID != nil else { return }
         focusedDiagramID = nil
         focusedDiagramCode = ""; focusedBlockCode = ""
+        replacedBlockCodes = []
         focusedDiagramDiagnostic = nil
     }
 
@@ -420,6 +439,7 @@ final class DiagramDocumentModel: ObservableObject {
     private func updateFocusedDiagram(_ code: String, block: MarkdownDiagramBlock, isUndoOrRedo: Bool) {
         guard focusedDiagramID == block.id, let text = document.replacingCode(of: block, with: code) else { return }
         document.text = text
+        replacedBlockCodes.insert(block.code)
         focusedBlockCode = code
         reportEdit(isUndoOrRedo: isUndoOrRedo)
         error = nil
