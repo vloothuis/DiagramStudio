@@ -484,6 +484,19 @@ final class DebugControlServer {
             return ["now": Milestones.now, "finishedLaunching": Milestones.finishedLaunching ?? NSNull(),
                     "firstWindow": Milestones.firstWindow ?? NSNull(), "windows": documents]
         },
+        "appearance": { arguments in
+            // Sets the app's own appearance, as a change in System Settings
+            // does for the app, without changing the system's. The accent and
+            // highlight colours cannot change in a running process; launch
+            // with -AppleAccentColor and -AppleHighlightColor instead.
+            switch arguments["appearance"] as? String {
+            case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+            case "light": NSApp.appearance = NSAppearance(named: .aqua)
+            case "system": NSApp.appearance = nil
+            default: throw DebugError("Give an appearance: dark, light or system.")
+            }
+            return ["appearance": NSApp.effectiveAppearance.name.rawValue]
+        },
         "quit": { _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
             return [:]
@@ -619,9 +632,20 @@ final class DebugControlServer {
         update(menu)
         return menu.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map { item in
             var entry: [String: Any] = ["title": item.title]
+            if let image = item.image { entry["image"] = imageName(image) }
             if let submenu = item.submenu, submenu !== NSApp.servicesMenu { entry["items"] = menuTree(submenu) }
             return entry
         }
+    }
+
+    /// The name of a menu item's image: the SF Symbol's name, or else the
+    /// image's name or its description.
+    private static func imageName(_ image: NSImage) -> String {
+        let text = String(describing: image)
+        if let range = text.range(of: #"symbol = [^ ,>)]+"#, options: [.regularExpression, .caseInsensitive]) {
+            return String(text[range].split(separator: " ").last ?? "")
+        }
+        return image.name() ?? text
     }
 
     /// SwiftUI fills in its items when a menu is about to show.

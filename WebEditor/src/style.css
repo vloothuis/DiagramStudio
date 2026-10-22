@@ -1,5 +1,10 @@
 :root {
   color-scheme: light dark;
+  /* The app sets the --system-* colours from the system's accent and
+     highlight colours, and updates them when they change; see
+     SystemColors.swift. The fallbacks are WebKit's own. Checkboxes and
+     the other controls follow the accent colour. */
+  accent-color: var(--system-accent, auto);
   font: 15px/1.65 -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
@@ -9,6 +14,20 @@ body { color: CanvasText; background: Canvas; }
 #editor { width: 100%; min-height: 100vh; padding: 28px clamp(22px, 6vw, 84px) 90px; }
 .milkdown { width: 100%; max-width: 980px; margin: 0 auto; }
 .milkdown { --crepe-color-background: Canvas; background: Canvas; color: CanvasText; }
+/* Crepe's theme has fixed colours for the selection, selected items and
+   links. These follow the system instead, and hovered items are grey. */
+.milkdown {
+  --crepe-color-primary: var(--system-accent, -apple-system-control-accent);
+  --crepe-color-selected: var(--system-selection, Highlight);
+  --crepe-color-hover: color-mix(in srgb, CanvasText 8%, transparent);
+}
+.milkdown .ProseMirror a { color: var(--system-link, LinkText); }
+/* Bullets and empty task boxes are grey; a checked box has the accent colour. */
+.milkdown .milkdown-list-item-block li .label-wrapper { color: GrayText; }
+.milkdown .milkdown-list-item-block li .label-wrapper svg { fill: GrayText; }
+.milkdown .milkdown-list-item-block li .label-wrapper .label.checked svg { fill: var(--system-accent, -apple-system-control-accent); }
+/* style.css gives a block quote its border, so Crepe's bar is left out. */
+.milkdown .ProseMirror blockquote::before { display: none; }
 .milkdown .ProseMirror { padding: 60px 48px; }
 .milkdown .editor { min-height: calc(100vh - 118px); outline: none; }
 .milkdown h1, .milkdown h2, .milkdown h3, .milkdown h4 { line-height: 1.25; }
@@ -25,8 +44,8 @@ body { color: CanvasText; background: Canvas; }
 .milkdown .ProseMirror .plantuml-card { position: relative; left: 50%; width: min(200%, calc(100vw - 48px)); max-width: calc(100vw - 48px); transform: translateX(-50%); }
 .plantuml-card:hover { border: 0; outline: none; background: transparent; }
 /* A selected diagram shows the selection colour, as a selected image does. */
-.plantuml-card.selected { border: 0; outline: 3px solid Highlight; outline-offset: 4px; border-radius: 4px; background: transparent; }
-.plantuml-card:focus-visible { outline: -webkit-focus-ring-color auto 3px; outline-offset: 3px; }
+.plantuml-card.selected { border: 0; outline: 3px solid var(--system-selected-content, Highlight); outline-offset: 4px; border-radius: 4px; background: transparent; }
+.plantuml-card:focus-visible { outline: var(--system-focus-ring, -webkit-focus-ring-color) auto 3px; outline-offset: 3px; }
 .plantuml-placeholder { max-width: 560px; margin: 0 auto; padding: 18px 16px; border: 1px dashed color-mix(in srgb, CanvasText 28%, transparent); border-radius: 8px; color: GrayText; font: 13px/1.4 -apple-system, sans-serif; }
 .plantuml-placeholder[hidden], .plantuml-image[hidden] { display: none; }
 .plantuml-image { display: block; width: auto; height: auto; max-width: 100%; max-height: 72vh; margin: 0 auto; object-fit: contain; }
@@ -47,7 +66,7 @@ body { color: CanvasText; background: Canvas; }
 .cm-source-editor .cm-number { color: #a3367f; }
 .cm-source-editor .cm-variableName { color: #1559a6; }
 .cm-source-editor .cm-operator { color: #b45309; font-weight: 600; }
-.cm-source-editor .cm-activeLine { background: color-mix(in srgb, #3478f6 7%, transparent); }
+.cm-source-editor .cm-activeLine { background: color-mix(in srgb, var(--system-accent, -apple-system-control-accent) 7%, transparent); }
 @media (prefers-color-scheme: dark) {
   .cm-source-editor .cm-keyword { color: #d0a8ff; }
   .cm-source-editor .cm-string { color: #7fd88f; }
@@ -55,7 +74,7 @@ body { color: CanvasText; background: Canvas; }
   .cm-source-editor .cm-number { color: #f29ad2; }
   .cm-source-editor .cm-variableName { color: #8cc4ff; }
   .cm-source-editor .cm-operator { color: #f5b45c; }
-  .cm-source-editor .cm-activeLine { background: color-mix(in srgb, #3478f6 16%, transparent); }
+  .cm-source-editor .cm-activeLine { background: color-mix(in srgb, var(--system-accent, -apple-system-control-accent) 16%, transparent); }
   .cm-source-editor .cm-diagnostic-line { background: color-mix(in srgb, #ff6b6b 16%, transparent); }
 }
 /* The find bar of both editors, with WebKit's standard controls. */

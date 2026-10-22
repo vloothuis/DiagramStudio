@@ -83,6 +83,29 @@ swiftc -O Scripts/render-icon.swift -o "$(dirname "$iconset")/render-icon"
   "$iconset/icon_256x256.png" 256 "$iconset/icon_256x256@2x.png" 512 "$iconset/icon_512x512.png" 512 \
   "$iconset/icon_512x512@2x.png" 1024
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
+# macOS 26 draws the icon from the Icon Composer icon, Resources/AppIcon.icon,
+# also in its dark, tinted and clear appearances. Its layers come from the
+# groups of AppIcon.svg. actool compiles it into Assets.car, and
+# CFBundleIconName in Info.plist names it. Earlier versions of macOS show
+# AppIcon.icns from CFBundleIconFile; the script keeps its own, so actool's
+# copy is left out. actool comes with Xcode 26 and later; without it the app
+# has only AppIcon.icns, which macOS 26 tints by itself.
+rm -f "$app/Contents/Resources/Assets.car"
+if xcrun --find actool > /dev/null 2>&1; then
+  iconDocument="$(dirname "$iconset")/AppIcon.icon"
+  cp -R Resources/AppIcon.icon "$iconDocument"
+  rm -rf "$iconDocument/Assets"
+  swiftc -O Scripts/make-icon-layers.swift -o "$(dirname "$iconset")/make-icon-layers"
+  "$(dirname "$iconset")/make-icon-layers" Resources/AppIcon.svg "$iconDocument"
+  assets="$(dirname "$iconset")/assets"
+  mkdir -p "$assets"
+  xcrun actool "$iconDocument" --compile "$assets" --platform macosx --target-device mac \
+    --minimum-deployment-target 14.0 --app-icon AppIcon --output-partial-info-plist "$assets/Info.plist" \
+    --errors --warnings > "$assets/results.plist"
+  cp "$assets/Assets.car" "$app/Contents/Resources/Assets.car"
+else
+  echo "actool not found: the app gets no dark, tinted or clear icon for macOS 26." >&2
+fi
 # The About panel shows Credits.rtf from the app's resources. Its link opens
 # Diagram Studio > Acknowledgements through the app's URL scheme.
 cp Resources/Credits.rtf "$app/Contents/Resources/Credits.rtf"

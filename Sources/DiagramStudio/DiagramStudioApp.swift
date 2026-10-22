@@ -6,7 +6,7 @@ private struct NewMarkdownDocumentButton: View {
     @Environment(\.newDocument) private var newDocument
 
     var body: some View {
-        Button("New Markdown Document") {
+        Button("New Markdown Document", systemImage: "doc.text") {
             newDocument { DiagramFile(document: DiagramDocument(text: "", kind: .markdown)) }
         }
         .keyboardShortcut("n", modifiers: [.command, .option])
@@ -18,7 +18,7 @@ private struct NewMermaidDiagramButton: View {
     @Environment(\.newDocument) private var newDocument
 
     var body: some View {
-        Button("New Mermaid Diagram") {
+        Button("New Mermaid Diagram", systemImage: DocumentToolbarItem.insertMermaid.symbol) {
             newDocument { DiagramFile(document: DiagramDocument(text: DiagramDocument.mermaidStarter, kind: .mermaid)) }
         }
     }
@@ -32,7 +32,7 @@ private struct RendererMenu: View {
     private let registry = RendererRegistry()
 
     var body: some View {
-        Menu("Render With") {
+        Menu("Render With", systemImage: DocumentToolbarItem.renderer.symbol) {
             ForEach(Array(registry.ids.enumerated()), id: \.element) { index, id in
                 Toggle(registry.displayName(for: id), isOn: Binding(get: { actions?.selectedRenderer == id }, set: { _ in
                     actions?.selectRenderer(id)
@@ -53,16 +53,16 @@ private struct ZoomButtons: View {
     var body: some View {
         let zoom = actions?.previewZoom
         let fitScale = actions?.previewFitScale ?? PreviewZoom.actualSize
-        Button("Actual Size") { actions?.setPreviewZoom(PreviewZoom.actualSize) }
+        Button("Actual Size", systemImage: "1.magnifyingglass") { actions?.setPreviewZoom(PreviewZoom.actualSize) }
             .keyboardShortcut("0", modifiers: .command)
             .disabled(zoom == nil)
-        Button("Zoom to Fit") { actions?.setPreviewZoom(PreviewZoom.fit) }
+        Button("Zoom to Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass") { actions?.setPreviewZoom(PreviewZoom.fit) }
             .keyboardShortcut("9", modifiers: .command)
             .disabled(zoom == nil)
-        Button("Zoom In") { if let zoom { actions?.setPreviewZoom(PreviewZoom.zoomed(zoom, by: 1, fitScale: fitScale)) } }
+        Button("Zoom In", systemImage: "plus.magnifyingglass") { if let zoom { actions?.setPreviewZoom(PreviewZoom.zoomed(zoom, by: 1, fitScale: fitScale)) } }
             .keyboardShortcut("+", modifiers: .command)
             .disabled(zoom.map { PreviewZoom.canZoomIn($0, fitScale: fitScale) } != true)
-        Button("Zoom Out") { if let zoom { actions?.setPreviewZoom(PreviewZoom.zoomed(zoom, by: -1, fitScale: fitScale)) } }
+        Button("Zoom Out", systemImage: "minus.magnifyingglass") { if let zoom { actions?.setPreviewZoom(PreviewZoom.zoomed(zoom, by: -1, fitScale: fitScale)) } }
             .keyboardShortcut("-", modifiers: .command)
             .disabled(zoom.map { PreviewZoom.canZoomOut($0, fitScale: fitScale) } != true)
     }
@@ -74,7 +74,7 @@ private struct ShowOutlineButton: View {
     @FocusedValue(\.documentActions) private var actions
 
     var body: some View {
-        Button(showsOutline ? "Hide Outline" : "Show Outline") { showsOutline.toggle() }
+        Button(showsOutline ? "Hide Outline" : "Show Outline", systemImage: "sidebar.left") { showsOutline.toggle() }
             .keyboardShortcut("s", modifiers: [.control, .command])
             .disabled(actions?.isMarkdownDocument != true)
     }
@@ -86,7 +86,7 @@ private struct CopyDiagramButton: View {
     @FocusedValue(\.documentActions) private var actions
 
     var body: some View {
-        Button("Copy Diagram") { actions?.copyDiagram() }
+        Button("Copy Diagram", systemImage: DocumentToolbarItem.copyDiagram.symbol) { actions?.copyDiagram() }
             .keyboardShortcut("c", modifiers: [.command, .option])
             .disabled(actions?.canCopyDiagram != true)
     }
@@ -98,10 +98,10 @@ private struct PrintButtons: View {
     @FocusedValue(\.documentActions) private var actions
 
     var body: some View {
-        Button("Page Setup…") { actions?.pageSetup() }
+        Button("Page Setup…", systemImage: "doc.badge.gearshape") { actions?.pageSetup() }
             .keyboardShortcut("p", modifiers: [.command, .shift])
             .disabled(actions == nil)
-        Button("Print…") { actions?.print() }
+        Button("Print…", systemImage: DocumentToolbarItem.print.symbol) { actions?.print() }
             .keyboardShortcut("p", modifiers: .command)
             .disabled(actions?.canPrint != true)
     }
@@ -115,7 +115,7 @@ private struct ExportMenu: View {
     var body: some View {
         let isMarkdownDocument = actions?.isMarkdownDocument == true
         let primary = DiagramExporter.Kind.primary(isMarkdownDocument: isMarkdownDocument)
-        Menu("Export") {
+        Menu("Export", systemImage: DocumentToolbarItem.export.symbol) {
             ForEach(DiagramExporter.Kind.allCases, id: \.self) { kind in
                 if kind == .firstDocumentExport { Divider() }
                 Button(kind.menuTitle) { actions?.export(kind) }
@@ -134,7 +134,7 @@ private struct ShareMenu: View {
     @FocusedValue(\.documentActions) private var actions
 
     var body: some View {
-        Menu("Share") {
+        Menu("Share", systemImage: DocumentToolbarItem.share.symbol) {
             ForEach(DiagramShare.Item.available, id: \.self) { item in
                 Button(item.menuTitle) { actions?.share(item) }
                     .disabled(actions?.canShare(item) != true)
@@ -150,7 +150,7 @@ private struct ReturnToDocumentButton: View {
     @FocusedValue(\.documentActions) private var actions
 
     var body: some View {
-        Button("Return to Markdown Document") { actions?.returnToDocument() }
+        Button("Return to Markdown Document", systemImage: DocumentToolbarItem.inspector.symbol) { actions?.returnToDocument() }
             .keyboardShortcut("i", modifiers: [.command, .option])
             .disabled(actions?.canReturnToDocument != true)
     }

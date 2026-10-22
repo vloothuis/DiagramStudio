@@ -216,6 +216,77 @@ class DiagramMenuWebView: WKWebView {
     override init(frame: CGRect, configuration: WKWebViewConfiguration) {
         Self.overridesDragImage
         super.init(frame: frame, configuration: configuration)
+        observeSystemColors()
+    }
+
+    // MARK: System colours
+
+    /// The colour properties that the page has; see `SystemColors`.
+    private var appliedColors: [String: String]?
+    private var loadingObservation: NSKeyValueObservation?
+    private var colorObserver: NSObjectProtocol?
+    private var windowObservers: [NSObjectProtocol] = []
+
+    private func observeSystemColors() {
+        // A new page has none of the properties yet.
+        loadingObservation = observe(\.isLoading) { view, _ in
+            MainActor.assumeIsolated {
+                guard !view.isLoading else { return }
+                view.appliedColors = nil
+                view.applySystemColors()
+            }
+        }
+        // Posted when the accent or highlight colour changes.
+        colorObserver = NotificationCenter.default.addObserver(forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applySystemColors() }
+        }
+    }
+
+    deinit {
+        colorObserver.map(NotificationCenter.default.removeObserver)
+        windowObservers.forEach(NotificationCenter.default.removeObserver)
+    }
+
+    /// Gives the page the current system colours, if they changed.
+    func applySystemColors() {
+        guard !isLoading, url != nil else { return }
+        let responder = window?.firstResponder as? NSView
+        let isActive = window?.isKeyWindow == true && responder.map { $0 === self || $0.isDescendant(of: self) } == true
+        let colors = SystemColors.properties(appearance: effectiveAppearance, isActive: isActive)
+        guard colors != appliedColors else { return }
+        appliedColors = colors
+        evaluateJavaScript(SystemColors.script(colors))
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        windowObservers.forEach(NotificationCenter.default.removeObserver)
+        windowObservers = []
+        if let window {
+            windowObservers = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification].map { name in
+                NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.applySystemColors() }
+                }
+            }
+        }
+        applySystemColors()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applySystemColors()
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        DispatchQueue.main.async { [weak self] in self?.applySystemColors() }
+        return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        DispatchQueue.main.async { [weak self] in self?.applySystemColors() }
+        return resigned
     }
 
     required init?(coder: NSCoder) { nil }
