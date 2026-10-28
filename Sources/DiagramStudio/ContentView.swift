@@ -42,6 +42,15 @@ struct ContentView: View {
     @State private var printError: String?
     @State private var sharer = DiagramSharer()
     @State private var shareError: String?
+    /// The Markdown diagram that fills the editor area, or nil. See `DiagramExpansion`.
+    @State private var expandedDiagram: Int?
+    /// Whether a diagram file's preview fills the window, without the source editor.
+    @State private var isPreviewExpanded = false
+    /// The diagram that the Markdown editor reports as selected or under the pointer.
+    @State private var reportedExpandTarget: Int?
+    /// Changes to give the Markdown editor or the preview the keyboard focus.
+    @State private var markdownFocusRequest = 0
+    @State private var previewFocusRequest = 0
     /// The window's appearance. Diagrams render dark in a dark window.
     @Environment(\.colorScheme) private var colorScheme
     // The display settings in System Settings > Accessibility.
@@ -84,7 +93,11 @@ struct ContentView: View {
         // The inspector shows the focused diagram, so closing it ends the focus.
         .onChange(of: isSelectionInspectorPresented) { _, presented in if !presented { model.clearDiagramFocus() } }
         .onChange(of: model.focusedDiagramID) { _, id in if restoredDiagram == nil { inspectedDiagram = id ?? -1 } }
-        .onChange(of: model.markdownDiagrams.count) { restoreInspectedDiagram() }
+        .onChange(of: model.markdownDiagrams.count) {
+            restoreInspectedDiagram()
+            // An expanded diagram that was deleted closes.
+            if let expandedDiagram, model.markdownDiagram(expandedDiagram) == nil { collapseDiagram() }
+        }
         // VoiceOver reads render errors and copy results, which appear
         // without the focus moving to them.
         .onChange(of: model.error) { _, error in
@@ -136,7 +149,16 @@ struct ContentView: View {
                         announce(String(localized: "Diagram \(id + 1) could not be rendered. \(detail)"), about: "diagram \(id)")
                     }, onDiagramRendered: { AccessibilityAnnouncer.clear(announcementSubject("diagram \($0)")) }, textScale: editorTextSize, onOutlineSection: { outlineSection = $0 }, onDiagramCopy: { [model] diagram, format in copyDiagram(diagram.in(model.includeFolder), as: format) }, makeDrag: { [model] diagram, index, current in
                         DiagramDrag.make(diagram.in(model.includeFolder), fileName: DiagramDragName.forMarkdownDiagram(diagram, index: index, fileURL: model.fileURL), registry: model.registry, reusing: current)
-                    }, onViewState: { editorViewState = $0 }, onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
+                    }, onViewState: { editorViewState = $0 }, expandedDiagram: expandedDiagram, focusRequest: markdownFocusRequest, onDiagramExpand: { expandDiagram($0) }, onExpandTarget: { reportedExpandTarget = $0 },
+                    onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
+                    // The editor stays, hidden, under an expanded diagram.
+                    .accessibilityHidden(expandedDiagram != nil)
+                    .overlay {
+                        if let expandedDiagram {
+                            ExpandedDiagramView(model: model, index: expandedDiagram, zoom: Binding(get: { CGFloat(previewZoom) }, set: { previewZoom = $0 }), fitScale: $previewFitScale,
+                                                onCopy: { copyDiagram($0, as: $1) }, onCollapse: { collapseDiagram() })
+                        }
+                    }
                 }
             } else {
             HStack(spacing: 0) {
@@ -150,8 +172,12 @@ struct ContentView: View {
                 // Each pane is a group, so VoiceOver reads its header with its content.
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Source")
-                .frame(minWidth: 350)
-                Divider()
+                // An expanded preview hides the source editor but keeps it,
+                // with its undo history and selection.
+                .frame(minWidth: isPreviewExpanded ? 0 : 350, maxWidth: isPreviewExpanded ? 0 : .infinity)
+                .opacity(isPreviewExpanded ? 0 : 1)
+                .accessibilityHidden(isPreviewExpanded)
+                if !isPreviewExpanded { Divider() }
                 VStack(alignment: .leading, spacing: 0) {
                     previewHeader
                     if let error = model.error {
@@ -160,7 +186,7 @@ struct ContentView: View {
                         SVGPreview(svg: model.svg, description: model.previewDescription?.text ?? String(localized: "Diagram"), zoom: Binding(get: { CGFloat(previewZoom) }, set: { previewZoom = $0 }), fitScale: $previewFitScale, makeDrag: { [model] current in
                             let diagram = model.copyableDiagram
                             return DiagramDrag.make(diagram, fileName: diagram.map { DiagramDragName.forFile($0, fileURL: model.fileURL) } ?? "", registry: model.registry, reusing: current)
-                        }) { format in copyDiagram(model.copyableDiagram, as: format) }
+                        }, onCopy: { format in copyDiagram(model.copyableDiagram, as: format) }, focusRequest: previewFocusRequest, onEscape: isPreviewExpanded ? { collapseDiagram() } : nil)
                     } else {
                         ContentUnavailableView("Waiting for preview", systemImage: "arrow.triangle.2.circlepath")
                     }
@@ -262,6 +288,7 @@ struct ContentView: View {
     }
 
     private func revealOutlineItem(_ item: MarkdownOutlineItem) {
+        collapseDiagram()
         if item.kind == .heading { outlineSection = item.index }
         outlineReveal = OutlineReveal(target: item.target, sequence: (outlineReveal?.sequence ?? 0) + 1)
     }
@@ -324,7 +351,9 @@ struct ContentView: View {
             // Reading the text here would update the window on each edit.
             canShareMarkdown: model.isMarkdownDocument,
             canReturnToDocument: isSelectionInspectorPresented,
-            previewZoom: showsPreview ? CGFloat(previewZoom) : nil,
+            canExpandDiagram: model.isMarkdownDocument ? expandTarget != nil : true,
+            isDiagramExpanded: isDiagramExpanded,
+            previewZoom: showsPreview || expandedDiagram != nil ? CGFloat(previewZoom) : nil,
             previewFitScale: previewFitScale,
             export: { exporter.export($0) },
             copyDiagram: { copyDiagram(model.copyableDiagram, as: .image) },
@@ -333,6 +362,7 @@ struct ContentView: View {
             selectRenderer: { model.selectRenderer($0) },
             returnToDocument: { isSelectionInspectorPresented = false },
             setPreviewZoom: { previewZoom = $0 },
+            toggleDiagramExpansion: { toggleDiagramExpansion() },
             share: { share($0) })
     }
 
@@ -340,6 +370,42 @@ struct ContentView: View {
     /// that Copy Diagram copies.
     private func share(_ item: DiagramShare.Item) {
         sharer.share(item, content: DiagramShare(model: model), registry: model.registry, document: hostWindow.document, window: hostWindow.window) { shareError = $0 }
+    }
+
+    /// Whether a diagram fills the editor area. See `DiagramExpansion`.
+    private var isDiagramExpanded: Bool { model.isMarkdownDocument ? expandedDiagram != nil : isPreviewExpanded }
+
+    /// The Markdown diagram that View > Expand Diagram expands.
+    private var expandTarget: Int? {
+        DiagramExpansion.target(inspected: model.focusedDiagramID, reported: reportedExpandTarget, diagrams: model.markdownDiagrams)
+    }
+
+    /// View > Expand Diagram and Collapse Diagram.
+    private func toggleDiagramExpansion() {
+        if isDiagramExpanded { return collapseDiagram() }
+        if model.isMarkdownDocument {
+            if let expandTarget { expandDiagram(expandTarget) }
+        } else {
+            isPreviewExpanded = true
+            previewFocusRequest += 1
+        }
+    }
+
+    /// Shows a Markdown diagram in the whole editor area, fitted to it.
+    private func expandDiagram(_ index: Int) {
+        guard model.isMarkdownDocument, model.markdownDiagram(index) != nil else { return }
+        previewZoom = PreviewZoom.fit
+        expandedDiagram = index
+    }
+
+    /// Returns to the document, or to the source editor of a diagram file.
+    /// The Markdown editor gets the keyboard focus back.
+    private func collapseDiagram() {
+        if expandedDiagram != nil {
+            expandedDiagram = nil
+            markdownFocusRequest += 1
+        }
+        isPreviewExpanded = false
     }
 
     /// Whether a diagram file's preview shows a diagram that can zoom.
@@ -398,6 +464,8 @@ struct ContentView: View {
         // selection but keeps the zoom, renderer and preview.
         restoredDiagram = preparedModel == nil && inspectedDiagram >= 0 ? inspectedDiagram : nil
         isSelectionInspectorPresented = false
+        expandedDiagram = nil
+        reportedExpandTarget = nil
         markdownEditorError = nil
         outlineSection = -1
         if let preparedModel, preparedModel !== model { model.adoptViewState(from: preparedModel) }
@@ -415,7 +483,12 @@ struct ContentView: View {
         watchFile()
         #if DEBUG
         DebugControlServer.register(hostWindow, model: model, previewZoom: { CGFloat(previewZoom) }, previewFitScale: { previewFitScale },
-                                    setPreviewZoom: { previewZoom = $0 })
+                                    setPreviewZoom: { previewZoom = $0 },
+                                    expansion: DebugExpansion(expanded: { model.isMarkdownDocument ? expandedDiagram : (isPreviewExpanded ? 0 : nil) },
+                                                              target: { model.isMarkdownDocument ? expandTarget : 0 }, toggle: { toggleDiagramExpansion() },
+                                                              expand: { index in
+                                                                  if model.isMarkdownDocument { expandDiagram(index) } else if !isPreviewExpanded { toggleDiagramExpansion() }
+                                                              }, collapse: { collapseDiagram() }))
         #endif
         restoreInspectedDiagram()
         model.renderDocument()
@@ -560,7 +633,7 @@ struct ContentView: View {
 
     /// The formatting items work in the Markdown editor, not while the
     /// inspector edits a diagram.
-    private var canFormat: Bool { markdownEditorError == nil && model.focusedDiagramID == nil }
+    private var canFormat: Bool { markdownEditorError == nil && model.focusedDiagramID == nil && expandedDiagram == nil }
 
     /// An item that the toolbar shows, or keeps in the palette, as its
     /// default set says.
@@ -685,6 +758,9 @@ struct ContentView: View {
                 .help("Zoom in").accessibilityLabel("Zoom In").disabled(model.svg.isEmpty || !PreviewZoom.canZoomIn(previewZoom, fitScale: previewFitScale))
             Button("Fit") { previewZoom = PreviewZoom.fit }.help("Fit diagram to preview pane").disabled(model.svg.isEmpty)
             Button("100%") { previewZoom = PreviewZoom.actualSize }.help("Show diagram at actual size").disabled(model.svg.isEmpty)
+            Button { toggleDiagramExpansion() } label: { Image(systemName: DiagramExpansion.symbol(isExpanded: isPreviewExpanded)) }
+                .help(DiagramExpansion.title(isExpanded: isPreviewExpanded))
+                .accessibilityLabel(DiagramExpansion.title(isExpanded: isPreviewExpanded))
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 14).padding(.vertical, 8)
@@ -742,6 +818,12 @@ struct SVGPreview: NSViewRepresentable {
     var makeDrag: (DiagramDrag?) -> DiagramDrag? = { _ in nil }
     /// Copies the diagram with a command from the preview's context menu.
     var onCopy: (DiagramClipboard.Format) -> Void = { _ in }
+    /// Changes when the preview should take the keyboard focus, as when a
+    /// diagram expands.
+    var focusRequest = 0
+    /// Called when Escape is pressed in the preview, which closes an
+    /// expanded diagram. Nil when Escape does nothing.
+    var onEscape: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> WKWebView {
@@ -749,6 +831,7 @@ struct SVGPreview: NSViewRepresentable {
         configuration.userContentController.add(context.coordinator, name: "zoom")
         configuration.userContentController.add(context.coordinator, name: "fitScale")
         configuration.userContentController.add(context.coordinator, name: "diagramPress")
+        configuration.userContentController.add(context.coordinator, name: "escape")
         let view = DiagramMenuWebView(frame: .zero, configuration: configuration)
         view.copyAction = { [weak coordinator = context.coordinator] in coordinator?.onCopy }
         view.navigationDelegate = context.coordinator
@@ -767,7 +850,9 @@ struct SVGPreview: NSViewRepresentable {
         context.coordinator.fitScaleBinding = $fitScale
         context.coordinator.onCopy = onCopy
         context.coordinator.makeDrag = makeDrag
+        context.coordinator.onEscape = onEscape
         context.coordinator.update(svg: svg, zoom: zoom, description: description)
+        context.coordinator.requestFocus(focusRequest)
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
@@ -778,7 +863,21 @@ struct SVGPreview: NSViewRepresentable {
         var onCopy: ((DiagramClipboard.Format) -> Void)?
         weak var previewView: DiagramMenuWebView?
         var makeDrag: (DiagramDrag?) -> DiagramDrag? = { _ in nil }
+        var onEscape: (() -> Void)?
         private var isLoaded = false
+        /// The latest focus request, and the one the preview has taken.
+        private var focusRequest = 0
+        private var takenFocusRequest = 0
+
+        /// Makes the preview the window's first responder, once it is loaded
+        /// and in a window, so its keys and Escape reach the page.
+        func requestFocus(_ request: Int) {
+            focusRequest = request
+            guard request != takenFocusRequest, isLoaded, let webView, let window = webView.window else { return }
+            takenFocusRequest = request
+            window.makeFirstResponder(webView)
+            webView.evaluateJavaScript("document.getElementById('viewport')?.focus()")
+        }
         private var desired: (svg: String, zoom: CGFloat, description: String) = ("", 0, String(localized: "Diagram"))
         /// What the page shows, so the same SVG is not sent again.
         private var shown: (svg: String, zoom: CGFloat, description: String)?
@@ -800,6 +899,10 @@ struct SVGPreview: NSViewRepresentable {
                 previewView.pendingDrag = makeDrag(previewView.pendingDrag)
                 return
             }
+            if message.name == "escape" {
+                onEscape?()
+                return
+            }
             guard let number = message.body as? NSNumber else { return }
             if message.name == "zoom" { zoomBinding?.wrappedValue = CGFloat(number.doubleValue) }
             if message.name == "fitScale", fitScaleBinding?.wrappedValue != CGFloat(number.doubleValue) {
@@ -815,6 +918,7 @@ struct SVGPreview: NSViewRepresentable {
             isLoaded = true
             shown = nil
             update(svg: desired.svg, zoom: desired.zoom, description: desired.description)
+            requestFocus(focusRequest)
         }
     }
 }

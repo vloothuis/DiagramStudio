@@ -52,11 +52,12 @@ final class DebugControlServer {
     /// window, and change the zoom. Revert and reloads replace the model, so
     /// the view registers again.
     static func register(_ hostWindow: WeakWindow, model: DiagramDocumentModel, previewZoom: @escaping @MainActor () -> CGFloat,
-                         previewFitScale: @escaping @MainActor () -> CGFloat, setPreviewZoom: @escaping @MainActor (CGFloat) -> Void) {
+                         previewFitScale: @escaping @MainActor () -> CGFloat, setPreviewZoom: @escaping @MainActor (CGFloat) -> Void,
+                         expansion: DebugExpansion) {
         windows.removeAll { $0.hostWindow == nil || $0.hostWindow === hostWindow }
         Milestones.noteWindow(model)
         windows.append(DebugWindowEntry(hostWindow: hostWindow, model: model, previewZoom: previewZoom, previewFitScale: previewFitScale,
-                                        setPreviewZoom: setPreviewZoom))
+                                        setPreviewZoom: setPreviewZoom, expansion: expansion))
     }
 
     private init(port: NWEndpoint.Port, portFile: String) throws {
@@ -201,8 +202,12 @@ final class DebugControlServer {
             if let entry = entry(for: window), let model = entry.model {
                 state["text"] = model.document.text
                 state["renderer"] = model.selectedRenderer
-                state["previewZoom"] = model.isMarkdownDocument ? NSNull() : entry.previewZoom()
-                state["previewFitScale"] = model.isMarkdownDocument ? NSNull() : entry.previewFitScale()
+                let expanded = entry.expansion.expanded()
+                let hasPreview = !model.isMarkdownDocument || expanded != nil
+                state["previewZoom"] = hasPreview ? entry.previewZoom() : NSNull()
+                state["previewFitScale"] = hasPreview ? entry.previewFitScale() : NSNull()
+                state["expandedDiagram"] = expanded ?? NSNull()
+                state["expandTarget"] = entry.expansion.target() ?? NSNull()
                 state["inspectedDiagram"] = model.focusedDiagramID ?? NSNull()
                 state["error"] = model.error ?? NSNull()
                 state["svgLength"] = model.svg.utf8.count
@@ -214,7 +219,7 @@ final class DebugControlServer {
         },
         "zoom": { arguments in
             let window = try targetWindow(arguments)
-            guard let entry = entry(for: window), entry.model?.isMarkdownDocument == false else { throw DebugError("The window has no preview.") }
+            guard let entry = entry(for: window), entry.model?.isMarkdownDocument == false || entry.expansion.expanded() != nil else { throw DebugError("The window has no preview.") }
             // A step zooms in or out as View > Zoom In and Zoom Out do.
             if let steps = arguments["step"] as? Int {
                 entry.setPreviewZoom(PreviewZoom.zoomed(entry.previewZoom(), by: steps, fitScale: entry.previewFitScale()))
@@ -224,6 +229,17 @@ final class DebugControlServer {
                 throw DebugError("Give a zoom, such as 1.5, or 0 for Fit, or a step, such as 1 or -1.")
             }
             return ["previewZoom": entry.previewZoom(), "previewFitScale": entry.previewFitScale()]
+        },
+        "expand": { arguments in
+            let window = try targetWindow(arguments)
+            guard let entry = entry(for: window) else { throw DebugError("The window has no document.") }
+            // As View > Expand Diagram and Collapse Diagram do, or for a given
+            // diagram, or to close the expanded diagram.
+            if arguments["collapse"] as? Bool == true { entry.expansion.collapse() }
+            else if let index = arguments["diagram"] as? Int { entry.expansion.expand(index) }
+            else { entry.expansion.toggle() }
+            try await Task.sleep(for: .milliseconds(50))
+            return ["expandedDiagram": entry.expansion.expanded() ?? NSNull(), "expandTarget": entry.expansion.target() ?? NSNull()]
         },
         "open": { arguments in
             guard let path = arguments["path"] as? String else { throw DebugError("Give a path.") }
@@ -270,7 +286,11 @@ final class DebugControlServer {
             return [:]
         },
         "screenshot": { arguments in
-            let png = try await screenshot(try targetWindow(arguments))
+            // `drawn` draws the window and snapshots its web views, which
+            // also shows web content that WebKit stopped painting in a
+            // covered window.
+            let window = try targetWindow(arguments)
+            let png = arguments["drawn"] as? Bool == true ? try await drawnImage(window) : try await screenshot(window)
             if let path = arguments["path"] as? String {
                 try png.write(to: URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
                 return ["path": path]
@@ -842,6 +862,18 @@ private struct DebugWindowEntry {
     let previewZoom: @MainActor () -> CGFloat
     let previewFitScale: @MainActor () -> CGFloat
     let setPreviewZoom: @MainActor (CGFloat) -> Void
+    let expansion: DebugExpansion
+}
+
+/// The expanded diagram of a window; see `DiagramExpansion`. `expanded` is
+/// the index of the expanded Markdown diagram, 0 for an expanded diagram
+/// file, or nil. `target` is the diagram that View > Expand Diagram expands.
+struct DebugExpansion {
+    let expanded: @MainActor () -> Int?
+    let target: @MainActor () -> Int?
+    let toggle: @MainActor () -> Void
+    let expand: @MainActor (Int) -> Void
+    let collapse: @MainActor () -> Void
 }
 
 private struct DebugError: Error, CustomStringConvertible {

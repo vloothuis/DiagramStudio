@@ -5,6 +5,7 @@
 // to the pane. ⌘-scroll zooms and reports the zoom to the app, and Fit
 // reports the scale that it shows. The pane
 // takes the keyboard focus, so the arrow keys scroll a large diagram.
+// Escape tells the app, which closes an expanded diagram.
 
 const viewport = document.getElementById('viewport')
 const image = document.getElementById('diagram')
@@ -62,3 +63,8 @@ viewport.addEventListener('wheel', (event) => {
   window.setZoom(Math.max(0.1, Math.min(4, scale * (event.deltaY < 0 ? 1.1 : 0.9))))
   window.webkit?.messageHandlers?.zoom?.postMessage(scale)
 }, { passive: false })
+window.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+  event.preventDefault()
+  window.webkit?.messageHandlers?.escape?.postMessage(true)
+})

@@ -17,6 +17,11 @@ struct DocumentActions {
     var canShareMarkdown: Bool
     /// Whether the inspector is open, for example with a selected diagram.
     var canReturnToDocument: Bool
+    /// Whether View > Expand Diagram has a diagram to expand: a diagram
+    /// file, or the selected or hovered diagram of a Markdown document.
+    var canExpandDiagram: Bool
+    /// Whether a diagram fills the editor area, so the command collapses it.
+    var isDiagramExpanded: Bool
     /// The zoom of a diagram file's preview, or nil when no diagram shows.
     /// See `PreviewZoom`.
     var previewZoom: CGFloat?
@@ -33,6 +38,9 @@ struct DocumentActions {
     /// Closes the inspector, which ends the diagram selection.
     var returnToDocument: @MainActor () -> Void
     var setPreviewZoom: @MainActor (CGFloat) -> Void
+    /// Expands the diagram that `canExpandDiagram` names, or collapses the
+    /// expanded diagram.
+    var toggleDiagramExpansion: @MainActor () -> Void
     /// Shows the share picker for the document or the diagram that Copy
     /// Diagram copies.
     var share: @MainActor (DiagramShare.Item) -> Void
