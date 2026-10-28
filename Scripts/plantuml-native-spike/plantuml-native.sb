@@ -1,0 +1,70 @@
+;; Spike: sandbox profile for PlantUML's macOS native image, run as one
+;; long-lived process that reads diagrams on stdin and writes SVG to stdout
+;; (plantuml -tsvg -pipe -pipedelimitor ...). See
+;; docs/plantuml-native-sandbox-spike.md.
+;;
+;; Everything is denied unless a rule below allows it. The process may read
+;; its own binary, system libraries and system fonts. It may read and write
+;; its own temporary folder. It gets no network, no user files, no other
+;; programs and no new processes. The allowances were found with a
+;; reporting profile and `log stream`; ablate.py then removed each one and
+;; kept only those without which a render failed or changed.
+;;
+;; Parameters (sandbox-exec -D NAME=value), both resolved real paths:
+;;   BINARY  the plantuml executable
+;;   TMP     a folder for this process only; also its working directory
+;; The host also sets TZ, TMPDIR=TMP and -Djava.io.tmpdir=TMP.
+(version 1)
+(deny default)
+
+;; Start the binary itself, and nothing else. sandbox-exec applies the
+;; profile and then executes BINARY.
+(allow process-exec (literal (param "BINARY")))
+(allow file-read* (literal (param "BINARY")))
+
+;; dyld walks the path to the binary and opens the root of the file system.
+(allow file-read-metadata (path-ancestors (param "BINARY")) (path-ancestors (param "TMP")))
+(allow file-read-data (literal "/"))
+
+;; Java's font scan and AWT text measuring: system fonts only. Without
+;; /System/Library/Fonts every SVG changes. /Library/Fonts is for fonts
+;; installed for all users, which a diagram can name. The user's
+;; ~/Library/Fonts is not readable.
+(allow file-read*
+  (subpath "/System/Library/Fonts")
+  (subpath "/Library/Fonts"))
+
+;; The process's own folder: working directory and java.io.tmpdir.
+(allow file-read* file-write* (subpath (param "TMP")))
+
+;; NativePRNG, which Java's temporary files use, reads the random devices
+;; and checks that /dev exists. Without it the first stdlib include fails.
+(allow file-read* (literal "/dev/urandom") (literal "/dev/random"))
+(allow file-read-metadata (literal "/dev"))
+
+;; Memory and page size, which the Substrate VM reads at start. Other
+;; sysctls it asks for (CPU features, OS version) can be denied.
+(allow sysctl-read
+  (sysctl-name "hw.memsize")
+  (sysctl-name "hw.pagesize_compat"))
+
+;; Denied without a report, so the log stays readable: logging, the font
+;; server, user and preference lookups, and the user's own fonts. Renders
+;; are the same without them.
+(deny mach-lookup (with no-report)
+  (global-name "com.apple.diagnosticd")
+  (global-name "com.apple.logd")
+  (global-name "com.apple.fonts")
+  (global-name "com.apple.system.opendirectoryd.libinfo")
+  (global-name "com.apple.system.opendirectoryd.membership")
+  (global-name "com.apple.system.notification_center")
+  (global-name "com.apple.distributed_notifications@Uv3")
+  (global-name "com.apple.cfprefsd.daemon")
+  (global-name "com.apple.cfprefsd.agent")
+  (global-name "com.apple.bsd.dirhelper"))
+(deny file-read* (with no-report)
+  (regex #"^/Users/[^/]+/Library/Fonts(/|$)")
+  (subpath "/System/Library/Preferences/Logging")
+  (subpath "/Library/Preferences")
+  (literal "/dev/dtracehelper"))
+(deny file-write* (with no-report) (literal "/dev/dtracehelper"))
