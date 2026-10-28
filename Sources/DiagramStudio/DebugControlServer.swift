@@ -4,6 +4,7 @@ import AppKit
 import Combine
 import DiagramStudioCore
 import Network
+import SwiftUI
 import WebKit
 
 /// A small HTTP server that lets scripts and agents drive a debug build. It
@@ -22,6 +23,8 @@ final class DebugControlServer {
     private static var windows: [DebugWindowEntry] = []
     /// Set once the server listens and has written the port file.
     private static var policy: DebugRequestPolicy?
+    /// The hidden window of the `settings-theme` command.
+    private static var settingsWindow: NSWindow?
 
     private let listener: NWListener
 
@@ -525,6 +528,27 @@ final class DebugControlServer {
             }
             UserDefaults.standard.set(theme.rawValue, forKey: DiagramTheme.key)
             return ["theme": theme.rawValue]
+        },
+        "settings-theme": { arguments in
+            // Chooses the diagram theme with the Settings view's own picker,
+            // in a window that is never shown.
+            guard let name = arguments["theme"] as? String, let theme = DiagramTheme(rawValue: name) else {
+                throw DebugError("Give a theme: \(DiagramTheme.allCases.map(\.rawValue).joined(separator: ", ")).")
+            }
+            let window = settingsWindow ?? NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 520, height: 520), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            if settingsWindow == nil { window.contentView = NSHostingView(rootView: SettingsView().frame(width: 520, height: 520)) }
+            settingsWindow = window
+            window.contentView?.layoutSubtreeIfNeeded()
+            func popUps(in view: NSView) -> [NSPopUpButton] { (view as? NSPopUpButton).map { [$0] } ?? view.subviews.flatMap(popUps) }
+            guard let picker = window.contentView.flatMap(popUps)?.first(where: { $0.itemTitles.contains(theme.displayName) }) else {
+                throw DebugError("The Settings view has no theme picker.")
+            }
+            // SwiftUI reads the choice from the menu item's action, as a click does.
+            let index = picker.indexOfItem(withTitle: theme.displayName)
+            picker.selectItem(at: index)
+            picker.menu?.performActionForItem(at: index)
+            return ["theme": UserDefaults.standard.string(forKey: DiagramTheme.key) ?? NSNull()]
         },
         "quit": { _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
