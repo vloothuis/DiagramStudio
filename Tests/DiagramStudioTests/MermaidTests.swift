@@ -91,4 +91,44 @@ struct MermaidRendererTests {
         let pdf = try await renderer.renderPDF("graph TD\nA --> B", folder: nil)
         #expect(pdf.starts(with: Data("%PDF".utf8)))
     }
+
+    /// A flowchart that takes mermaid.js a while to lay out.
+    private static func largeFlowchart(nodes: Int, tag: String) -> String {
+        "flowchart TD\n" + (0..<nodes).map { "  \(tag)\($0)[Node \($0)] --> \(tag)\(($0 * 7 + 3) % nodes)\n  \(tag)\($0) --> \(tag)\(($0 * 13 + 5) % nodes)" }.joined(separator: "\n")
+    }
+
+    /// The page renders one diagram at a time. Each render gets the whole
+    /// timeout once it starts, so diagrams that wait behind others, as while
+    /// the user types, do not run out of time, and a render that did run out
+    /// of time does not stop the next one.
+    @Test func timesEachRenderFromItsStart() async throws {
+        let engine = MermaidEngine(timeout: .seconds(3))
+        do {
+            _ = try await engine.svg(for: "graph TD\nA --> B", appearance: .light)
+        } catch RendererError.engineUnavailable {
+            return
+        }
+        let sources = (0..<24).map { Self.largeFlowchart(nodes: 30, tag: "n\($0)x") }
+        let results = await withTaskGroup(of: (any Error)?.self) { group in
+            for source in sources {
+                group.addTask { @MainActor in
+                    do { _ = try await engine.svg(for: source, appearance: .light); return nil } catch { return error }
+                }
+            }
+            return await group.reduce(into: [String]()) { if let error = $1 { $0.append(error.localizedDescription) } }
+        }
+        #expect(results.isEmpty, "\(results.count) renders failed: \(results.first ?? "")")
+    }
+
+    /// A render that runs out of time is not an error in the diagram, so the
+    /// app does not keep it as the diagram's result and tries again.
+    @Test func reportsATimeoutAsAnEngineError() async throws {
+        let engine = MermaidEngine(timeout: .milliseconds(1))
+        do {
+            _ = try await engine.svg(for: Self.largeFlowchart(nodes: 100, tag: "t"), appearance: .light)
+            Issue.record("The render did not time out.")
+        } catch RendererError.engineUnavailable(let message) {
+            #expect(message.hasPrefix("Mermaid did not finish rendering within"))
+        }
+    }
 }

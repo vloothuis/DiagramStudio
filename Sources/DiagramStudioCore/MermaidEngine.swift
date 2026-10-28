@@ -59,8 +59,9 @@ package enum MermaidDiagnostics {
 }
 
 /// Holds one hidden web view with mermaid.js for the lifetime of the app.
-/// The page renders one diagram at a time; a render that takes longer than
-/// `timeout` fails, and the page loads again for the next one.
+/// The page renders one diagram at a time, in the order they were asked
+/// for. A render that takes longer than `timeout` from its start fails, and
+/// the page loads again for the next one.
 @MainActor
 package final class MermaidEngine: NSObject, WKNavigationDelegate {
     package static let shared = MermaidEngine()
@@ -83,14 +84,17 @@ package final class MermaidEngine: NSObject, WKNavigationDelegate {
     private var webView: WKWebView?
     private var isLoaded = false
     private var loadWaiters: [CheckedContinuation<WKWebView, any Error>] = []
+    private var lastOperation: Task<Void, Never>?
 
     /// The Quick Look preview has less time than the app.
     package init(timeout: Duration = .seconds(15)) {
         self.timeout = timeout
     }
 
+    /// Renders source to SVG. A source error throws `RendererError.renderFailed`;
+    /// a render that does not finish in time throws `RendererError.engineUnavailable`.
     package func svg(for source: String, appearance: DiagramAppearance) async throws -> String {
-        try await withTimeout {
+        try await serially {
             let webView = try await self.loadedWebView()
             let result = try await webView.callAsyncJavaScript("return await renderDiagram(source, theme)", arguments: ["source": source, "theme": appearance == .dark ? "dark" : "default"], contentWorld: .page)
             guard let result = result as? [String: Any] else { throw RendererError.renderFailed(MermaidDiagnostics.fallback) }
@@ -102,7 +106,7 @@ package final class MermaidEngine: NSObject, WKNavigationDelegate {
     /// A PDF of a rendered diagram at its natural size. WebKit draws the
     /// labels, which Mermaid writes as HTML, so they look as in the preview.
     package func pdf(for svg: String) async throws -> Data {
-        try await withTimeout {
+        try await serially {
             let webView = try await self.loadedWebView()
             let size = try await webView.callAsyncJavaScript("return showForExport(svg)", arguments: ["svg": svg], contentWorld: .page) as? [String: Any]
             guard let width = size?["width"] as? Double, let height = size?["height"] as? Double, width > 0, height > 0 else {
@@ -113,6 +117,27 @@ package final class MermaidEngine: NSObject, WKNavigationDelegate {
             configuration.rect = CGRect(x: 0, y: 0, width: width, height: height)
             return try await webView.pdf(configuration: configuration)
         }
+    }
+
+    /// Runs an operation after the ones before it, within `timeout`. The time
+    /// starts when the operation starts, not while it waits for the others.
+    /// An operation that is cancelled while it waits, such as the render of
+    /// text that the user typed over, does not run.
+    private func serially<T>(_ operation: @escaping @MainActor () async throws -> T) async throws -> T {
+        let previous = lastOperation
+        let task = Task { @MainActor in
+            await previous?.value
+            try Task.checkCancellation()
+            return try await self.withTimeout(operation)
+        }
+        lastOperation = Task { _ = await task.result }
+        return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+    }
+
+    /// A render that runs out of time is not a source error: a slow or busy
+    /// computer can render the same source in time later, so it is tried again.
+    private var timeoutError: RendererError {
+        .engineUnavailable(String(localized: "Mermaid did not finish rendering within \(timeout.components.seconds) seconds. Simplify the diagram and try again."))
     }
 
     /// Runs an operation, or fails after `timeout`. A page that did not answer
@@ -131,7 +156,7 @@ package final class MermaidEngine: NSObject, WKNavigationDelegate {
             timer = Task { @MainActor in
                 try? await Task.sleep(for: self.timeout)
                 guard !Task.isCancelled, !finished else { return }
-                let error = RendererError.renderFailed(String(localized: "Mermaid did not finish rendering within \(self.timeout.components.seconds) seconds. Simplify the diagram and try again."))
+                let error = self.timeoutError
                 self.reset(error)
                 finish(.failure(error))
             }
