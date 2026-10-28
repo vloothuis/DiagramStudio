@@ -68,6 +68,20 @@ private struct ZoomButtons: View {
     }
 }
 
+/// View > Expand Diagram shows the selected or hovered diagram of a Markdown
+/// document, or the preview of a diagram file, in the whole editor area.
+/// The same item then reads Collapse Diagram. See `DiagramExpansion`.
+private struct ExpandDiagramButton: View {
+    @FocusedValue(\.documentActions) private var actions
+
+    var body: some View {
+        let isExpanded = actions?.isDiagramExpanded == true
+        Button(DiagramExpansion.title(isExpanded: isExpanded), systemImage: DiagramExpansion.symbol(isExpanded: isExpanded)) { actions?.toggleDiagramExpansion() }
+            .keyboardShortcut(DiagramExpansion.shortcut)
+            .disabled(!isExpanded && actions?.canExpandDiagram != true)
+    }
+}
+
 /// View > Show Outline. The setting applies to all Markdown windows.
 private struct ShowOutlineButton: View {
     @AppStorage(ContentView.showsOutlineKey) private var showsOutline = true
@@ -234,6 +248,8 @@ struct DiagramStudioApp: App {
             CommandGroup(replacing: .printItem) { PrintButtons() }
             CommandGroup(before: .sidebar) { ShowOutlineButton() }
             CommandGroup(after: .sidebar) {
+                Divider()
+                ExpandDiagramButton()
                 Divider()
                 ZoomButtons()
             }

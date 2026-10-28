@@ -57,6 +57,7 @@ import { createFindQuery, createFinder } from './find-bar.js'
 import { findInMarkdown, markdownFindStatus, markdownQuery, markdownSearch, replaceAllInMarkdown, replaceInMarkdown, setMarkdownQuery } from './markdown-find.js'
 import { diagramCardHint, diagramCardHintID, diagramCardLabel, emptyDiagramLabel, emptyDiagramText, fallbackDiagramLabel } from './accessibility.js'
 import { diagramBlockPlugins } from './diagram-blocks.js'
+import { applyExpandButtonState, createExpandTracker, expandStrings } from './diagram-expand.js'
 import { typingStylePlugin } from './typing-style.js'
 
 let crepe
@@ -532,6 +533,14 @@ const diagramRenderDelay = 400
 // does not end the focus on the diagram.
 let selectingCard = false
 
+// The diagram that View > Expand Diagram acts on, and the one that the app
+// shows expanded. See diagram-expand.js.
+const expandTracker = createExpandTracker(index => notify('diagramExpandTarget', index))
+const expandText = () => expandStrings(window.diagramStudioStrings)
+
+// The index of a card among the diagrams, or -1.
+const diagramIndex = card => [...document.querySelectorAll('.plantuml-card')].indexOf(card)
+
 function makeCodeBlockView() {
   return (node, view, getPos) => {
     const isDiagram = diagramLanguage(node) !== null
@@ -544,7 +553,10 @@ function makeCodeBlockView() {
     let pendingURL = null
     let renderTimer = 0
 
-    const cardIndex = () => [...document.querySelectorAll('.plantuml-card')].indexOf(dom)
+    const cardIndex = () => diagramIndex(dom)
+    // A diagram is a block that holds the card and its Expand Diagram
+    // button. The button is not inside the card, which is a button itself.
+    const root = isDiagram ? document.createElement('div') : dom
     const clearError = () => {
       dom.querySelector('.plantuml-error').hidden = true
       dom.querySelector('.plantuml-error-indicator').hidden = true
@@ -573,6 +585,7 @@ function makeCodeBlockView() {
         clearError()
         dom.setAttribute('aria-label', emptyDiagramLabel(language))
         dom.setAttribute('aria-describedby', diagramCardHintID)
+        root.classList.add('empty')
         return
       }
       const url = isDiagramStudioApp ? diagramImageURL(source, language) : browserPlaceholder
@@ -581,6 +594,7 @@ function makeCodeBlockView() {
         placeholder.hidden = true
         image.hidden = false
         image.src = url
+        root.classList.remove('empty')
         clearError()
         describeKnownCard(dom, url, language)
       }
@@ -650,6 +664,39 @@ function makeCodeBlockView() {
       sourceHost.className = 'plantuml-source-editor'
       sourceHost.hidden = true
       dom.append(sourceHost)
+      root.className = 'diagram-block'
+      root.append(dom)
+      const expandButton = document.createElement('button')
+      expandButton.type = 'button'
+      expandButton.className = 'diagram-expand-button'
+      applyExpandButtonState(expandButton, false, expandText())
+      root.append(expandButton)
+      // The button sits in the top-right corner of the image, which is
+      // narrower than the card for most diagrams.
+      const placeButton = () => {
+        const shown = image.hidden ? placeholder : image
+        const box = shown.getBoundingClientRect()
+        const frame = root.getBoundingClientRect()
+        if (!box.width) return
+        expandButton.style.top = `${Math.max(0, box.top - frame.top) + 8}px`
+        expandButton.style.left = `${box.right - frame.left - 8}px`
+      }
+      new ResizeObserver(placeButton).observe(image)
+      image.addEventListener('load', placeButton)
+      root.addEventListener('pointerenter', () => {
+        placeButton()
+        expandTracker.hover(cardIndex())
+      })
+      root.addEventListener('pointerleave', (event) => expandTracker.leave(cardIndex(), !event.relatedTarget))
+      root.addEventListener('focusin', placeButton)
+      // A press on the button keeps the selection and the focus where they
+      // are, and does not end the focus on a diagram in the inspector.
+      expandButton.addEventListener('mousedown', event => event.preventDefault())
+      expandButton.addEventListener('click', (event) => {
+        event.stopPropagation()
+        const index = cardIndex()
+        if (index >= 0) notify('diagramExpand', index)
+      })
       // The focus on a card, by a click or the Tab key, selects its diagram.
       dom.addEventListener('focus', selectCard)
       dom.addEventListener('click', () => {
@@ -701,7 +748,7 @@ function makeCodeBlockView() {
     }
 
     return {
-      dom,
+      dom: root,
       contentDOM,
       update(updatedNode) {
         if (updatedNode.type !== currentNode.type || (diagramLanguage(updatedNode) !== null) !== isDiagram) return false
@@ -718,18 +765,19 @@ function makeCodeBlockView() {
       selectNode() { dom.classList.add('selected') },
       deselectNode() { dom.classList.remove('selected') },
       stopEvent(event) {
-        if (!isDiagram || !dom.contains(event.target)) return false
+        if (!isDiagram || !root.contains(event.target)) return false
+        if (event.target.closest?.('.diagram-expand-button')) return true
         // The editor handles keys on a card, except the ones that open and close it.
         if (event.type.startsWith('key')) return ['Enter', ' ', 'Escape'].includes(event.key)
         return true
       },
-      ignoreMutation(mutation) { return isDiagram && (mutation.type === 'selection' || dom.contains(mutation.target)) },
+      ignoreMutation(mutation) { return isDiagram && (mutation.type === 'selection' || root.contains(mutation.target)) },
       destroy() {
         clearTimeout(renderTimer)
         pendingURL = null
         // A card that had the focus, as when Delete removed it, gives the
         // focus back to the editor.
-        if (isDiagram && dom.contains(document.activeElement)) setTimeout(() => view.focus())
+        if (isDiagram && root.contains(document.activeElement)) setTimeout(() => view.focus())
       },
     }
   }
@@ -920,6 +968,8 @@ async function initialize() {
       view: () => ({
         update: (view, previous) => {
           reportFormattingState(ctx)
+          // The selected diagram is the one that View > Expand Diagram expands.
+          expandTracker.select(diagramIndex(document.querySelector('.plantuml-card.selected')))
           // Without the focus, such as after loading a document, the cursor is not
           // where the user looks, so the top of the window counts instead.
           if (!previous.doc.eq(view.state.doc) || !previous.selection.eq(view.state.selection)) {
@@ -941,7 +991,7 @@ async function initialize() {
   document.body.append(hint)
   // A click or keyboard focus anywhere outside a diagram ends the focus on a diagram.
   const blurDiagram = (event) => {
-    if (!selectingCard && !event.target.closest?.('.plantuml-card')) notify('diagramBlur', true)
+    if (!selectingCard && !event.target.closest?.('.plantuml-card, .diagram-expand-button')) notify('diagramBlur', true)
   }
   document.addEventListener('mousedown', blurDiagram)
   // A press outside a diagram's image leaves drags to WebKit, such as a drag of selected text.
@@ -1010,6 +1060,18 @@ async function initialize() {
         view.dispatch(view.state.tr.setSelection(TextSelection.between(doc.resolve(state.anchor), doc.resolve(state.head))))
         holdScrollPosition(document.scrollingElement, state.scrollTop)
       })
+    },
+    // Marks the diagram that the app shows in the whole editor area, or none
+    // for -1. Its button then reads Collapse Diagram.
+    setExpandedDiagram(index) {
+      const cards = [...document.querySelectorAll('.plantuml-card')]
+      const previous = expandTracker.setExpanded(index)
+      for (const changed of new Set([previous, index])) {
+        const block = cards[changed]?.closest('.diagram-block')
+        if (!block) continue
+        block.classList.toggle('expanded', changed === index && index >= 0)
+        applyExpandButtonState(block.querySelector('.diagram-expand-button'), changed === index && index >= 0, expandText())
+      }
     },
     reloadDiagrams() {
       diagramRevision += 1

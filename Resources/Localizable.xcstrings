@@ -203,6 +203,7 @@
     "Close": {},
     "Code": {},
     "Code Block": {},
+    "Collapse Diagram": {},
     "Components": {},
     "Copied diagram as PNG": {},
     "Copied diagram as SVG": {},
@@ -303,6 +304,8 @@
     "Enter the link address.": {},
     "Error": {},
     "Error on line %lld.": {},
+    "Expand Diagram": {},
+    "Expanded Diagram": {},
     "Export": {},
     "Export ${file} as ${format}": {
       "comment": "The summary of the Export Document action in Shortcuts.",

@@ -39,6 +39,17 @@ struct MilkdownEditorView: NSViewRepresentable {
     var makeDrag: (DiagramSource, Int, DiagramDrag?) -> DiagramDrag? = { _, _, _ in nil }
     /// Called with the scroll position and selection when they change. See `EditorViewState`.
     var onViewState: (String) -> Void = { _ in }
+    /// The diagram that the window shows in the whole editor area, or nil.
+    /// Its card's button then reads Collapse Diagram.
+    var expandedDiagram: Int? = nil
+    /// Changes when the editor should take the keyboard focus, as after an
+    /// expanded diagram closes.
+    var focusRequest = 0
+    /// Called when the Expand Diagram button of a card is clicked.
+    var onDiagramExpand: (Int) -> Void = { _ in }
+    /// Reports the diagram that View > Expand Diagram acts on: the selected
+    /// diagram, or else the one under the pointer. Nil when there is none.
+    var onExpandTarget: (Int?) -> Void = { _ in }
     let onError: (String) -> Void
     let onReady: () -> Void
     /// Renders the diagram images that the editor requests.
@@ -54,8 +65,12 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.imageHandler = imageHandler
         configuration.setURLSchemeHandler(imageHandler, forURLScheme: "diagramstudio")
         let controller = configuration.userContentController
-        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "diagramRendered", "outlineSection", "diagramContextMenu", "diagramPress", "viewState", "findString"] {
+        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "diagramRendered", "outlineSection", "diagramContextMenu", "diagramPress", "viewState", "findString", "diagramExpand", "diagramExpandTarget"] {
             controller.add(context.coordinator, name: name)
+        }
+        // The text and symbols of the diagrams' Expand Diagram button.
+        if let script = DiagramExpansion.pageStringsScript() {
+            controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         let webView = EditorWebView(frame: .zero, configuration: configuration)
         // The page reports the right-clicked diagram before WebKit opens its menu.
@@ -90,7 +105,14 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.onDiagramCopy = onDiagramCopy
         context.coordinator.makeDrag = makeDrag
         context.coordinator.onViewState = onViewState
+        context.coordinator.onDiagramExpand = onDiagramExpand
+        context.coordinator.onExpandTarget = onExpandTarget
         context.coordinator.offerViewState(viewState)
+        // An expanded diagram covers the editor. The hidden editor keeps its
+        // page, so its scroll position, selection and undo history stay, but
+        // it leaves the key view loop.
+        if webView.isHidden != (expandedDiagram != nil) { webView.isHidden = expandedDiagram != nil }
+        context.coordinator.show(expandedDiagram: expandedDiagram, focusRequest: focusRequest)
         context.coordinator.onError = onError
         context.coordinator.onReady = onReady
         context.coordinator.imageHandler?.render = renderDiagram
@@ -111,6 +133,12 @@ struct MilkdownEditorView: NSViewRepresentable {
         var onDiagramCopy: (DiagramSource, DiagramClipboard.Format) -> Void = { _, _ in }
         var makeDrag: (DiagramSource, Int, DiagramDrag?) -> DiagramDrag? = { _, _, _ in nil }
         var onViewState: (String) -> Void = { _ in }
+        var onDiagramExpand: (Int) -> Void = { _ in }
+        var onExpandTarget: (Int?) -> Void = { _ in }
+        /// The expanded diagram that the page marks, and the last focus request.
+        private var shownExpandedDiagram: Int?
+        private var desiredExpandedDiagram: Int?
+        private var lastFocusRequest = 0
         /// The view state to show once the editor is ready.
         private var restoredViewState: [String: Any]?
         /// The diagram that was right-clicked, for the context menu that opens next.
@@ -146,6 +174,19 @@ struct MilkdownEditorView: NSViewRepresentable {
             self.onOutlineSection = onOutlineSection
             self.onError = onError
             self.onReady = onReady
+        }
+
+        /// Marks the expanded diagram in the page, and gives the editor the
+        /// keyboard focus when `focusRequest` changed.
+        func show(expandedDiagram: Int?, focusRequest: Int) {
+            desiredExpandedDiagram = expandedDiagram
+            if focusRequest != lastFocusRequest, let webView, let window = webView.window {
+                lastFocusRequest = focusRequest
+                window.makeFirstResponder(webView)
+            }
+            guard editorReady, expandedDiagram != shownExpandedDiagram else { return }
+            shownExpandedDiagram = expandedDiagram
+            webView?.evaluateJavaScript("window.diagramStudio?.setExpandedDiagram(\(expandedDiagram ?? -1))")
         }
 
         /// Keeps the view state to show until the editor is ready. SwiftUI
@@ -193,6 +234,8 @@ struct MilkdownEditorView: NSViewRepresentable {
                     webView?.evaluateJavaScript("window.diagramStudio?.restoreViewState(\(json))")
                 }
                 restoredViewState = nil
+                shownExpandedDiagram = nil
+                show(expandedDiagram: desiredExpandedDiagram, focusRequest: lastFocusRequest)
                 onReady()
             case "milkdownFailed":
                 onError(String(describing: message.body))
@@ -242,6 +285,10 @@ struct MilkdownEditorView: NSViewRepresentable {
                 onDiagramRenderFailure(index, message, failure["line"] as? Int)
             case "diagramRendered":
                 if let number = message.body as? NSNumber { onDiagramRendered(number.intValue) }
+            case "diagramExpand":
+                if let number = message.body as? NSNumber { onDiagramExpand(number.intValue) }
+            case "diagramExpandTarget":
+                if let number = message.body as? NSNumber { onExpandTarget(number.intValue >= 0 ? number.intValue : nil) }
             default:
                 break
             }
