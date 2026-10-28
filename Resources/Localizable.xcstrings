@@ -1,9 +1,6 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "": {
-      "shouldTranslate": false
-    },
     "%@": {
       "shouldTranslate": false
     },
@@ -96,6 +93,16 @@
     "%lld": {
       "shouldTranslate": false
     },
+    "%lld columns, %lld rows": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$lld columns, %2$lld rows"
+          }
+        }
+      }
+    },
     "%lld components, collapsed": {
       "localizations": {
         "en": {
@@ -164,6 +171,17 @@
     },
     "%lld more": {},
     "%lld percent": {},
+    "%lld × %lld": {
+      "comment": "A table size: columns by rows",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$lld × %2$lld"
+          }
+        }
+      }
+    },
     "%lld%%": {
       "shouldTranslate": false
     },
@@ -179,11 +197,10 @@
     "Acknowledgements Unavailable": {},
     "Acknowledgements…": {},
     "Actual Size": {},
-    "Add Column After": {},
-    "Add Column Before": {},
     "Add Link": {},
-    "Add Row Above": {},
-    "Add Row Below": {},
+    "Align Centre": {},
+    "Align Left": {},
+    "Align Right": {},
     "Applies to the Markdown editor and the source editors.": {},
     "Applies to the preview and to diagrams in Markdown documents. Exports are always light.": {},
     "Applies to the preview, diagrams in Markdown documents, exports, copies and Quick Look. A diagram's own theme and styles still apply. Classic keeps the look of PlantUML and Mermaid.": {},
@@ -246,7 +263,9 @@
     "Creates a PlantUML or Mermaid diagram, or a Markdown document, with the text, and opens it in Diagram Studio. Without text, a diagram starts from a small example.": {},
     "Dark": {},
     "Default": {},
-    "Delete Selected Cells": {},
+    "Delete Column": {},
+    "Delete Row": {},
+    "Delete Table": {},
     "Diagram": {},
     "Diagram %lld": {},
     "Diagram %lld could not be rendered. %@": {
@@ -346,8 +365,14 @@
     "Increased Contrast": {},
     "Inline Code": {},
     "Inline code": {},
-    "Insert 3 × 3 Table": {},
+    "Insert Column": {},
+    "Insert Column Left": {},
+    "Insert Column Right": {},
     "Insert Diagram": {},
+    "Insert Row": {},
+    "Insert Row Above": {},
+    "Insert Row Below": {},
+    "Insert Table": {},
     "Insert a ready-to-render Mermaid diagram": {},
     "Insert a ready-to-render PlantUML diagram": {},
     "Insert a ready-to-render diagram": {},
@@ -385,6 +410,12 @@
     "Mermaid did not finish rendering within %lld seconds. Simplify the diagram and try again.": {},
     "Milkdown received %lld characters but rendered no document blocks.": {},
     "Milkdown's local editor script did not initialize.": {},
+    "Move Column": {},
+    "Move Column Left": {},
+    "Move Column Right": {},
+    "Move Row": {},
+    "Move Row Down": {},
+    "Move Row Up": {},
     "New ${kind} with ${text}": {
       "comment": "The summary of the New Diagram action in Shortcuts.",
       "extractionState": "manual"

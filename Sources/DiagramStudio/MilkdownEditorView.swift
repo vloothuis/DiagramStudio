@@ -65,11 +65,15 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.imageHandler = imageHandler
         configuration.setURLSchemeHandler(imageHandler, forURLScheme: "diagramstudio")
         let controller = configuration.userContentController
-        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "diagramRendered", "outlineSection", "diagramContextMenu", "diagramPress", "viewState", "findString", "diagramExpand", "diagramExpandTarget"] {
+        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "diagramRendered", "outlineSection", "diagramContextMenu", "diagramPress", "viewState", "findString", "diagramExpand", "diagramExpandTarget", "tableContextMenu"] {
             controller.add(context.coordinator, name: name)
         }
         // The text and symbols of the diagrams' Expand Diagram button.
         if let script = DiagramExpansion.pageStringsScript() {
+            controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        // The names of the buttons of the table controls in the page.
+        if let script = MarkdownTableCommand.pageStringsScript() {
             controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         let webView = EditorWebView(frame: .zero, configuration: configuration)
@@ -78,6 +82,12 @@ struct MilkdownEditorView: NSViewRepresentable {
             guard let coordinator, let diagram = coordinator.contextDiagram else { return nil }
             coordinator.contextDiagram = nil
             return { format in coordinator.onDiagramCopy(diagram, format) }
+        }
+        // In a table cell, WebKit's menu also has the table commands.
+        webView.extraMenuItems = { [weak coordinator = context.coordinator] in
+            guard let coordinator, let table = coordinator.contextTable else { return [] }
+            coordinator.contextTable = nil
+            return MarkdownTableCommand.menuItems(in: table) { command in coordinator.run(table: command) }
         }
         webView.navigationDelegate = context.coordinator
         webView.setValue(false, forKey: "drawsBackground")
@@ -143,6 +153,8 @@ struct MilkdownEditorView: NSViewRepresentable {
         private var restoredViewState: [String: Any]?
         /// The diagram that was right-clicked, for the context menu that opens next.
         var contextDiagram: DiagramSource?
+        /// The table cell that was right-clicked, for the context menu that opens next.
+        var contextTable: MarkdownTableState?
         var onError: (String) -> Void
         private var editorReady = false
         private var desiredMarkdown: String?
@@ -269,6 +281,8 @@ struct MilkdownEditorView: NSViewRepresentable {
                 if let search = message.body as? String { EditorWebView.shareSearchString(search) }
             case "diagramBlur":
                 onDiagramBlur()
+            case "tableContextMenu":
+                contextTable = MarkdownTableState(message.body)
             case "diagramContextMenu":
                 let diagram = message.body as? [String: Any]
                 contextDiagram = (diagram?["source"] as? String).flatMap { DiagramSource($0, renderer: diagram?["renderer"] as? String ?? "plantuml") }
@@ -299,6 +313,11 @@ struct MilkdownEditorView: NSViewRepresentable {
             lastEditorMarkdown = value
             guard let argument = Self.jsonString(value) else { return }
             webView?.evaluateJavaScript("window.diagramStudio?.setMarkdown(\(argument), \(resetsHistory))")
+        }
+
+        /// Runs a table command from the context menu of a table cell.
+        func run(table command: MarkdownTableCommand) {
+            runCommand(command.rawValue, payload: "")
         }
 
         private func runCommand(_ command: String, payload: String) {
@@ -368,6 +387,8 @@ struct MarkdownFormattingState: Equatable {
     var taskList = false
     var blockquote = false
     var inTable = false
+    /// What the table commands can do at the cursor, or nil outside a table.
+    var table: MarkdownTableState?
 
     init() {}
 
@@ -383,6 +404,7 @@ struct MarkdownFormattingState: Equatable {
         taskList = values["taskList"] as? Bool ?? false
         blockquote = values["blockquote"] as? Bool ?? false
         inTable = values["inTable"] as? Bool ?? false
+        table = MarkdownTableState(values["table"])
     }
 }
 

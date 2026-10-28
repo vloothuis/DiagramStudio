@@ -28,6 +28,12 @@ struct DocumentActions {
     /// The scale that Fit shows in the preview. Zoom In and Zoom Out start
     /// from it.
     var previewFitScale: CGFloat = PreviewZoom.actualSize
+    /// What the table commands can do at the Markdown editor's cursor, or
+    /// nil when the cursor is not in a table or the editor cannot format.
+    var markdownTable: MarkdownTableState?
+    /// Whether Insert Table can add a table: in a Markdown document that
+    /// can be formatted, outside a table.
+    var canInsertTable = false
 
     var export: @MainActor (DiagramExporter.Kind) -> Void
     /// Copies the diagram file, or the selected diagram, as an image.
@@ -44,6 +50,10 @@ struct DocumentActions {
     /// Shows the share picker for the document or the diagram that Copy
     /// Diagram copies.
     var share: @MainActor (DiagramShare.Item) -> Void
+    /// Runs a command on the table with the Markdown editor's cursor.
+    var runTableCommand: @MainActor (MarkdownTableCommand) -> Void = { _ in }
+    /// Inserts an empty table at the Markdown editor's cursor.
+    var insertTable: @MainActor (MarkdownTableSize) -> Void = { _ in }
 
     func canShare(_ item: DiagramShare.Item) -> Bool {
         switch item {

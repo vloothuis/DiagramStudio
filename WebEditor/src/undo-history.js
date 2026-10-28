@@ -86,7 +86,10 @@ const commandNames = {
   heading: 'Paragraph Style', paragraph: 'Paragraph Style', codeBlock: 'Paragraph Style',
   bulletList: 'List', orderedList: 'List', taskList: 'List', quote: 'Block Quote',
   horizontalRule: 'Horizontal Line', insertTable: 'Insert Table', insertPlantUML: 'Insert Diagram', insertMermaid: 'Insert Diagram',
-  addRowBefore: 'Add Row', addRowAfter: 'Add Row', addColBefore: 'Add Column', addColAfter: 'Add Column', deleteCells: 'Delete Cells',
+  insertRowAbove: 'Insert Row', insertRowBelow: 'Insert Row', insertColumnLeft: 'Insert Column', insertColumnRight: 'Insert Column',
+  deleteRow: 'Delete Row', deleteColumn: 'Delete Column', deleteTable: 'Delete Table',
+  moveRowUp: 'Move Row', moveRowDown: 'Move Row', moveColumnLeft: 'Move Column', moveColumnRight: 'Move Column',
+  alignLeft: 'Align Left', alignCenter: 'Align Centre', alignRight: 'Align Right',
 }
 
 // The name of a change that a command of the Markdown editor makes.
