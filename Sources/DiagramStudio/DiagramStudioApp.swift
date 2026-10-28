@@ -170,6 +170,17 @@ private struct ReturnToDocumentButton: View {
     }
 }
 
+/// The Table menu edits the table with the cursor in the key window's
+/// Markdown editor. See `MarkdownTableCommand` for the commands and keys.
+private struct TableMenu: View {
+    @FocusedValue(\.documentActions) private var actions
+
+    var body: some View {
+        MarkdownTableMenuItems(table: actions?.markdownTable, canInsertTable: actions?.canInsertTable == true,
+                               run: { actions?.runTableCommand($0) }, insert: { actions?.insertTable($0) })
+    }
+}
+
 /// SwiftUI creates an untitled document at launch before it opens the files
 /// the app was launched with from Finder or `open`, and before the system
 /// restores the windows of the last run. This closes that document again when
@@ -262,6 +273,7 @@ struct DiagramStudioApp: App {
                 Divider()
                 ReturnToDocumentButton()
             }
+            CommandMenu("Table") { TableMenu() }
         }
         Settings {
             SettingsView().frame(width: 520, height: 520)

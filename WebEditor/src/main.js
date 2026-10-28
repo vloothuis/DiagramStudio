@@ -2,10 +2,11 @@ import './page-errors.js'
 import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/classic.css'
-import { SchemaReady, commandsCtx, editorViewCtx, editorViewOptionsCtx, parserCtx, prosePluginsCtx } from '@milkdown/kit/core'
+import { SchemaReady, commandsCtx, editorViewCtx, editorViewOptionsCtx, parserCtx, prosePluginsCtx, remarkCtx, serializerCtx } from '@milkdown/kit/core'
 import { closeHistory, isHistoryTransaction, redo as proseRedo, redoDepth as proseRedoDepth, undo as proseUndo, undoDepth as proseUndoDepth } from '@milkdown/kit/prose/history'
 import { keymap as proseKeymap } from '@milkdown/kit/prose/keymap'
 import { NodeSelection, Plugin, TextSelection } from '@milkdown/kit/prose/state'
+import { CellSelection } from '@milkdown/kit/prose/tables'
 import { $view, replaceAll } from '@milkdown/kit/utils'
 import {
   addBlockTypeCommand,
@@ -28,15 +29,7 @@ import {
   toggleStrongCommand,
   wrapInBlockTypeCommand,
 } from '@milkdown/kit/preset/commonmark'
-import {
-  addColAfterCommand,
-  addColBeforeCommand,
-  addRowAfterCommand,
-  addRowBeforeCommand,
-  deleteSelectedCellsCommand,
-  insertTableCommand,
-  toggleStrikethroughCommand,
-} from '@milkdown/kit/preset/gfm'
+import { toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm'
 import { wrapInHeadingCommand } from '@milkdown/kit/preset/commonmark'
 import './style.css'
 import { Annotation, Compartment, EditorSelection, EditorState, StateEffect, StateField } from '@codemirror/state'
@@ -59,6 +52,9 @@ import { diagramCardHint, diagramCardHintID, diagramCardLabel, emptyDiagramLabel
 import { diagramBlockPlugins } from './diagram-blocks.js'
 import { applyExpandButtonState, createExpandTracker, expandStrings } from './diagram-expand.js'
 import { typingStylePlugin } from './typing-style.js'
+import { cellBelow, cellPosAt, inLastCell, insertTable, nextCell, previousCell, tableCommands, tableState } from './table-commands.js'
+import { createTableSource } from './table-source.js'
+import { tableStrings, watchTableControls } from './table-controls.js'
 
 let crepe
 let markdown = ''
@@ -69,6 +65,19 @@ let sourceEditorLanguage = 'plantuml'
 const killRing = createKillRing()
 // The names of the editor's undo and redo steps, for the Edit menu.
 const undoNames = createUndoNames()
+// The tables of the file keep their text until they are edited. See table-source.js.
+const tableSource = createTableSource(text => crepe.editor.action(ctx => ctx.get(serializerCtx)(ctx.get(parserCtx)(text))))
+// Tab, Shift-Tab and Return in a table; see table-commands.js. The row that
+// Tab adds in the last cell is an undo step of its own.
+const tableKeys = {
+  Tab: (state, dispatch, view) => {
+    if (!inLastCell(state)) return nextCell(state, dispatch)
+    nameNextChange(view, 'Insert Row')
+    return nextCell(view.state, view.dispatch)
+  },
+  'Shift-Tab': previousCell,
+  Enter: cellBelow,
+}
 // The lint extension underlines the failing line, marks it in the gutter and
 // shows the message on hover. This field tints the whole line. Both move with
 // the edits made after the render failed.
@@ -874,6 +883,25 @@ function createMarkdownFinder() {
   }, { onSearchString: search => notify('findString', search) })
 }
 
+// Puts the cursor in the table cell that a right-click is on, unless the
+// selection is already in it, and returns what the table commands can do
+// there.
+function selectClickedCell(event, cellElement) {
+  return crepe.editor.action((ctx) => {
+    const view = ctx.get(editorViewCtx)
+    const { state } = view
+    // The point can be on the border of the cell, outside its text.
+    let clicked = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos
+    if (clicked == null || cellPosAt(state.doc, clicked) === clicked) clicked = view.posAtDOM(cellElement, 0)
+    const cell = cellPosAt(state.doc, clicked)
+    let selected = false
+    if (state.selection instanceof CellSelection) state.selection.forEachCell((_, pos) => { selected ||= pos === cell })
+    else selected = cellPosAt(state.doc, state.selection.head) === cell
+    if (!selected && cell !== clicked) view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(clicked))))
+    return tableState(view.state)
+  })
+}
+
 function reportViewportSection(view) {
   const line = Math.max(80, window.innerHeight * 0.25)
   const tops = outlineHeadings(view.state.doc).map(heading => view.nodeDOM(heading.position)?.getBoundingClientRect().top ?? Infinity)
@@ -942,13 +970,16 @@ async function initialize() {
       taskList: nodeActive('list_item') && ancestors.some((node) => node.type.name === 'list_item' && node.attrs.checked != null),
       blockquote: nodeActive('blockquote'),
       inTable: nodeActive('table'),
+      // What the table commands can do here; null outside a table.
+      table: tableState(state),
     })
   }
   crepe.on((listener) => {
-    listener.markdownUpdated((_ctx, next) => {
+    listener.markdownUpdated((_ctx, serialized) => {
       // Loading a document re-serializes it; only report real edits.
       const isUndoOrRedo = changedByHistory
       changedByHistory = false
+      const next = tableSource.restore(serialized)
       if (next === markdown) return
       markdown = next
       notify('markdownChanged', { markdown: next, isUndoOrRedo })
@@ -964,7 +995,7 @@ async function initialize() {
   crepe.editor.use((ctx) => async () => {
     await ctx.wait(SchemaReady)
     // WebKit handles the other Emacs-style keys of Cocoa text, such as ⌃T and ⌃O.
-    ctx.update(prosePluginsCtx, plugins => [markdownUndoPlugin(), typingStylePlugin(), ...diagramBlockPlugins(isDiagramBlock), proseKeymap({ ...proseMirrorKillBindings(killRing), 'Mod-e': () => useSelectionForFind(markdownFinder) }), markdownSearch(), ...plugins, new Plugin({
+    ctx.update(prosePluginsCtx, plugins => [markdownUndoPlugin(), typingStylePlugin(), ...diagramBlockPlugins(isDiagramBlock), proseKeymap({ ...proseMirrorKillBindings(killRing), ...tableKeys, 'Mod-e': () => useSelectionForFind(markdownFinder) }), markdownSearch(), ...plugins, new Plugin({
       view: () => ({
         update: (view, previous) => {
           reportFormattingState(ctx)
@@ -999,10 +1030,15 @@ async function initialize() {
     if (!event.target.closest?.('.plantuml-image')) notify('diagramPress', null)
   })
   document.addEventListener('focusin', blurDiagram)
-  // Outside a diagram the editor keeps WebKit's menu.
+  // Outside a diagram the editor keeps WebKit's menu. In a table cell the
+  // app adds the table commands to it, for the cell that was clicked.
   document.addEventListener('contextmenu', (event) => {
     if (!event.target.closest?.('.plantuml-card')) notify('diagramContextMenu', null)
+    const cellElement = event.target.closest?.('.ProseMirror td, .ProseMirror th')
+    notify('tableContextMenu', cellElement ? selectClickedCell(event, cellElement) : null)
   })
+  // Names Crepe's own table buttons and their undo steps.
+  watchTableControls(document.querySelector('#editor'), tableStrings(window.diagramStudioTableStrings), name => crepe.editor.action(ctx => nameNextChange(ctx.get(editorViewCtx), name)))
   // The app draws an error card in the editor's appearance, so a change of
   // appearance loads the cards again. Rendered diagrams follow the diagram
   // appearance setting, and the app reloads them when that changes.
@@ -1161,13 +1197,14 @@ async function initialize() {
       if (value === markdown && !resetsHistory) return
       try {
         crepe.editor.action((ctx) => {
+          tableSource.remember(value, ctx.get(remarkCtx))
           if (!resetsHistory && ctx.get(parserCtx)(value)?.eq(ctx.get(editorViewCtx).state.doc)) return
           replaceAll(value, true)(ctx)
           markdownFinder.restore()
           undoNames.reset()
           reportUndoState(undoNames.state(0, 0))
         })
-        markdown = crepe.getMarkdown()
+        markdown = tableSource.restore(crepe.getMarkdown())
         requestAnimationFrame(() => {
           const renderedBlocks = document.querySelector('#editor .ProseMirror')?.childElementCount ?? 0
           notify('milkdownState', { sourceCharacters: value.length, renderedBlocks })
@@ -1215,7 +1252,7 @@ async function initialize() {
           case 'taskList': commands.call(wrapInBlockTypeCommand.key, { nodeType: node(listItemSchema), attrs: { checked: false } }); break
           case 'quote': commands.call(wrapInBlockTypeCommand.key, { nodeType: node(blockquoteSchema) }); break
           case 'horizontalRule': commands.call(addBlockTypeCommand.key, { nodeType: node(hrSchema) }); break
-          case 'insertTable': commands.call(insertTableCommand.key, { row: 3, col: 3 }); break
+          case 'insertTable': insertTable(payload)(view.state, view.dispatch); break
           case 'insertPlantUML':
           case 'insertMermaid': {
             const isMermaid = name === 'insertMermaid'
@@ -1226,11 +1263,7 @@ async function initialize() {
             commands.call(selectTextNearPosCommand.key, { pos: view.state.selection.from })
             break
           }
-          case 'addRowBefore': commands.call(addRowBeforeCommand.key); break
-          case 'addRowAfter': commands.call(addRowAfterCommand.key); break
-          case 'addColBefore': commands.call(addColBeforeCommand.key); break
-          case 'addColAfter': commands.call(addColAfterCommand.key); break
-          case 'deleteCells': commands.call(deleteSelectedCellsCommand.key); break
+          default: tableCommands[name]?.(view.state, view.dispatch)
         }
       })
     },

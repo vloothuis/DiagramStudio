@@ -355,6 +355,8 @@ struct ContentView: View {
             isDiagramExpanded: isDiagramExpanded,
             previewZoom: showsPreview || expandedDiagram != nil ? CGFloat(previewZoom) : nil,
             previewFitScale: previewFitScale,
+            markdownTable: markdownTable,
+            canInsertTable: model.isMarkdownDocument && canFormat && markdownFormatState.table == nil,
             export: { exporter.export($0) },
             copyDiagram: { copyDiagram(model.copyableDiagram, as: .image) },
             pageSetup: { if let window = hostWindow.window { printer.runPageLayout(on: window) } },
@@ -363,7 +365,15 @@ struct ContentView: View {
             returnToDocument: { isSelectionInspectorPresented = false },
             setPreviewZoom: { previewZoom = $0 },
             toggleDiagramExpansion: { toggleDiagramExpansion() },
-            share: { share($0) })
+            share: { share($0) },
+            runTableCommand: { sendMarkdownCommand($0.rawValue) },
+            insertTable: { sendMarkdownCommand("insertTable", payload: $0.payload) })
+    }
+
+    /// What the table commands can do at the Markdown editor's cursor, or nil
+    /// when they are disabled.
+    private var markdownTable: MarkdownTableState? {
+        model.isMarkdownDocument && canFormat ? markdownFormatState.table : nil
     }
 
     /// Shows the share picker for the document's file or for the diagram
@@ -538,21 +548,17 @@ struct ContentView: View {
             }
             formatItems
             toolbarItem(.table) {
+                // The same items as the Table menu, without its keys.
                 Menu {
-                    Button("Insert 3 × 3 Table") { sendMarkdownCommand("insertTable") }
-                    Divider()
-                    Button("Add Row Above") { sendMarkdownCommand("addRowBefore") }.disabled(!markdownFormatState.inTable)
-                    Button("Add Row Below") { sendMarkdownCommand("addRowAfter") }.disabled(!markdownFormatState.inTable)
-                    Button("Add Column Before") { sendMarkdownCommand("addColBefore") }.disabled(!markdownFormatState.inTable)
-                    Button("Add Column After") { sendMarkdownCommand("addColAfter") }.disabled(!markdownFormatState.inTable)
-                    Button("Delete Selected Cells") { sendMarkdownCommand("deleteCells") }.disabled(!markdownFormatState.inTable)
+                    MarkdownTableMenuItems(table: markdownTable, canInsertTable: canFormat && markdownFormatState.table == nil, showsShortcuts: false,
+                                           run: { sendMarkdownCommand($0.rawValue) }, insert: { sendMarkdownCommand("insertTable", payload: $0.payload) })
                 } label: {
                     Label(DocumentToolbarItem.table.title, systemImage: DocumentToolbarItem.table.symbol)
                 }
                 .help(DocumentToolbarItem.table.help)
                 // A menu takes its VoiceOver name from the symbol otherwise.
                 .accessibilityLabel(DocumentToolbarItem.table.title)
-                .accessibilityValue(markdownFormatState.inTable ? "In a table" : "")
+                .accessibilityValue(markdownTable != nil ? Text("In a table") : Text(verbatim: ""))
                 .disabled(!canFormat)
             }
             toolbarItem(.horizontalRule) { toolbarButton(.horizontalRule) { sendMarkdownCommand("horizontalRule") }.disabled(!canFormat) }

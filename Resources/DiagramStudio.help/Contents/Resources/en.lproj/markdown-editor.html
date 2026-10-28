@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Write a Markdown document</title>
 <meta name="description" content="Format text, add PlantUML and Mermaid diagrams, edit them in the inspector and move around with the outline.">
-<meta name="keywords" content="Markdown, editor, Milkdown, format, bold, italic, heading, list, table, task list, quote, link, insert diagram, inspector, expand diagram, full size, outline, sidebar, spelling, smart quotes, undo">
+<meta name="keywords" content="Markdown, editor, Milkdown, format, bold, italic, heading, list, table, row, column, alignment, header row, task list, quote, link, insert diagram, inspector, expand diagram, full size, outline, sidebar, spelling, smart quotes, undo">
 <meta name="robots" content="anchors">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="help.css">
@@ -20,11 +20,26 @@
 <ul>
 <li><span class="menu">Text Style</span> sets the paragraph style: body text or a heading of level 1 to 6.</li>
 <li><span class="menu">Bold</span>, <span class="menu">Italic</span> and <span class="menu">Link</span> format the selected text.</li>
-<li><span class="menu">Bulleted List</span> and <span class="menu">Table</span> add a list or a table. When the cursor is in a table, the toolbar shows table controls.</li>
+<li><span class="menu">Bulleted List</span> adds a list. <span class="menu">Table</span> adds a table or changes the table you are in. See <a href="#tables">Work with tables</a>.</li>
 </ul>
 <p>With no text selected, <kbd>⌘B</kbd>, <kbd>⌘I</kbd> and the toolbar set the style of the text you type next.</p>
 <p>More formats wait in the toolbar's palette: Strikethrough, Inline Code, Numbered List, Task List, Block Quote and Horizontal Rule. To add them, choose <span class="menu">View &gt; Customize Toolbar</span>. See <a href="settings.html#toolbar">Change the toolbar</a>.</p>
 <p>You can also type Markdown, such as <code>## </code> for a heading or <code>- </code> for a list. See <a href="shortcuts.html#markdown-keys">Keyboard shortcuts</a> for the formatting keys.</p>
+
+<h2><a name="tables"></a>Work with tables</h2>
+<p>To add a table, choose <span class="menu">Table &gt; Insert Table</span> and a size, such as 3 × 3. The first number is the columns, the second the rows. You can also click <span class="menu">Table</span> in the toolbar. The cursor goes to the first cell.</p>
+<p>To change a table, put the cursor in a cell. Then use the <span class="menu">Table</span> menu, the <span class="menu">Table</span> button in the toolbar, or Control-click the cell. The commands act on the row and column of the cursor, or on all selected cells:</p>
+<ul>
+<li><span class="menu">Insert Row Above</span>, <span class="menu">Insert Row Below</span>, <span class="menu">Insert Column Left</span> and <span class="menu">Insert Column Right</span> add an empty row or column. The cursor goes to it.</li>
+<li><span class="menu">Delete Row</span>, <span class="menu">Delete Column</span> and <span class="menu">Delete Table</span> remove them.</li>
+<li><span class="menu">Move Row Up</span>, <span class="menu">Move Row Down</span>, <span class="menu">Move Column Left</span> and <span class="menu">Move Column Right</span> move the row or column. The cursor moves with it.</li>
+<li><span class="menu">Align Left</span>, <span class="menu">Align Centre</span> and <span class="menu">Align Right</span> align the text of the whole column. The menu marks the current alignment.</li>
+</ul>
+<p>A Markdown table always has a header row: its first row. So the header row cannot be deleted or moved, and no row can go above it. You cannot turn the header row off.</p>
+<p>The alignment is saved in the Markdown file, in the line under the header: <code>:--</code> is left, <code>:-:</code> is centre and <code>--:</code> is right. A column without colons shows as left-aligned.</p>
+<p>When the pointer is over a table, the table also shows small controls. Click the handle above a column or before a row to select it and show its buttons. Drag a handle to move the column or row. Click the plus sign between two rows or columns to add one there.</p>
+<p>In a table, <kbd>Tab</kbd> goes to the next cell and <kbd>⇧Tab</kbd> to the previous one. <kbd>Tab</kbd> in the last cell adds a row. <kbd>Return</kbd> goes to the cell below; in the last row it adds a paragraph after the table. See <a href="shortcuts.html#table-keys">Keyboard shortcuts</a> for the table keys.</p>
+<p>Each command is one step for <span class="menu">Edit &gt; Undo</span>, such as Undo Insert Row or Undo Align Centre. A table that you do not change keeps its text in the file, even when you edit other parts of the document.</p>
 
 <h2><a name="add-diagram"></a>Add a diagram</h2>
 <p>Click <span class="menu">Insert Diagram</span> in the toolbar, then choose PlantUML or Mermaid. The app adds a small diagram that is ready to draw.</p>

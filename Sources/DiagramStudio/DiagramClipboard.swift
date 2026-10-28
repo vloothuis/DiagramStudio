@@ -201,9 +201,16 @@ class DiagramMenuWebView: WKWebView {
     /// The diagram that a drag starting now carries, or nil to leave the drag to WebKit.
     var pendingDrag: DiagramDrag?
 
+    /// Items to add to WebKit's menu, such as the table commands in a table
+    /// cell. Not used for the diagram's menu.
+    var extraMenuItems: () -> [NSMenuItem] = { [] }
+
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
-        guard let action = copyAction() else { return }
+        guard let action = copyAction() else {
+            for item in extraMenuItems() { menu.addItem(item) }
+            return
+        }
         menu.removeAllItems()
         for format in DiagramClipboard.Format.allCases {
             if format == .source { menu.addItem(.separator()) }
@@ -383,8 +390,11 @@ class DiagramMenuWebView: WKWebView {
     }
 }
 
-private final class ClosureMenuItem: NSMenuItem {
+final class ClosureMenuItem: NSMenuItem, NSMenuItemValidation {
     private let handler: () -> Void
+    /// Whether the item is enabled. A menu that enables its items itself
+    /// asks the item, its own target.
+    var canRun = true
 
     init(title: String, handler: @escaping () -> Void) {
         self.handler = handler
@@ -395,6 +405,8 @@ private final class ClosureMenuItem: NSMenuItem {
     required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     @objc private func run() { handler() }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { canRun }
 }
 
 /// Draws PDF pages as bitmaps, for PNG export and copies.
