@@ -77,8 +77,8 @@ package final class MermaidEngine: NSObject, WKNavigationDelegate {
 
     /// The key of a render in `RenderCache`. The Quick Look preview reads
     /// the app's results with it.
-    package nonisolated static func cacheKey(_ source: String, format: String, appearance: DiagramAppearance) -> RenderCache.Key {
-        RenderCache.Key(renderer: "mermaid", format: format, engine: identity, appearance: appearance, source: source)
+    package nonisolated static func cacheKey(_ source: String, format: String, appearance: DiagramAppearance, theme: DiagramTheme) -> RenderCache.Key {
+        RenderCache.Key(renderer: "mermaid", format: format, engine: identity, appearance: appearance, theme: theme.identity, source: source)
     }
 
     private var webView: WKWebView?
@@ -91,12 +91,15 @@ package final class MermaidEngine: NSObject, WKNavigationDelegate {
         self.timeout = timeout
     }
 
-    /// Renders source to SVG. A source error throws `RendererError.renderFailed`;
-    /// a render that does not finish in time throws `RendererError.engineUnavailable`.
-    package func svg(for source: String, appearance: DiagramAppearance) async throws -> String {
-        try await serially {
+    /// Renders source to SVG. The page passes the theme's configuration to
+    /// `mermaid.initialize`, and the diagram's own configuration applies
+    /// over it. A source error throws `RendererError.renderFailed`; a render
+    /// that does not finish in time throws `RendererError.engineUnavailable`.
+    package func svg(for source: String, appearance: DiagramAppearance, theme: DiagramTheme = .classic) async throws -> String {
+        let arguments: [String: Any] = ["source": source, "theme": appearance == .dark ? "dark" : "default", "config": theme.mermaidConfiguration(appearance) ?? ""]
+        return try await serially {
             let webView = try await self.loadedWebView()
-            let result = try await webView.callAsyncJavaScript("return await renderDiagram(source, theme)", arguments: ["source": source, "theme": appearance == .dark ? "dark" : "default"], contentWorld: .page)
+            let result = try await webView.callAsyncJavaScript("return await renderDiagram(source, theme, config)", arguments: arguments, contentWorld: .page)
             guard let result = result as? [String: Any] else { throw RendererError.renderFailed(MermaidDiagnostics.fallback) }
             if let svg = result["svg"] as? String { return svg }
             throw RendererError.renderFailed(MermaidDiagnostics.summary(message: result["error"] as? String ?? "", line: result["line"] as? Int, source: source))

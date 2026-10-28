@@ -70,6 +70,7 @@ In September 2026, Simmons argued that stock macOS UI is no longer automatically
 - Settings opens in its own window.
 - The Acknowledgements window groups its components by what ships, shows each licence text once per group, and reflows hard-wrapped licences. Its sidebar starts below the title bar, the arrow keys open and close groups, and the licence text is a selectable `NSTextView`.
 - Diagrams render dark in dark appearance.
+- Settings has diagram themes for PlantUML and Mermaid, with Soft Pastel as the default and Classic for the engines' own look. Each has a light and a dark version, and Quick Look and exports use the same theme.
 - A Diagram menu holds the renderer choice.
 - Render errors appear as editor diagnostics.
 - It sanitises SVG and uses a content security policy. pandoc runs in a hidden web view without network access and sees only the files that an export allows.
@@ -211,6 +212,8 @@ Each task is small enough for one branch. The order puts quick wins and foundati
    SF Symbols. Every image in the native UI is an SF Symbol: the toolbar, the outline, the status bar, the preview's zoom buttons, the empty states and, as on macOS 26, the custom menu items, which use the toolbar's symbols. Each has a name from its label or title, or is hidden from VoiceOver when the text next to it says the same. Settings and the alerts have no images; the alerts show the app icon. The app icon is the only custom image.
 
    The accent colour. The native UI uses the system colours. The web pages get them as CSS variables from `SystemColors.swift`, for the selection, links, checked task boxes, a selected diagram, the focus ring and the source editor's current line, and again when the colours, the appearance, the key window or the focus change. Before, Milkdown's theme drew the selection in beige, links and checked boxes in brown, and the current line in a fixed blue.
+
+   Diagram themes. Settings > Diagram theme sits above Diagram appearance and offers Soft Pastel, Graphite, Notes, Glass, Code, Increased Contrast, Playground and Classic. The picker has a VoiceOver label and hint, and its caption says where the theme applies. The themes use only `system-ui`, `ui-monospace` and `ui-rounded`, so the diagrams use the system fonts, and they set the dark background to transparent so a dark diagram sits on the window. A diagram's own theme and styles still win. Quick Look reads the setting from the app's preferences and uses Soft Pastel when it cannot. Exports use the light version. Known limits: PlantUML's browser build draws no gradients or shadows, so Glass is flat there; C4 colours are the same in light and dark; Salt, Creole, Ditaa, Graphviz and math diagrams keep the Classic look; an exported SVG names the system fonts, which other systems may not have.
 
    The tinted modes. `Resources/AppIcon.icon` is an Icon Composer icon whose two layers come from `AppIcon.svg`. `build-app.sh` compiles it with `actool` into `Assets.car` for macOS 26, and keeps `AppIcon.icns` for macOS 14 and 15. In the tinted and clear appearances the connectors are at 60% so the shapes stand out.
 

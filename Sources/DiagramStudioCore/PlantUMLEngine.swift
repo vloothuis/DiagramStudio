@@ -43,8 +43,8 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
 
     /// The key of a render in `RenderCache`. The Quick Look preview reads
     /// the app's results with it.
-    package nonisolated static func cacheKey(_ source: String, format: String, appearance: DiagramAppearance) -> RenderCache.Key {
-        RenderCache.Key(renderer: "plantuml", format: format, engine: identity, appearance: appearance, source: source)
+    package nonisolated static func cacheKey(_ source: String, format: String, appearance: DiagramAppearance, theme: DiagramTheme) -> RenderCache.Key {
+        RenderCache.Key(renderer: "plantuml", format: format, engine: identity, appearance: appearance, theme: theme.identity, source: source)
     }
 
     /// Sources that read files, the clock, chance or the environment can
@@ -88,24 +88,27 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
     }
 
     /// Renders source to SVG. Includes are read from `folder` and below it;
-    /// without a folder, a diagram cannot include files. A source error
-    /// throws `RendererError.renderFailed` with the failing line. A render
-    /// that does not finish in time throws `RendererError.engineUnavailable`.
-    package func svg(for source: String, appearance: DiagramAppearance, folder: URL?) async throws -> String {
-        try await serially {
+    /// without a folder, a diagram cannot include files. The theme goes
+    /// after `@startuml`, before the diagram's own lines. A source error
+    /// throws `RendererError.renderFailed` with the failing line of the
+    /// source without the theme. A render that does not finish in time
+    /// throws `RendererError.engineUnavailable`.
+    package func svg(for source: String, appearance: DiagramAppearance, theme: DiagramTheme = .classic, folder: URL?) async throws -> String {
+        let themed = theme.applied(toPlantUML: source)
+        return try await serially {
             let webView = try await self.readyWebView()
             self.fileLoader = PlantUMLFileLoader(folder: folder)
             defer { self.fileLoader = nil }
             self.rendersOnWorker += 1
             let milliseconds = self.timeout.components.seconds * 1000 + self.timeout.components.attoseconds / 1_000_000_000_000_000
-            let result = try await webView.callAsyncJavaScript("return await renderDiagram(source, dark, timeout)", arguments: ["source": source, "dark": appearance == .dark, "timeout": milliseconds], contentWorld: .page) as? [String: Any]
+            let result = try await webView.callAsyncJavaScript("return await renderDiagram(source, dark, timeout)", arguments: ["source": themed.text, "dark": appearance == .dark, "timeout": milliseconds], contentWorld: .page) as? [String: Any]
             if result?["timedOut"] as? Bool == true {
                 self.rendersOnWorker = 0
                 throw self.timeoutError
             }
             if result?["onPage"] as? Bool == true { self.pageHasEngine = true }
             if let svg = result?["svg"] as? String, svg.contains("<svg") {
-                if let error = PlantUMLDiagnostics.errorImageSummary(svg) { throw RendererError.renderFailed(error) }
+                if let error = PlantUMLDiagnostics.errorImageSummary(svg, sourceLine: themed.sourceLine) { throw RendererError.renderFailed(error) }
                 return svg
             }
             let message = (result?["error"] as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""

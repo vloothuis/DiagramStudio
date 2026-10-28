@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Settings and accessibility</title>
-<meta name="description" content="Choose the diagram appearance and the editor text size, clear the render cache, change the toolbar and use VoiceOver.">
-<meta name="keywords" content="settings, preferences, appearance, light, dark, text size, larger text, cache, clear cache, toolbar, customize toolbar, VoiceOver, accessibility, Full Keyboard Access, contrast, reduce motion">
+<meta name="description" content="Choose the diagram theme, the diagram appearance and the editor text size, clear the render cache, change the toolbar and use VoiceOver.">
+<meta name="keywords" content="settings, preferences, theme, diagram theme, colours, colors, fonts, Soft Pastel, Classic, appearance, light, dark, text size, larger text, cache, clear cache, toolbar, customize toolbar, VoiceOver, accessibility, Full Keyboard Access, contrast, reduce motion">
 <meta name="robots" content="anchors">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="help.css">
@@ -15,13 +15,28 @@
 <h1>Settings and accessibility</h1>
 <p class="summary">To open the settings, choose <span class="menu">Diagram Studio &gt; Settings</span> (<kbd>⌘,</kbd>).</p>
 
+<h2><a name="diagram-theme"></a>Diagram theme</h2>
+<p>A diagram theme sets the colours, fonts and shapes of PlantUML and Mermaid diagrams. It applies to the preview, the diagrams in Markdown documents, exports, copies, prints and Quick Look. Each theme has a light and a dark version.</p>
+<ul>
+<li><span class="menu">Soft Pastel</span>: soft colours, with one colour for each kind of element. This is the standard theme.</li>
+<li><span class="menu">Graphite</span>: greys with thin borders.</li>
+<li><span class="menu">Notes</span>: warm paper colours with a yellow accent.</li>
+<li><span class="menu">Glass</span>: pale, cool colours and very round corners. Mermaid diagrams also get soft shadows.</li>
+<li><span class="menu">Code</span>: a monospaced font and the colours of a code editor.</li>
+<li><span class="menu">Increased Contrast</span>: black on white, or white on black, with thick borders and bold labels.</li>
+<li><span class="menu">Playground</span>: a rounded font, pill-shaped boxes and bright outlines.</li>
+<li><span class="menu">Classic</span>: the look of PlantUML and Mermaid themselves.</li>
+</ul>
+<p>A diagram's own settings still win. In PlantUML, that is <code>!theme</code>, <code>skinparam</code> and <code>&lt;style&gt;</code>. In Mermaid, that is the configuration in <code>%%{init: …}%%</code> or at the top of the diagram. A Mermaid diagram that chooses its own theme does not use the diagram theme at all.</p>
+<p>Some PlantUML diagram kinds keep the Classic look: Salt, Creole, Ditaa, Graphviz and math diagrams. Mind maps, work breakdown structures, Gantt charts, JSON, YAML, EBNF and regular expressions get the theme's colours and fonts only.</p>
+
 <h2><a name="diagram-appearance"></a>Diagram appearance</h2>
 <p>Choose how diagrams look in the preview and in Markdown documents:</p>
 <ul>
 <li><span class="menu">Match System</span>: light in Light Mode and dark in Dark Mode.</li>
 <li><span class="menu">Light</span> or <span class="menu">Dark</span>: always that way.</li>
 </ul>
-<p>Exports are always light.</p>
+<p>Exports are always light, in the light version of the diagram theme.</p>
 
 <h2><a name="text-size"></a>Editor text size</h2>
 <p>Choose Default, Large, Larger or Largest. The size applies to the Markdown editor and the source editors.</p>

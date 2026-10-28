@@ -8,8 +8,8 @@ import Testing
 struct QuickLookRendererTests {
     private let plantUML = PlantUMLEngine(timeout: .seconds(5), rendersPerWorker: 10, idleTime: .seconds(10))
 
-    private func renderer(cache: RenderCache? = nil, time: Duration = .seconds(60)) -> QuickLookRenderer {
-        QuickLookRenderer(cache: cache, mermaid: MermaidEngine(timeout: .seconds(15)), plantUML: plantUML, deadline: .now + time)
+    private func renderer(cache: RenderCache? = nil, time: Duration = .seconds(60), theme: DiagramTheme = .classic) -> QuickLookRenderer {
+        QuickLookRenderer(cache: cache, mermaid: MermaidEngine(timeout: .seconds(15)), plantUML: plantUML, deadline: .now + time, theme: theme)
     }
 
     /// Whether WebKit can load the PlantUML page here. The tests stop early when it cannot.
@@ -47,8 +47,8 @@ struct QuickLookRendererTests {
     @Test func usesTheCacheFirst() async {
         let cache = RenderCache(directory: nil)
         let source = "@startuml\nA -> B\n@enduml"
-        cache.store(Data("<svg>cached plantuml</svg>".utf8), for: PlantUMLEngine.cacheKey(source, format: "svg", appearance: .dark))
-        cache.store(Data("<svg>cached mermaid</svg>".utf8), for: MermaidEngine.cacheKey("graph LR\n  A --> B", format: "svg", appearance: .light))
+        cache.store(Data("<svg>cached plantuml</svg>".utf8), for: PlantUMLEngine.cacheKey(source, format: "svg", appearance: .dark, theme: .classic))
+        cache.store(Data("<svg>cached mermaid</svg>".utf8), for: MermaidEngine.cacheKey("graph LR\n  A --> B", format: "svg", appearance: .light, theme: .classic))
         // After the deadline only the cache answers.
         let renderer = renderer(cache: cache, time: .zero)
         guard case .svg(let svg) = await renderer.render(renderer: "plantuml", source: source, appearance: .dark) else {
@@ -62,6 +62,26 @@ struct QuickLookRendererTests {
         }
         #expect(mermaid.contains("cached mermaid"))
         #expect(await renderer.render(renderer: "plantuml", source: source, appearance: .light) == nil)
+    }
+
+    /// The preview reads the app's results for the app's theme only.
+    @Test func readsTheCacheOfItsTheme() async {
+        let cache = RenderCache(directory: nil)
+        let source = "@startuml\nA -> B\n@enduml"
+        cache.store(Data("<svg>graphite</svg>".utf8), for: PlantUMLEngine.cacheKey(source, format: "svg", appearance: .light, theme: .graphite))
+        cache.store(Data("<svg>graphite mermaid</svg>".utf8), for: MermaidEngine.cacheKey("graph LR\n  A --> B", format: "svg", appearance: .light, theme: .graphite))
+        guard case .svg(let svg) = await renderer(cache: cache, time: .zero, theme: .graphite).render(renderer: "plantuml", source: source, appearance: .light) else {
+            Issue.record("The cached render of the theme was not used.")
+            return
+        }
+        #expect(svg.contains("graphite"))
+        guard case .svg(let mermaid) = await renderer(cache: cache, time: .zero, theme: .graphite).render(renderer: "mermaid", source: "graph LR\n  A --> B", appearance: .light) else {
+            Issue.record("The cached Mermaid render of the theme was not used.")
+            return
+        }
+        #expect(mermaid.contains("graphite mermaid"))
+        #expect(await renderer(cache: cache, time: .zero, theme: .softPastel).render(renderer: "plantuml", source: source, appearance: .light) == nil)
+        #expect(await renderer(cache: cache, time: .zero, theme: .classic).render(renderer: "mermaid", source: "graph LR\n  A --> B", appearance: .light) == nil)
     }
 
     @Test func rendersAPlantUMLFile() async throws {

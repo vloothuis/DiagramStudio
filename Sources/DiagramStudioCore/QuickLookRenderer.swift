@@ -4,7 +4,8 @@ import Foundation
 /// app's result from the render cache when there is one. Otherwise it renders
 /// the diagram with the bundled engines, until `deadline`. Quick Look gives
 /// the extension only the previewed file, so a PlantUML diagram cannot
-/// include other files; the bundled standard library still works.
+/// include other files; the bundled standard library still works. It uses
+/// the app's diagram theme, so the preview looks as in the app.
 package struct QuickLookRenderer {
     package static let readsFiles = String(localized: "This diagram uses other files, which Quick Look cannot read. Open it in Diagram Studio to render it.")
 
@@ -19,12 +20,14 @@ package struct QuickLookRenderer {
     let mermaid: MermaidEngine
     let plantUML: PlantUMLEngine
     let deadline: ContinuousClock.Instant
+    let theme: DiagramTheme
 
-    package init(cache: RenderCache?, mermaid: MermaidEngine, plantUML: PlantUMLEngine, deadline: ContinuousClock.Instant) {
+    package init(cache: RenderCache?, mermaid: MermaidEngine, plantUML: PlantUMLEngine, deadline: ContinuousClock.Instant, theme: DiagramTheme) {
         self.cache = cache
         self.mermaid = mermaid
         self.plantUML = plantUML
         self.deadline = deadline
+        self.theme = theme
     }
 
     /// The diagram's render, why it failed, or nil when there was no time.
@@ -34,15 +37,15 @@ package struct QuickLookRenderer {
             // Includes are not served, so a diagram that needs them shows
             // its source with a note, and the other diagrams still render.
             if PlantUMLEngine.readsFiles(source) { return .failed(Self.readsFiles) }
-            if PlantUMLEngine.isCacheable(source), let data = cache?.data(for: PlantUMLEngine.cacheKey(source, format: "svg", appearance: appearance)) {
+            if PlantUMLEngine.isCacheable(source), let data = cache?.data(for: PlantUMLEngine.cacheKey(source, format: "svg", appearance: appearance, theme: theme)) {
                 return .svg(String(decoding: data, as: UTF8.self))
             }
-            return await rendered { try await plantUML.svg(for: source, appearance: appearance, folder: nil) }
+            return await rendered { try await plantUML.svg(for: source, appearance: appearance, theme: theme, folder: nil) }
         case "mermaid":
-            if let data = cache?.data(for: MermaidEngine.cacheKey(source, format: "svg", appearance: appearance)) {
+            if let data = cache?.data(for: MermaidEngine.cacheKey(source, format: "svg", appearance: appearance, theme: theme)) {
                 return .svg(String(decoding: data, as: UTF8.self))
             }
-            return await rendered { try await mermaid.svg(for: source, appearance: appearance) }
+            return await rendered { try await mermaid.svg(for: source, appearance: appearance, theme: theme) }
         default:
             return nil
         }

@@ -32,13 +32,13 @@ entitlements="$temporary/entitlements"
 codesign -d --entitlements - --xml "$appex" >"$entitlements" 2>/dev/null || fail "the extension is not signed"
 expect "$entitlements" com.apple.security.app-sandbox true
 expect "$entitlements" com.apple.security.network.client true
-value "$entitlements" com.apple.security.temporary-exception.shared-preference.read-only >/dev/null && fail "the extension still reads the app's settings"
+expect "$entitlements" com.apple.security.temporary-exception.shared-preference.read-only:0 "$app_id"
 expect "$entitlements" com.apple.security.temporary-exception.files.home-relative-path.read-only:0 "/Library/Caches/$app_id/renders/"
 codesign --verify --strict "$appex" 2>/dev/null || fail "the extension's signature is not valid"
 codesign --verify --strict "$app" 2>/dev/null || fail "the app's signature is not valid"
 
 resources="$appex/Contents/Resources/DiagramStudio_DiagramStudioCore.bundle/Contents/Resources"
-for file in Mermaid/index.html Mermaid/mermaid.min.js Mermaid/purify.min.js Mermaid/renderer.js PlantUML/index.html PlantUML/plantuml.js PlantUML/viz-global.js PlantUML/renderer.js PlantUML/worker.js PlantUML/worker-dom.js Document/document-html.js; do
+for file in Mermaid/index.html Mermaid/mermaid.min.js Mermaid/purify.min.js Mermaid/renderer.js PlantUML/index.html PlantUML/plantuml.js PlantUML/viz-global.js PlantUML/renderer.js PlantUML/worker.js PlantUML/worker-dom.js Document/document-html.js Themes/softPastel.puml Themes/softPastel.mermaid.json; do
   [[ -f "$resources/$file" ]] || fail "$file is missing"
 done
 # The extension's texts, such as its error messages.
