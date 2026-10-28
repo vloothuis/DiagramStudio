@@ -24,7 +24,9 @@ package enum PlantUMLDiagnostics {
     private static let fallback = String(localized: "The diagram source could not be rendered. Check the highlighted source.")
     private static let advice = " " + String(localized: "Check the highlighted diagram source.")
 
-    package static func summary(from data: Data) -> String {
+    /// `sourceLine` turns a line of the text that PlantUML read into a line
+    /// of the diagram's source, which differ when a theme was added.
+    package static func summary(from data: Data, sourceLine: (Int) -> Int = { $0 }) -> String {
         guard let decoded = String(data: data, encoding: .utf8) else { return fallback }
 
         // PlantUML's error image repeats the source and writes the error in red
@@ -33,7 +35,7 @@ package enum PlantUMLDiagnostics {
             .map { plainText(String($0.output.1)) }.filter { !$0.isEmpty }.joined(separator: " ")
         let text = plainText(decoded)
         guard !text.isEmpty else { return fallback }
-        let line = (text.firstMatch(of: #/\(line (\d+)\)/#).flatMap { Int($0.output.1) } ?? lineNumber(in: text)).map(linePrefix(line:)) ?? ""
+        let line = (text.firstMatch(of: #/\(line (\d+)\)/#).flatMap { Int($0.output.1) } ?? lineNumber(in: text)).map(sourceLine).map(linePrefix(line:)) ?? ""
 
         // PlantUML prepends marketing and welcome text to its error responses.
         // Prefer the actionable diagnostic and keep service metadata out of the UI.
@@ -56,9 +58,9 @@ package enum PlantUMLDiagnostics {
     /// SVG image. It repeats the source, names the failing line in
     /// `[From textarea (line N) ]` and writes the error in red. Returns the
     /// summary of such an image, or nil for a diagram.
-    package static func errorImageSummary(_ svg: String) -> String? {
+    package static func errorImageSummary(_ svg: String, sourceLine: (Int) -> Int = { $0 }) -> String? {
         guard errorSource.occurs(in: svg), redText.occurs(in: svg) else { return nil }
-        return summary(from: Data(svg.utf8))
+        return summary(from: Data(svg.utf8), sourceLine: sourceLine)
     }
 
     /// The file name has no `[`, so diagram text of many `[From ` does not

@@ -1,0 +1,373 @@
+' Diagram Studio theme: Graphite
+<style>
+root {
+  FontName system-ui
+  FontSize 13
+  FontColor #1D1D1F
+  LineColor #C7C7CC
+  LineThickness 0.75
+  RoundCorner 8
+  Shadowing 0
+  HyperLinkColor #3A3A3C
+}
+document {
+  BackgroundColor transparent
+}
+element {
+  BackgroundColor #FFFFFF
+  LineColor #C7C7CC
+  FontColor #1D1D1F
+}
+title {
+  FontSize 17
+  FontStyle bold
+  FontColor #1D1D1F
+  BackgroundColor transparent
+  LineThickness 0
+}
+arrow {
+  LineColor #636366
+  LineThickness 0.75
+  FontColor #6E6E73
+  FontSize 12
+  FontStyle normal
+}
+note {
+  BackgroundColor #F2F2F7
+  LineColor #D1D1D6
+  FontColor #1D1D1F
+  RoundCorner 8
+  LineThickness 0.75
+}
+sequenceDiagram {
+  participant {
+    BackgroundColor #F2F2F7
+    LineColor #C7C7CC
+    FontColor #1D1D1F
+  }
+  actor {
+    BackgroundColor #F2F2F7
+    LineColor #C7C7CC
+    FontColor #1D1D1F
+  }
+  database {
+    BackgroundColor #FFFFFF
+    LineColor #C7C7CC
+    FontColor #1D1D1F
+  }
+  lifeLine {
+    LineColor #D1D1D6
+    LineStyle 4-4
+    BackgroundColor #F2F2F7
+  }
+  group {
+    BackgroundColor transparent
+    LineColor #D1D1D6
+    FontColor #6E6E73
+    LineThickness 0.5625
+  }
+  groupHeader {
+    BackgroundColor #FAFAFC
+    LineColor #D1D1D6
+    FontColor #1D1D1F
+    LineThickness 0.5625
+    FontStyle bold
+  }
+  arrow {
+    LineColor #636366
+    LineThickness 0.75
+    FontColor #6E6E73
+    FontSize 12
+    FontStyle normal
+  }
+  note {
+    BackgroundColor #F2F2F7
+    LineColor #D1D1D6
+    FontColor #1D1D1F
+    RoundCorner 8
+    LineThickness 0.75
+  }
+}
+classDiagram {
+  class {
+    BackgroundColor #FFFFFF
+    LineColor #C7C7CC
+    FontColor #1D1D1F
+  }
+  arrow {
+    LineColor #636366
+    LineThickness 0.75
+    FontColor #6E6E73
+    FontSize 12
+    FontStyle normal
+  }
+  note {
+    BackgroundColor #F2F2F7
+    LineColor #D1D1D6
+    FontColor #1D1D1F
+    RoundCorner 8
+    LineThickness 0.75
+  }
+}
+activityDiagram {
+  activity {
+    BackgroundColor #FFFFFF
+    LineColor #C7C7CC
+    FontColor #1D1D1F
+  }
+  diamond {
+    BackgroundColor #FFFFFF
+    LineColor #C7C7CC
+    FontColor #1D1D1F
+    FontStyle normal
+  }
+  partition {
+    BackgroundColor #FAFAFC
+    LineColor #D1D1D6
+    FontColor #6E6E73
+    LineThickness 0.5625
+    RoundCorner 8
+  }
+  circle {
+    BackgroundColor #3A3A3C
+    LineColor #3A3A3C
+  }
+  arrow {
+    LineColor #636366
+    LineThickness 0.75
+    FontColor #6E6E73
+    FontSize 12
+    FontStyle normal
+  }
+}
+componentDiagram {
+  component {
+    BackgroundColor #FFFFFF
+    LineColor #C7C7CC
+    FontColor #1D1D1F
+  }
+  database {
+    BackgroundColor #FFFFFF
+    LineColor #C7C7CC
+    FontColor #1D1D1F
+  }
+  cloud {
+    BackgroundColor #FFFFFF
+    LineColor #C7C7CC
+    FontColor #1D1D1F
+  }
+  interface {
+    BackgroundColor #3A3A3C
+    LineColor #3A3A3C
+    FontColor #1D1D1F
+  }
+  package {
+    BackgroundColor #FAFAFC
+    LineColor #D1D1D6
+    FontColor #6E6E73
+    LineThickness 0.5625
+  }
+  arrow {
+    LineColor #636366
+    LineThickness 0.75
+    FontColor #6E6E73
+    FontSize 12
+    FontStyle normal
+  }
+}
+@media (prefers-color-scheme:dark) {
+  root {
+    FontName system-ui
+    FontSize 13
+    FontColor #F5F5F7
+    LineColor #48484A
+    LineThickness 0.75
+    RoundCorner 8
+    Shadowing 0
+    HyperLinkColor #D1D1D6
+  }
+  document {
+    BackgroundColor transparent
+  }
+  element {
+    BackgroundColor #2C2C2E
+    LineColor #48484A
+    FontColor #F5F5F7
+  }
+  title {
+    FontSize 17
+    FontStyle bold
+    FontColor #F5F5F7
+    BackgroundColor transparent
+    LineThickness 0
+  }
+  arrow {
+    LineColor #8E8E93
+    LineThickness 0.75
+    FontColor #98989D
+    FontSize 12
+    FontStyle normal
+  }
+  note {
+    BackgroundColor #3A3A3C
+    LineColor #545458
+    FontColor #F5F5F7
+    RoundCorner 8
+    LineThickness 0.75
+  }
+  sequenceDiagram {
+    participant {
+      BackgroundColor #3A3A3C
+      LineColor #545458
+      FontColor #F5F5F7
+    }
+    actor {
+      BackgroundColor #3A3A3C
+      LineColor #545458
+      FontColor #F5F5F7
+    }
+    database {
+      BackgroundColor #2C2C2E
+      LineColor #48484A
+      FontColor #F5F5F7
+    }
+    lifeLine {
+      LineColor #3A3A3C
+      LineStyle 4-4
+      BackgroundColor #3A3A3C
+    }
+    group {
+      BackgroundColor transparent
+      LineColor #3A3A3C
+      FontColor #98989D
+      LineThickness 0.5625
+    }
+    groupHeader {
+      BackgroundColor #242426
+      LineColor #3A3A3C
+      FontColor #F5F5F7
+      LineThickness 0.5625
+      FontStyle bold
+    }
+    arrow {
+      LineColor #8E8E93
+      LineThickness 0.75
+      FontColor #98989D
+      FontSize 12
+      FontStyle normal
+    }
+    note {
+      BackgroundColor #3A3A3C
+      LineColor #545458
+      FontColor #F5F5F7
+      RoundCorner 8
+      LineThickness 0.75
+    }
+  }
+  classDiagram {
+    class {
+      BackgroundColor #2C2C2E
+      LineColor #48484A
+      FontColor #F5F5F7
+    }
+    arrow {
+      LineColor #8E8E93
+      LineThickness 0.75
+      FontColor #98989D
+      FontSize 12
+      FontStyle normal
+    }
+    note {
+      BackgroundColor #3A3A3C
+      LineColor #545458
+      FontColor #F5F5F7
+      RoundCorner 8
+      LineThickness 0.75
+    }
+  }
+  activityDiagram {
+    activity {
+      BackgroundColor #2C2C2E
+      LineColor #48484A
+      FontColor #F5F5F7
+    }
+    diamond {
+      BackgroundColor #2C2C2E
+      LineColor #48484A
+      FontColor #F5F5F7
+      FontStyle normal
+    }
+    partition {
+      BackgroundColor #242426
+      LineColor #3A3A3C
+      FontColor #98989D
+      LineThickness 0.5625
+      RoundCorner 8
+    }
+    circle {
+      BackgroundColor #D1D1D6
+      LineColor #D1D1D6
+    }
+    arrow {
+      LineColor #8E8E93
+      LineThickness 0.75
+      FontColor #98989D
+      FontSize 12
+      FontStyle normal
+    }
+  }
+  componentDiagram {
+    component {
+      BackgroundColor #2C2C2E
+      LineColor #48484A
+      FontColor #F5F5F7
+    }
+    database {
+      BackgroundColor #2C2C2E
+      LineColor #48484A
+      FontColor #F5F5F7
+    }
+    cloud {
+      BackgroundColor #2C2C2E
+      LineColor #48484A
+      FontColor #F5F5F7
+    }
+    interface {
+      BackgroundColor #D1D1D6
+      LineColor #D1D1D6
+      FontColor #F5F5F7
+    }
+    package {
+      BackgroundColor #242426
+      LineColor #3A3A3C
+      FontColor #98989D
+      LineThickness 0.5625
+    }
+    arrow {
+      LineColor #8E8E93
+      LineThickness 0.75
+      FontColor #98989D
+      FontSize 12
+      FontStyle normal
+    }
+  }
+}
+</style>
+skinparam classAttributeIconSize 0
+!$PERSON_BG_COLOR = "#3A3A3C"
+!$PERSON_BORDER_COLOR = "#3A3A3C"
+!$SYSTEM_BG_COLOR = "#3A3A3C"
+!$SYSTEM_BORDER_COLOR = "#3A3A3C"
+!$CONTAINER_BG_COLOR = "#636366"
+!$CONTAINER_BORDER_COLOR = "#636366"
+!$COMPONENT_BG_COLOR = "#636366"
+!$COMPONENT_BORDER_COLOR = "#636366"
+!$EXTERNAL_PERSON_BG_COLOR = "#8E8E93"
+!$EXTERNAL_PERSON_BORDER_COLOR = "#8E8E93"
+!$EXTERNAL_SYSTEM_BG_COLOR = "#8E8E93"
+!$EXTERNAL_SYSTEM_BORDER_COLOR = "#8E8E93"
+!$EXTERNAL_CONTAINER_BG_COLOR = "#8E8E93"
+!$EXTERNAL_CONTAINER_BORDER_COLOR = "#8E8E93"
+!$ELEMENT_FONT_COLOR = "#FFFFFF"
+!$ARROW_COLOR = "#8E8E93"
+!$BOUNDARY_COLOR = "#8E8E93"

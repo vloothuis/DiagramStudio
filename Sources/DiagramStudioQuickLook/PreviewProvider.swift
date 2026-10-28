@@ -6,7 +6,7 @@ import QuickLookUI
 /// the page that `QuickLookPreview` builds. It shows the diagrams that the
 /// app has rendered, from the app's render cache, which its entitlements let
 /// it read. `QuickLookRenderer` renders the other diagrams with the bundled
-/// engines.
+/// engines, in the app's diagram theme.
 @objc(PreviewProvider)
 final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
     /// Larger files show as plain text, because rendering them would take too long.
@@ -24,6 +24,10 @@ final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
         return RenderCache(directory: RenderCache.directory(inCaches: caches, bundleIdentifier: appIdentifier), memoryLimit: 8 << 20)
     }()
 
+    /// The app's diagram theme. The extension may read the app's settings,
+    /// and uses the standard theme when it cannot.
+    static var theme: DiagramTheme { DiagramTheme.current(defaults: UserDefaults(suiteName: appIdentifier)) }
+
     func providePreview(for request: QLFilePreviewRequest) async throws -> QLPreviewReply {
         let url = request.fileURL
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
@@ -33,7 +37,7 @@ final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
             return reply
         }
         let kind = DocumentKind(url: url)
-        let renderer = await QuickLookRenderer(cache: Self.cache, mermaid: QuickLookRenderer.mermaid, plantUML: QuickLookRenderer.plantUML, deadline: .now + Self.renderTime)
+        let renderer = await QuickLookRenderer(cache: Self.cache, mermaid: QuickLookRenderer.mermaid, plantUML: QuickLookRenderer.plantUML, deadline: .now + Self.renderTime, theme: Self.theme)
         let html = await QuickLookPreview(render: renderer.render).html(source: String(decoding: data, as: UTF8.self), kind: kind, title: url.lastPathComponent)
         let size = kind == .markdown ? CGSize(width: 820, height: 1000) : CGSize(width: 900, height: 700)
         return QLPreviewReply(dataOfContentType: .html, contentSize: size) { _ in Data(html.utf8) }

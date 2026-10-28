@@ -497,6 +497,15 @@ final class DebugControlServer {
             }
             return ["appearance": NSApp.effectiveAppearance.name.rawValue]
         },
+        "theme": { arguments in
+            // Chooses the diagram theme, as Settings does. Open documents
+            // render again.
+            guard let name = arguments["theme"] as? String, let theme = DiagramTheme(rawValue: name) else {
+                throw DebugError("Give a theme: \(DiagramTheme.allCases.map(\.rawValue).joined(separator: ", ")).")
+            }
+            UserDefaults.standard.set(theme.rawValue, forKey: DiagramTheme.key)
+            return ["theme": theme.rawValue]
+        },
         "quit": { _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
             return [:]

@@ -2,7 +2,9 @@
 //
 //   node build.mjs jobs <out>     writes <out>/themes/* and <out>/jobs.json
 //   node build.mjs gallery <out>  writes <out>/index.html from <out>/render.log
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+//   node build.mjs app <out>      writes the app's themes to <out>, the
+//                                 Themes folder of DiagramStudioCore
+import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { themes } from './themes.mjs'
@@ -100,9 +102,9 @@ function c4Variables (theme) {
 
 // The text to put after @startuml. One <style> block covers both
 // appearances: PlantUML applies the @media rules when it renders dark.
-export function plantumlTheme (theme) {
+export function plantumlTheme (theme, name = theme.name) {
   return [
-    `' Diagram Studio theme: ${theme.name}`,
+    `' Diagram Studio theme: ${name}`,
     '<style>',
     plantumlRules(theme, theme.light, ''),
     '@media (prefers-color-scheme:dark) {',
@@ -360,9 +362,40 @@ ${sections}
   console.log(`gallery: ${join(out, name)} (${errors.size} errors)`)
 }
 
+// MARK: App
+
+// The themes that the app offers, by the identifier that its settings store,
+// with the mockup each comes from and the name the app shows. Settings in
+// the app lists them in this order, followed by Classic, which has no files.
+export const appThemes = [
+  { id: 'softPastel', from: 'freeform', name: 'Soft Pastel' },
+  { id: 'graphite', from: 'graphite', name: 'Graphite' },
+  { id: 'notes', from: 'notes', name: 'Notes' },
+  { id: 'glass', from: 'glass', name: 'Glass' },
+  { id: 'code', from: 'xcode', name: 'Code' },
+  { id: 'increasedContrast', from: 'contrast', name: 'Increased Contrast' },
+  { id: 'playground', from: 'playground', name: 'Playground' },
+]
+
+// Writes <id>.puml, the text the app puts after @startuml, and
+// <id>.mermaid.json, the light and dark configurations for
+// mermaid.initialize.
+function app (out) {
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out, { recursive: true })
+  for (const { id, from, name } of appThemes) {
+    const theme = themes.find((t) => t.id === from)
+    writeFileSync(join(out, `${id}.puml`), plantumlTheme(theme, name) + '\n')
+    const configs = { light: mermaidConfig(theme, 'light'), dark: mermaidConfig(theme, 'dark') }
+    writeFileSync(join(out, `${id}.mermaid.json`), JSON.stringify(configs, null, 2) + '\n')
+  }
+  console.log(`${appThemes.length} themes: ${out}`)
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [command, out] = process.argv.slice(2)
   if (command === 'jobs') jobs(out)
   else if (command === 'gallery') gallery(out)
-  else { console.error('usage: node build.mjs jobs|gallery <out>'); process.exit(2) }
+  else if (command === 'app') app(out)
+  else { console.error('usage: node build.mjs jobs|gallery|app <out>'); process.exit(2) }
 }

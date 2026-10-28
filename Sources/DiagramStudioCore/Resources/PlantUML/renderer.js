@@ -8,9 +8,11 @@
 // diagrams need more, such as some emoji in notes. Those render again on
 // the page, with a second copy of the engine that loads when first needed.
 
-// Fonts that PlantUML and its bundled themes use, in lower case. The worker
-// cannot measure text heights exactly, so the page measures these once.
-const FAMILIES = ['sans-serif', 'serif', 'monospace', 'sansserif', 'monospaced', 'dialog', 'dialoginput', 'arial', 'helvetica', 'verdana', 'courier', 'courier new', 'times', 'times new roman', 'georgia', 'tahoma', 'trebuchet ms', 'menlo', 'monaco', 'dejavu sans', 'dejavu sans mono', 'dejavu serif', 'hack', 'roboto', 'open sans', 'vl gothic', 'rec mono linear', 'rec mono semicasual']
+// Fonts that PlantUML, its bundled themes and the app's diagram themes use,
+// in lower case. The worker cannot measure text heights exactly, so the page
+// measures these once. WebKit knows the system fonts only by their generic
+// names, `system-ui`, `ui-monospace` and `ui-rounded`.
+const FAMILIES = ['system-ui', 'ui-monospace', 'ui-rounded', 'sans-serif', 'serif', 'monospace', 'sansserif', 'monospaced', 'dialog', 'dialoginput', 'arial', 'helvetica', 'verdana', 'courier', 'courier new', 'times', 'times new roman', 'georgia', 'tahoma', 'trebuchet ms', 'menlo', 'monaco', 'dejavu sans', 'dejavu sans mono', 'dejavu serif', 'hack', 'roboto', 'open sans', 'vl gothic', 'rec mono linear', 'rec mono semicasual']
 const SIZES = 72
 
 let textHeights = null
@@ -116,7 +118,9 @@ function renderOnPage (source, dark) {
   }
   return pageEngine.then(({ renderToString }) => new Promise((resolve) => {
     const lines = source.split(/\r\n|\r|\n/)
-    renderToString(lines, (svg) => resolve({ svg }), (error) => resolve({ error: String(error?.message || error || '') }), { dark, maxSvgSize: 16384 })
+    const render = () => renderToString(lines, (svg) => resolve({ svg }), (error) => resolve({ error: String(error?.message || error || '') }), { dark, maxSvgSize: 16384 })
+    // A short sequence diagram first, as in worker.js.
+    renderToString(['@startuml', 'a -> b', 'activate a', '@enduml'], render, render, {})
   }))
 }
 

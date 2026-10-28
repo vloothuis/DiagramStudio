@@ -4,21 +4,21 @@
 
 let queue = Promise.resolve()
 
-// Renders source with a theme. Resolves to `{ svg }`, or to `{ error, line }`
-// when Mermaid cannot render it. The line counts from 1, or is null.
-window.renderDiagram = (source, theme) => {
-  const result = queue.then(() => render(source, theme))
+// Renders source with a Mermaid theme, `default` or `dark`, and the JSON
+// configuration of a Diagram Studio theme, or an empty string for none.
+// Resolves to `{ svg }`, or to `{ error, line }` when Mermaid cannot render
+// it. The line counts from 1, or is null.
+window.renderDiagram = (source, theme, config) => {
+  const result = queue.then(() => render(source, theme, config))
   queue = result.catch(() => {})
   return result
 }
 
-async function render(source, theme) {
+async function render(source, theme, config) {
   // A fresh id per render, so the styles of two diagrams never mix.
   const id = `mermaid-${crypto.randomUUID()}`
-  // A `%%{init}%%` directive or front matter config in the source overrides
-  // this theme, so a diagram that chooses its own theme keeps it.
-  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme, suppressErrorRendering: true })
   try {
+    mermaid.initialize(await options(source, theme, config))
     const { svg } = await mermaid.render(id, source)
     return { svg: standalone(svg) }
   } catch (error) {
@@ -26,6 +26,26 @@ async function render(source, theme) {
   } finally {
     for (const leftover of [id, `d${id}`, `i${id}`]) document.getElementById(leftover)?.remove()
   }
+}
+
+// The options for `mermaid.initialize`. They go through initialize rather
+// than an `%%{init}%%` directive, because Mermaid empties directive values
+// with hyphens or quotes, such as font names. A directive or front matter
+// config in the source applies over them, so a diagram keeps its own theme
+// variables, styles and look. A diagram that chooses its own Mermaid theme
+// gets it without the Diagram Studio theme: Mermaid would otherwise apply the
+// theme variables of initialize over the chosen theme.
+const fixed = { startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true }
+const ownConfig = /%%\{|^\s*---/
+
+async function options(source, theme, config) {
+  if (!config) return { ...fixed, theme }
+  if (ownConfig.test(source)) {
+    mermaid.initialize({ ...fixed, theme })
+    const parsed = await mermaid.parse(source, { suppressErrors: true })
+    if (parsed?.config?.theme) return { ...fixed, theme }
+  }
+  return { ...JSON.parse(config), ...fixed }
 }
 
 // Diagrams come from documents that other people send. DOMPurify removes

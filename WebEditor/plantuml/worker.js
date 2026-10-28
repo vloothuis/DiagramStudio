@@ -42,8 +42,16 @@ self.onmessage = ({ data }) => {
   } else if (data.type === 'render') {
     const lines = data.source.split(/\r\n|\r|\n/)
     const answer = (result) => postMessage({ type: 'result', id: data.id, ...result })
-    renderToString(lines, (svg) => answer({ svg }), (error) => answer({ error: String(error?.message || error || '') }), { dark: data.dark, maxSvgSize: 16384 })
+    const render = () => renderToString(lines, (svg) => answer({ svg }), (error) => answer({ error: String(error?.message || error || '') }), { dark: data.dark, maxSvgSize: 16384 })
+    renderToString(RESET, render, render, {})
   }
 }
+
+// For a diagram of more than a few lines, the engine first tries the kind
+// of the diagram it rendered last. After a class diagram, a sequence diagram
+// with a diagram theme then came out as a class diagram. Rendering a short
+// sequence diagram first gives every diagram the engine's usual order.
+// renderer.js does the same on the page.
+const RESET = ['@startuml', 'a -> b', 'activate a', '@enduml']
 
 postMessage({ type: 'ready' })

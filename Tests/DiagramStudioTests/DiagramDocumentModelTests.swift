@@ -108,8 +108,9 @@ struct DiagramDocumentTests {
 struct DiagramDocumentModelTests {
     private static let noDelays = DiagramDocumentModel.Delays(render: .zero, markdownRender: .zero, focusedDiagramRender: .zero)
 
-    private func makeModel(_ document: DiagramDocument = DiagramDocument(), renderer: StubRenderer = StubRenderer(), appearanceSetting: @escaping @MainActor () -> DiagramAppearanceSetting = { .system }) -> DiagramDocumentModel {
-        DiagramDocumentModel(document: document, registry: RendererRegistry(renderers: [renderer]), delays: Self.noDelays, appearanceSetting: appearanceSetting)
+    private func makeModel(_ document: DiagramDocument = DiagramDocument(), renderer: StubRenderer = StubRenderer(), appearanceSetting: @escaping @MainActor () -> DiagramAppearanceSetting = { .system },
+                           themeSetting: @escaping @MainActor () -> DiagramTheme = { .softPastel }) -> DiagramDocumentModel {
+        DiagramDocumentModel(document: document, registry: RendererRegistry(renderers: [renderer]), delays: Self.noDelays, appearanceSetting: appearanceSetting, themeSetting: themeSetting)
     }
 
     @Test func rendersOnlyTheLatestScheduledSource() async {
@@ -542,6 +543,44 @@ struct DiagramDocumentModelTests {
         await model.waitForRender()
         #expect(renderer.appearances == [.dark, .light, .dark])
         #expect(model.diagramRevision == 3)
+    }
+
+    @Test func rendersAgainWhenTheThemeChanges() async throws {
+        let renderer = StubRenderer()
+        var theme = DiagramTheme.softPastel
+        let model = makeModel(DiagramDocument(text: "A"), renderer: renderer, appearanceSetting: { .light }, themeSetting: { theme })
+        model.renderDocument()
+        await model.waitForRender()
+        #expect(renderer.rendered == ["A"])
+        #expect(model.svgInput?.theme == .softPastel)
+        model.appearanceChanged()
+        await model.waitForRender()
+        #expect(renderer.rendered == ["A"], "The same theme does not render again.")
+        let revision = model.diagramRevision
+        theme = .graphite
+        model.appearanceChanged()
+        await model.waitForRender()
+        #expect(renderer.rendered == ["A", "A"])
+        #expect(model.svgInput?.theme == .graphite)
+        #expect(model.diagramRevision == revision + 1, "Markdown documents reload their diagrams.")
+        theme = .classic
+        model.appearanceChanged()
+        await model.waitForRender()
+        #expect(renderer.rendered == ["A", "A", "A"])
+    }
+
+    /// Light exports of a light preview render again after a theme change.
+    @Test func exportsInTheCurrentTheme() async throws {
+        let renderer = StubRenderer()
+        var theme = DiagramTheme.softPastel
+        let model = makeModel(DiagramDocument(text: "A"), renderer: renderer, appearanceSetting: { .light }, themeSetting: { theme })
+        model.renderDocument()
+        await model.waitForRender()
+        _ = try await model.lightSVG()
+        #expect(renderer.rendered == ["A"])
+        theme = .notes
+        _ = try await model.lightSVG()
+        #expect(renderer.rendered == ["A", "A"])
     }
 
     @Test func rendersEmbeddedDiagramsInTheAppearance() async throws {

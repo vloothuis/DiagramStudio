@@ -9,6 +9,12 @@
 	     network request. -->
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<!-- The app's settings name the diagram theme, so previews look as in
+	     the app. -->
+	<key>com.apple.security.temporary-exception.shared-preference.read-only</key>
+	<array>
+		<string>com.adaptiveconstant.diagramstudio</string>
+	</array>
 	<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
 	<array>
 		<string>/Library/Caches/com.adaptiveconstant.diagramstudio/renders/</string>

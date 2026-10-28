@@ -5,7 +5,7 @@ import CryptoKit
 /// without running the engine. Recent results stay in memory, shared by all
 /// windows. Every result is also written to disk, so it survives a restart.
 /// The key holds everything a result depends on, so a different engine,
-/// appearance or source text simply finds nothing.
+/// appearance, theme or source text simply finds nothing.
 package final class RenderCache: @unchecked Sendable {
     package struct Key: Hashable {
         package let renderer: String
@@ -14,20 +14,23 @@ package final class RenderCache: @unchecked Sendable {
         package let engine: String
         /// A dark result differs from a light one of the same source.
         package let appearance: DiagramAppearance
+        /// The diagram theme, `DiagramTheme.identity`.
+        package let theme: String
         /// The SHA-256 digest of the source text.
         package let sourceHash: String
 
-        package init(renderer: String, format: String, engine: String, appearance: DiagramAppearance = .light, source: String) {
+        package init(renderer: String, format: String, engine: String, appearance: DiagramAppearance = .light, theme: String = DiagramTheme.classic.identity, source: String) {
             self.renderer = renderer
             self.format = format
             self.engine = engine
             self.appearance = appearance
+            self.theme = theme
             sourceHash = Self.sha256(source)
         }
 
         /// A digest of all fields, with the format as the extension.
         package var fileName: String {
-            "\(Self.sha256([renderer, format, engine, appearance.rawValue, sourceHash].joined(separator: "\n"))).\(format)"
+            "\(Self.sha256([renderer, format, engine, appearance.rawValue, theme, sourceHash].joined(separator: "\n"))).\(format)"
         }
 
         private static func sha256(_ text: String) -> String {

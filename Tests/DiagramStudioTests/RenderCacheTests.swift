@@ -18,20 +18,46 @@ struct RenderCacheTests {
         }
     }
 
-    private func key(_ source: String, renderer: String = "plantuml", format: String = "svg", engine: String = "native:/a", appearance: DiagramAppearance = .light) -> RenderCache.Key {
-        RenderCache.Key(renderer: renderer, format: format, engine: engine, appearance: appearance, source: source)
+    private func key(_ source: String, renderer: String = "plantuml", format: String = "svg", engine: String = "native:/a", appearance: DiagramAppearance = .light, theme: String = DiagramTheme.classic.identity) -> RenderCache.Key {
+        RenderCache.Key(renderer: renderer, format: format, engine: engine, appearance: appearance, theme: theme, source: source)
     }
 
-    @Test func keyCoversRendererFormatEngineAppearanceAndSource() {
+    @Test func keyCoversRendererFormatEngineAppearanceThemeAndSource() {
         let base = key("A -> B")
         #expect(base == key("A -> B"))
         #expect(base.sourceHash.count == 64)
         #expect(base.fileName.hasSuffix(".svg"))
-        let variants = [key("A -> C"), key("A -> B", renderer: "mermaid"), key("A -> B", format: "png"), key("A -> B", engine: "native:/b"), key("A -> B", appearance: .dark)]
+        let variants = [key("A -> C"), key("A -> B", renderer: "mermaid"), key("A -> B", format: "png"), key("A -> B", engine: "native:/b"), key("A -> B", appearance: .dark), key("A -> B", theme: DiagramTheme.graphite.identity)]
         for variant in variants {
             #expect(variant != base)
             #expect(variant.fileName != base.fileName)
         }
+    }
+
+    /// Each theme has its own results, in both engines and every format.
+    @Test func engineKeysIncludeTheTheme() {
+        for format in ["svg", "png", "pdf"] {
+            let plantUML = Set(DiagramTheme.allCases.map { PlantUMLEngine.cacheKey("A -> B", format: format, appearance: .light, theme: $0).fileName })
+            let mermaid = Set(DiagramTheme.allCases.map { MermaidEngine.cacheKey("graph TD", format: format, appearance: .light, theme: $0).fileName })
+            #expect(plantUML.count == DiagramTheme.allCases.count)
+            #expect(mermaid.count == DiagramTheme.allCases.count)
+        }
+        #expect(PlantUMLEngine.cacheKey("A", format: "svg", appearance: .light, theme: .code) == PlantUMLEngine.cacheKey("A", format: "svg", appearance: .light, theme: .code))
+        #expect(DiagramTheme.softPastel.identity.hasPrefix("softPastel:"))
+        #expect(DiagramTheme.classic.identity == "classic")
+    }
+
+    /// The renderers store each theme's results apart, so a theme change
+    /// does not show an old render.
+    @Test func renderersReadTheCacheOfTheirTheme() {
+        let cache = RenderCache(directory: nil)
+        let source = "@startuml\nA -> B\n@enduml"
+        cache.store(Data("<svg xmlns=\"http://www.w3.org/2000/svg\"><g id=\"notes\"/></svg>".utf8), for: PlantUMLEngine.cacheKey(source, format: "svg", appearance: .light, theme: .notes))
+        cache.store(Data("<svg xmlns=\"http://www.w3.org/2000/svg\"><g id=\"glass\"/></svg>".utf8), for: MermaidEngine.cacheKey("graph TD", format: "svg", appearance: .dark, theme: .glass))
+        #expect(PlantUMLRenderer(cache: cache, theme: { .notes }).cachedRender(source, appearance: .light)?.contains("notes") == true)
+        #expect(PlantUMLRenderer(cache: cache, theme: { .classic }).cachedRender(source, appearance: .light) == nil)
+        #expect(MermaidRenderer(cache: cache, theme: { .glass }).cachedRender("graph TD", appearance: .dark)?.contains("glass") == true)
+        #expect(MermaidRenderer(cache: cache, theme: { .softPastel }).cachedRender("graph TD", appearance: .dark) == nil)
     }
 
     @Test func evictsTheLeastRecentlyUsedEntryFromMemory() {

@@ -827,14 +827,25 @@ extension DiagramAppearance {
 
 struct SettingsView: View {
     @AppStorage(DiagramAppearanceSetting.key) private var appearance = DiagramAppearanceSetting.system
+    @AppStorage(DiagramTheme.key) private var theme = DiagramTheme.standard
     @AppStorage(EditorTextSize.key) private var editorTextSize = 1.0
     @State private var cacheSize = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            Picker("Diagram theme:", selection: $theme) {
+                ForEach(DiagramTheme.allCases) { Text($0.displayName).tag($0) }
+            }
+            .fixedSize()
+            .accessibilityLabel(Text("Diagram theme"))
+            .accessibilityHint(Text("The colours, fonts and shapes of PlantUML and Mermaid diagrams. A diagram's own settings still apply."))
+            Text("Applies to the preview, diagrams in Markdown documents, exports, copies and Quick Look. A diagram's own theme and styles still apply. Classic keeps the look of PlantUML and Mermaid.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Picker("Diagram appearance:", selection: $appearance) {
                 ForEach(DiagramAppearanceSetting.allCases) { Text($0.displayName).tag($0) }
             }
             .fixedSize()
+            .accessibilityLabel(Text("Diagram appearance"))
             Text("Applies to the preview and to diagrams in Markdown documents. Exports are always light.")
                 .font(.caption).foregroundStyle(.secondary)
             Divider()

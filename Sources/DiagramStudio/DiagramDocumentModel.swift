@@ -24,6 +24,8 @@ final class DiagramDocumentModel: ObservableObject {
         /// The document's folder, which PlantUML reads included files from.
         let folder: URL?
         let appearance: DiagramAppearance
+        /// The diagram theme, which the renderer reads from Settings too.
+        let theme: DiagramTheme
     }
 
     /// A render that several requests wait for. It is cancelled when all of them
@@ -86,10 +88,13 @@ final class DiagramDocumentModel: ObservableObject {
     private let delays: Delays
     /// The Diagram appearance choice in Settings.
     private let appearanceSetting: @MainActor () -> DiagramAppearanceSetting
+    /// The Diagram theme choice in Settings.
+    private let themeSetting: @MainActor () -> DiagramTheme
     /// The window's appearance, which the view reports.
     private var systemAppearance = DiagramAppearance.light
-    /// The diagram appearance when the document last checked it.
+    /// The diagram appearance and theme when the document last checked them.
     private var lastAppearance: DiagramAppearance
+    private var lastTheme: DiagramTheme
     private var settingsObserver: AnyCancellable?
     /// Called after each edit in an editor, so the view can mark the document
     /// as edited. `restoresSavedFile` is true when an undo or redo made the
@@ -103,7 +108,8 @@ final class DiagramDocumentModel: ObservableObject {
     let historyID: Int
     private static var nextHistoryID = 1
 
-    init(document: DiagramDocument = DiagramDocument(), registry: RendererRegistry = RendererRegistry(), delays: Delays = .standard, appearanceSetting: @escaping @MainActor () -> DiagramAppearanceSetting = { DiagramAppearanceSetting.current() }) {
+    init(document: DiagramDocument = DiagramDocument(), registry: RendererRegistry = RendererRegistry(), delays: Delays = .standard, appearanceSetting: @escaping @MainActor () -> DiagramAppearanceSetting = { DiagramAppearanceSetting.current() },
+         themeSetting: @escaping @MainActor () -> DiagramTheme = { DiagramTheme.current() }) {
         self.document = document
         openedData = document.data
         historyID = Self.nextHistoryID
@@ -112,7 +118,9 @@ final class DiagramDocumentModel: ObservableObject {
         selectedRenderer = document.kind.rendererID ?? "plantuml"
         self.delays = delays
         self.appearanceSetting = appearanceSetting
+        self.themeSetting = themeSetting
         lastAppearance = appearanceSetting().resolved(system: .light)
+        lastTheme = themeSetting()
         // Settings changes the standard defaults.
         settingsObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: UserDefaults.standard)
             .debounce(for: .milliseconds(400), scheduler: DispatchQueue.main)
@@ -123,6 +131,9 @@ final class DiagramDocumentModel: ObservableObject {
 
     /// The appearance that the preview and the Markdown diagrams render in.
     var diagramAppearance: DiagramAppearance { appearanceSetting().resolved(system: systemAppearance) }
+
+    /// The theme that the diagrams render in.
+    var diagramTheme: DiagramTheme { themeSetting() }
 
     /// The folder that PlantUML may read included files from: the folder of
     /// the saved file. An untitled document has none, so it includes nothing.
@@ -247,28 +258,29 @@ final class DiagramDocumentModel: ObservableObject {
         appearanceChanged()
     }
 
-    /// Renders the diagrams again when their appearance changed. The Markdown
-    /// editor reloads its diagrams when `diagramRevision` changes, and that
-    /// also renders the focused diagram. A preview that has not rendered yet
-    /// waits for `renderDocument()`.
+    /// Renders the diagrams again when their appearance or theme changed.
+    /// The Markdown editor reloads its diagrams when `diagramRevision`
+    /// changes, and that also renders the focused diagram. A preview that has
+    /// not rendered yet waits for `renderDocument()`.
     func appearanceChanged() {
-        let appearance = diagramAppearance
-        guard appearance != lastAppearance else { return }
+        let appearance = diagramAppearance, theme = diagramTheme
+        guard appearance != lastAppearance || theme != lastTheme else { return }
         lastAppearance = appearance
+        lastTheme = theme
         diagramRevision += 1
         if !isMarkdownDocument, rendered != nil || pendingRender != nil || !svg.isEmpty { scheduleRender(source) }
     }
 
-    /// The preview's diagram in the light appearance, for export.
+    /// The preview's diagram in the light appearance and the current theme, for export.
     func lightSVG() async throws -> String {
-        guard let input = svgInput, input.appearance != .light,
+        guard let input = svgInput, input.appearance != .light || input.theme != diagramTheme,
               let renderer = registry.renderer(for: input.renderer) else { return svg }
         return try await renderer.render(input.source, appearance: .light, folder: input.folder)
     }
 
     func scheduleRender(_ text: String) {
         guard let renderer = registry.renderer(for: selectedRenderer) else { return }
-        let input = RenderInput(renderer: renderer.id, source: text, folder: includeFolder, appearance: diagramAppearance)
+        let input = RenderInput(renderer: renderer.id, source: text, folder: includeFolder, appearance: diagramAppearance, theme: diagramTheme)
         guard startsRender(input) else { return }
         // A cached result shows at once, without the delay for typing.
         if let svg = renderer.cachedRender(text, appearance: input.appearance) { return showRender(.success(svg), of: input) }
@@ -372,7 +384,7 @@ final class DiagramDocumentModel: ObservableObject {
         guard let renderer = registry.renderer(for: id) else {
             throw RendererError.renderFailed(String(localized: "The requested diagram renderer is not available."))
         }
-        let input = RenderInput(renderer: renderer.id, source: source, folder: includeFolder, appearance: diagramAppearance)
+        let input = RenderInput(renderer: renderer.id, source: source, folder: includeFolder, appearance: diagramAppearance, theme: diagramTheme)
         let result = await sharedRender(input, with: renderer)
         if !Task.isCancelled, let diagramID = focusedDiagramID, focusedDiagramCode == source, renderer.id == focusedDiagram?.renderer {
             if pendingRender == input { renderTask?.cancel() }
@@ -452,7 +464,7 @@ final class DiagramDocumentModel: ObservableObject {
 
     private func renderFocusedDiagram(_ code: String, renderer id: String) {
         guard let diagramID = focusedDiagramID, let renderer = registry.renderer(for: id) else { return }
-        let input = RenderInput(renderer: renderer.id, source: code, folder: includeFolder, appearance: diagramAppearance)
+        let input = RenderInput(renderer: renderer.id, source: code, folder: includeFolder, appearance: diagramAppearance, theme: diagramTheme)
         guard startsRender(input) else {
             // The code is back to what was rendered last, so show that result again.
             if pendingRender == nil, let rendered, rendered.input == input { showFocusedRender(rendered.result, of: input, diagramID: diagramID) }
@@ -497,6 +509,7 @@ final class DiagramDocumentModel: ObservableObject {
         selectedRenderer = previous.selectedRenderer
         systemAppearance = previous.systemAppearance
         lastAppearance = diagramAppearance
+        lastTheme = diagramTheme
         if !isMarkdownDocument, !previous.isMarkdownDocument {
             svg = previous.svg; svgInput = previous.svgInput; error = previous.error
             // Reloaded text that matches the preview does not render again.
