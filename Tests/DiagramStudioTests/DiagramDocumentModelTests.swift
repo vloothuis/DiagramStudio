@@ -583,6 +583,35 @@ struct DiagramDocumentModelTests {
         #expect(renderer.rendered == ["A", "A"])
     }
 
+    /// Another process can change the theme, such as a second copy of the
+    /// app or `defaults write`. UserDefaults posts no didChangeNotification
+    /// for that, so open documents must observe the setting itself.
+    @Test func rendersAgainWhenAnotherProcessChangesTheTheme() async throws {
+        let suiteName = "com.adaptiveconstant.diagramstudio.tests.\(UUID().uuidString)"
+        let settings = try #require(UserDefaults(suiteName: suiteName))
+        defer { settings.removePersistentDomain(forName: suiteName) }
+        settings.set(DiagramTheme.softPastel.rawValue, forKey: DiagramTheme.key)
+        let renderer = StubRenderer()
+        let model = DiagramDocumentModel(document: DiagramDocument(text: "A"), registry: RendererRegistry(renderers: [renderer]), delays: Self.noDelays,
+                                         appearanceSetting: { .light }, themeSetting: { DiagramTheme.current(defaults: settings) }, settings: settings)
+        model.renderDocument()
+        await model.waitForRender()
+        #expect(renderer.rendered == ["A"])
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+        process.arguments = ["write", suiteName, DiagramTheme.key, DiagramTheme.graphite.rawValue]
+        try process.run()
+        process.waitUntilExit()
+        // The model waits 400 ms after a change; a busy computer takes longer.
+        for _ in 0..<100 where model.svgInput?.theme != .graphite {
+            try await Task.sleep(for: .milliseconds(100))
+            await model.waitForRender()
+        }
+        #expect(model.svgInput?.theme == .graphite)
+        #expect(renderer.rendered == ["A", "A"])
+    }
+
     @Test func rendersEmbeddedDiagramsInTheAppearance() async throws {
         let model = makeModel(DiagramDocument(text: "", kind: .markdown), appearanceSetting: { .dark })
         #expect(try await model.renderEmbeddedDiagram("A", renderer: "plantuml") == "<svg dark>A</svg>")

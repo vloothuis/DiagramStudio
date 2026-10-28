@@ -109,7 +109,7 @@ final class DiagramDocumentModel: ObservableObject {
     private static var nextHistoryID = 1
 
     init(document: DiagramDocument = DiagramDocument(), registry: RendererRegistry = RendererRegistry(), delays: Delays = .standard, appearanceSetting: @escaping @MainActor () -> DiagramAppearanceSetting = { DiagramAppearanceSetting.current() },
-         themeSetting: @escaping @MainActor () -> DiagramTheme = { DiagramTheme.current() }) {
+         themeSetting: @escaping @MainActor () -> DiagramTheme = { DiagramTheme.current() }, settings: UserDefaults = .standard) {
         self.document = document
         openedData = document.data
         historyID = Self.nextHistoryID
@@ -121,8 +121,11 @@ final class DiagramDocumentModel: ObservableObject {
         self.themeSetting = themeSetting
         lastAppearance = appearanceSetting().resolved(system: .light)
         lastTheme = themeSetting()
-        // Settings changes the standard defaults.
-        settingsObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: UserDefaults.standard)
+        // Settings changes the standard defaults. Key-value observing also
+        // reports changes from other processes, such as a second copy of the
+        // app; didChangeNotification does not.
+        settingsObserver = Publishers.Merge(settings.publisher(for: \.diagramTheme, options: [.new]),
+                                            settings.publisher(for: \.diagramAppearance, options: [.new]))
             .debounce(for: .milliseconds(400), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
                 MainActor.assumeIsolated { self?.appearanceChanged() }
@@ -533,4 +536,11 @@ final class DiagramDocumentModel: ObservableObject {
         error = nil; svg = ""; svgInput = nil; rendered = nil; pendingRender = nil
         renderDocument()
     }
+}
+
+extension UserDefaults {
+    /// The diagram settings, for key-value observing. Each name is the key
+    /// of the setting.
+    @objc dynamic var diagramTheme: String? { string(forKey: DiagramTheme.key) }
+    @objc dynamic var diagramAppearance: String? { string(forKey: DiagramAppearanceSetting.key) }
 }

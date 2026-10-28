@@ -178,6 +178,7 @@ The app stays in the background while a script drives it, so you can keep typing
 | `announcements` | | `announcements`: the last 50 messages that the app asked VoiceOver to announce, oldest first |
 | `performance` | | Times in milliseconds since the process started: `now`, `finishedLaunching`, `firstWindow` (when the first document view appeared) and `windows`, each with `id`, `opened` (when its view appeared) and `rendered` (when its preview first had a rendered diagram, or null) |
 | `theme` | `theme`: a theme name, such as `softPastel`, `code` or `classic` | Sets the diagram theme, as Settings does. Open documents render again. Replies with the `theme` name |
+| `settings-theme` | `theme`: a theme name | Chooses the diagram theme with the picker of the Settings view, in a window that is never shown. Replies with the `theme` setting afterwards |
 | `appearance` | `appearance`: `dark`, `light` or `system` | Sets the app's own appearance, as a change in System Settings does, without changing the system's. Replies with the `appearance` name. The accent and highlight colours cannot change in a running app; launch it with `-AppleAccentColor` and `-AppleHighlightColor` instead |
 | `quit` | | Quits the app |
 
