@@ -307,6 +307,17 @@ Backlog, in priority order. The model suggests and the writer decides: results s
 
 Not planned: agents that edit through the app. Agents can edit the Markdown file directly, and the app reloads it.
 
+### Click a diagram to find its source
+
+Clicking an element in a rendered diagram places the cursor at that element in the source.
+
+- The preview and the Markdown cards show the diagram as inline SVG instead of an image, so the page knows which element was clicked.
+- Mermaid node ids contain the source id, such as `flowchart-A-0` for node `A`. PlantUML marks entities with their names, and some elements with their source line. Check per diagram kind how far each engine goes.
+- Without a source line, the app searches the source for the element's first definition. A macro such as C4's `Person(...)` maps to its call.
+- The diagram opens in the inspector, or the source editor gets focus, with the line selected and scrolled into view.
+- `SVGSanitizer` must keep the id and data attributes that the mapping needs.
+- Nodes, classes, participants and states map well. Arrows, notes and labels map to the nearest line or not at all.
+
 ### Suggested order
 
 1. A `Publisher` protocol, with Google Docs as the first one-way publisher.
