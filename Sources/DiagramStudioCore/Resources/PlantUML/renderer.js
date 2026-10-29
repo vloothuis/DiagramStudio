@@ -1,8 +1,9 @@
 // Renders PlantUML diagrams for the app. The engine, @plantuml/core, runs
 // in a Web Worker (worker.js), so a render that hangs can be stopped and a
 // new worker gives memory back. The app keeps this page in a hidden web view
-// and calls `renderDiagram`, `stopEngine` and `showForExport`. It sends one
-// render at a time, so it knows which document an include belongs to.
+// and calls `renderDiagram`, `stopEngine`, `replaceEngine` and
+// `showForExport`. It sends one render at a time, so it knows which document
+// an include belongs to.
 //
 // A worker's stack is about 20 times smaller than the page's, and a few
 // diagrams need more, such as some emoji in notes. Those render again on
@@ -43,7 +44,8 @@ function measureTextHeights () {
 }
 
 // The worker and the render it works on. A new worker starts when the page
-// loads, after `stopEngine`, and after a render that did not finish in time.
+// loads, after `replaceEngine`, and with the next render after `stopEngine`
+// or after a render that did not finish in time.
 let worker = null
 let workerReady = null
 let current = null
@@ -82,6 +84,14 @@ window.stopEngine = () => {
   worker?.terminate()
   worker = null
   current?.resolve({ error: 'The PlantUML engine was stopped.' })
+}
+
+// Stops the worker and starts a fresh one at once, so the next render does
+// not wait for the engine to load. A render that arrives while it loads
+// waits for it.
+window.replaceEngine = () => {
+  window.stopEngine()
+  startWorker()
 }
 
 // Renders source, light or dark, within `timeout` milliseconds. Resolves to

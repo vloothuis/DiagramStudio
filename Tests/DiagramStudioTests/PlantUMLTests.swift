@@ -392,14 +392,49 @@ struct PlantUMLRendererTests {
         #expect(svg.contains("after"))
     }
 
-    /// The page replaces its worker after a number of renders.
-    @Test func replacesTheWorker() async throws {
-        let engine = PlantUMLEngine(rendersPerWorker: 2)
+    /// A worn worker is replaced only when the engine is idle, so the swap
+    /// does not slow down a render while the user edits. Renders that come
+    /// right after the swap wait for the new worker.
+    @Test func replacesTheWorkerWhenIdle() async throws {
+        let engine = PlantUMLEngine(rendersPerWorker: 2, swapDelay: .seconds(1))
+        func render(_ index: Int) async throws {
+            let svg = try await engine.svg(for: "@startuml\nA -> B : render \(index)\n@enduml", appearance: .light, folder: nil)
+            #expect(svg.contains("render \(index)"))
+        }
         do {
-            for index in 0..<5 {
-                let svg = try await engine.svg(for: "@startuml\nA -> B : render \(index)\n@enduml", appearance: .light, folder: nil)
-                #expect(svg.contains("render \(index)"))
+            // Past the budget, below the hard limit: no swap between renders.
+            for index in 0..<3 { try await render(index) }
+            #expect(engine.workerReplacements == 0)
+
+            let deadline = ContinuousClock.now + .seconds(10)
+            while engine.workerReplacements == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+            #expect(engine.workerReplacements == 1)
+
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for index in 3..<6 { group.addTask { @MainActor in try await render(index) } }
+                try await group.waitForAll()
             }
+            // Three renders on the new worker are below the hard limit.
+            #expect(engine.workerReplacements == 1)
+        } catch RendererError.engineUnavailable {
+            return
+        }
+    }
+
+    /// A worker that is never idle is replaced at the hard limit, twice the
+    /// budget, while renders wait. The waiting renders still succeed.
+    @Test func replacesABusyWorkerAtTheHardLimit() async throws {
+        let engine = PlantUMLEngine(rendersPerWorker: 2, swapDelay: .seconds(60))
+        #expect(engine.maximumRendersPerWorker == 4)
+        do {
+            let svgs = try await withThrowingTaskGroup(of: (Int, String).self) { group in
+                for index in 0..<7 {
+                    group.addTask { @MainActor in (index, try await engine.svg(for: "@startuml\nA -> B : busy \(index)\n@enduml", appearance: .light, folder: nil)) }
+                }
+                return try await group.reduce(into: [Int: String]()) { $0[$1.0] = $1.1 }
+            }
+            for index in 0..<7 { #expect(svgs[index]?.contains("busy \(index)") == true) }
+            #expect(engine.workerReplacements == 1)
         } catch RendererError.engineUnavailable {
             return
         }

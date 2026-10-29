@@ -11,11 +11,16 @@ import WebKit
 /// Renders and exports run one at a time, so the file loader knows the
 /// document of each include. A render that takes longer than `timeout`
 /// fails, and the page stops its worker. The worker uses several hundred MB
-/// after large diagrams, so the page replaces it after `rendersPerWorker`
-/// renders. A few diagrams need a larger stack than a worker has; the page
-/// renders those itself, and then the whole page closes after
-/// `rendersPerWorker` renders. After `idleTime` without renders the page
-/// closes too. The next render loads it again, which takes about a second.
+/// after large diagrams, so it is replaced after `rendersPerWorker` renders.
+/// A new worker makes the next render slow, so the swap waits until the
+/// engine is idle: no render runs or waits for `swapDelay`. The page then
+/// starts the new worker at once. A worker that is never idle is replaced
+/// after `maximumRendersPerWorker` renders, twice `rendersPerWorker`, even
+/// when renders wait; they wait for the new worker. A few diagrams need a
+/// larger stack than a worker has; the page renders those itself, and then
+/// the whole page closes at the swap instead. After `idleTime` without
+/// renders the page closes too. The next render loads it again, which takes
+/// about a second.
 @MainActor
 package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
     package static let shared = PlantUMLEngine()
@@ -25,6 +30,9 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
 
     let timeout: Duration
     let rendersPerWorker: Int
+    /// The hard limit for a worker that is never idle.
+    let maximumRendersPerWorker: Int
+    let swapDelay: Duration
     let idleTime: Duration
 
     /// The bundled page, engine and standard library.
@@ -74,6 +82,12 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
     /// The last operation in line. Each operation waits for the one before it.
     private var lastOperation: Task<Void, Never>?
     private var rendersOnWorker = 0
+    /// Operations that run or wait.
+    private var pendingOperations = 0
+    /// Replaces a worn worker after `swapDelay` without operations.
+    private var swapTimer: Task<Void, Never>?
+    /// How often the engine replaced a worn worker. Tests read it.
+    package private(set) var workerReplacements = 0
     /// The page loaded its own copy of the engine.
     private var pageHasEngine = false
     private var idleTimer: Task<Void, Never>?
@@ -81,9 +95,11 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
     private var fileLoader: PlantUMLFileLoader?
 
     /// The Quick Look preview has less time than the app.
-    package init(timeout: Duration = .seconds(20), rendersPerWorker: Int = 50, idleTime: Duration = .seconds(90)) {
+    package init(timeout: Duration = .seconds(20), rendersPerWorker: Int = 50, swapDelay: Duration = .seconds(2), idleTime: Duration = .seconds(90)) {
         self.timeout = timeout
         self.rendersPerWorker = rendersPerWorker
+        self.maximumRendersPerWorker = 2 * rendersPerWorker
+        self.swapDelay = swapDelay
         self.idleTime = idleTime
     }
 
@@ -135,6 +151,8 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
     /// Runs an operation after the ones before it, within `timeout`. An
     /// operation that is cancelled while it waits does not run.
     private func serially<T>(_ operation: @escaping @MainActor () async throws -> T) async throws -> T {
+        pendingOperations += 1
+        swapTimer?.cancel()
         let previous = lastOperation
         let task = Task { @MainActor in
             await previous?.value
@@ -149,23 +167,47 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
             }
             return try await self.withTimeout(operation)
         }
-        lastOperation = Task { _ = await task.result }
+        lastOperation = Task { @MainActor in
+            _ = await task.result
+            self.pendingOperations -= 1
+            self.scheduleSwap()
+        }
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
 
-    /// Replaces a worker that rendered many diagrams, and closes the page
+    /// Replaces a worker that reached the hard limit, and closes the page
     /// after a while without renders, to give their memory back.
     private func operationFinished() {
-        if rendersOnWorker >= rendersPerWorker, let webView, isReady {
-            rendersOnWorker = 0
-            if pageHasEngine { close() } else { webView.evaluateJavaScript("stopEngine()", in: nil, in: .page, completionHandler: nil) }
-        }
+        if rendersOnWorker >= maximumRendersPerWorker { replaceWorker() }
         idleTimer?.cancel()
         idleTimer = Task { @MainActor [idleTime] in
             try? await Task.sleep(for: idleTime)
             guard !Task.isCancelled else { return }
             self.close()
         }
+    }
+
+    /// Replaces a worn worker after `swapDelay` when no operation runs or
+    /// waits. A new operation cancels the timer.
+    private func scheduleSwap() {
+        swapTimer?.cancel()
+        guard pendingOperations == 0, rendersOnWorker >= rendersPerWorker else { return }
+        swapTimer = Task { @MainActor [swapDelay] in
+            try? await Task.sleep(for: swapDelay)
+            guard !Task.isCancelled, self.pendingOperations == 0, self.rendersOnWorker >= self.rendersPerWorker else { return }
+            self.replaceWorker()
+        }
+    }
+
+    /// Replaces the worker, or closes the page when the page rendered a
+    /// diagram itself. A render that comes during the swap waits for the
+    /// new worker, or loads a new page.
+    private func replaceWorker() {
+        swapTimer?.cancel()
+        guard let webView, isReady else { return }
+        rendersOnWorker = 0
+        workerReplacements += 1
+        if pageHasEngine { close() } else { webView.evaluateJavaScript("replaceEngine()", in: nil, in: .page, completionHandler: nil) }
     }
 
     /// Runs an operation, or fails a while after `timeout`. The page stops a
@@ -236,6 +278,7 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
     /// Drops the page, and fails the renders that wait for it to load.
     private func reset(_ error: any Error) {
         idleTimer?.cancel()
+        swapTimer?.cancel()
         webView?.navigationDelegate = nil
         webView?.configuration.userContentController.removeAllScriptMessageHandlers()
         webView?.stopLoading()
