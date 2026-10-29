@@ -38,6 +38,10 @@ struct SourceCodeEditor: NSViewRepresentable {
     var onViewState: ((String) -> Void)? = nil
     /// The editor's text size, as a factor of the page's size; see `EditorTextSize`.
     var textScale = 1.0
+    /// Whether the text cannot be edited, as while a script runs on the document.
+    var isReadOnly = false
+    /// Gets the editor's web view, for the scripts of the Scripts menu.
+    var onWebView: (WKWebView) -> Void = { _ in }
     /// Called with the edited text, and whether the edit was an undo or redo.
     let onChange: (_ text: String, _ isUndoOrRedo: Bool) -> Void
 
@@ -55,6 +59,7 @@ struct SourceCodeEditor: NSViewRepresentable {
         if textScale != 1 { webView.pageZoom = textScale }
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
+        onWebView(webView)
         if let page = WebPagePolicy.bundledPage("Milkdown") {
             var components = URLComponents(url: page, resolvingAgainstBaseURL: false)
             components?.queryItems = [URLQueryItem(name: "sourceEditor", value: "1")]
@@ -71,6 +76,7 @@ struct SourceCodeEditor: NSViewRepresentable {
         if webView.pageZoom != textScale { webView.pageZoom = textScale }
         context.coordinator.offerViewState(viewState)
         context.coordinator.update(text: text, id: textID, historyID: historyID, language: language, diagnostic: diagnostic)
+        context.coordinator.setReadOnly(isReadOnly)
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
@@ -121,10 +127,22 @@ struct SourceCodeEditor: NSViewRepresentable {
             webView?.evaluateJavaScript("window.diagramStudio?.setSourceEditor(\(json))")
         }
 
+        /// Whether the page is read-only, as the view asks.
+        private var readOnly = false
+        private var shownReadOnly = false
+
+        func setReadOnly(_ value: Bool) {
+            readOnly = value
+            guard ready, value != shownReadOnly else { return }
+            shownReadOnly = value
+            webView?.evaluateJavaScript("window.diagramStudio?.setReadOnly(\(value))")
+        }
+
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             if message.name == "milkdownReady" {
                 ready = true
                 update(text: desired.text, id: desired.id, historyID: desired.historyID, language: desired.language, diagnostic: desired.diagnostic)
+                setReadOnly(readOnly)
                 return
             }
             if message.name == "undoState", let value = message.body as? [String: Any] {

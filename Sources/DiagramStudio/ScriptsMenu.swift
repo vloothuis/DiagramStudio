@@ -1,0 +1,164 @@
+import AppKit
+import CoreServices
+import DiagramStudioCore
+import SwiftUI
+
+/// The scripts of the Scripts menu: the user's scripts from the scripts
+/// folder and the built-in scripts of the app. The list follows changes in
+/// the folder and its subfolders.
+@MainActor
+final class ScriptLibrary: ObservableObject {
+    static let shared = ScriptLibrary()
+
+    @Published private(set) var userEntries: [ScriptMenuEntry] = []
+    let builtInEntries: [ScriptMenuEntry]
+
+    private var stream: FSEventStreamRef?
+    private var watchedFolder: URL?
+
+    private init() {
+        builtInEntries = BuiltInScripts.folder.map { ScriptFolder.entries(in: $0, isBuiltIn: true) } ?? []
+        reload()
+        // A folder made in Finder after launch is found when the app is next in front.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { ScriptLibrary.shared.reload() }
+        }
+    }
+
+    /// The app's folder in ~/Library/Application Scripts, named after the
+    /// running app's bundle identifier, so the debug build has its own.
+    /// Nil without a bundle identifier, as in `swift run` and tests.
+    static var folder: URL? {
+        guard let identifier = Bundle.main.bundleIdentifier else { return nil }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Scripts", isDirectory: true) // Not localised
+            .appendingPathComponent(identifier, isDirectory: true)
+    }
+
+    /// The user's scripts, then the built-in ones.
+    var allEntries: [ScriptMenuEntry] { userEntries + builtInEntries }
+
+    func script(named name: String) -> TextScript? {
+        reload()
+        return ScriptFolder.script(named: name, in: allEntries)
+    }
+
+    /// Reads the folder again and watches it.
+    func reload() {
+        guard let folder = Self.folder else { return }
+        let entries = ScriptFolder.entries(in: folder)
+        if entries != userEntries { userEntries = entries }
+        watch(folder)
+    }
+
+    /// Scripts > Open Scripts Folder. Makes the folder when it is missing.
+    func openFolder() {
+        guard let folder = try? makeFolder() else { return }
+        NSWorkspace.shared.open(folder)
+    }
+
+    /// Scripts > Copy Built-in Scripts to Folder. Copies the scripts that the
+    /// folder does not have yet and shows them in Finder.
+    func copyBuiltInScripts() {
+        do {
+            let folder = try makeFolder()
+            guard let source = BuiltInScripts.folder else { return }
+            let copied = try Self.copyScripts(from: source, to: folder)
+            reload()
+            if copied.isEmpty {
+                let alert = NSAlert()
+                alert.messageText = String(localized: "The scripts folder already has the built-in scripts.")
+                alert.informativeText = String(localized: "Remove or rename a script in the folder to copy it again.")
+                alert.runModal()
+                NSWorkspace.shared.open(folder)
+            } else {
+                NSWorkspace.shared.activateFileViewerSelecting(copied)
+            }
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+
+    /// Copies the files of `source` that `folder` does not have, as
+    /// executable files, and returns the copies.
+    nonisolated static func copyScripts(from source: URL, to folder: URL) throws -> [URL] {
+        let manager = FileManager.default
+        var copied: [URL] = []
+        for file in try manager.contentsOfDirectory(at: source, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+            .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            let target = folder.appendingPathComponent(file.lastPathComponent)
+            guard !manager.fileExists(atPath: target.path) else { continue }
+            try manager.copyItem(at: file, to: target)
+            try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: target.path)
+            copied.append(target)
+        }
+        return copied
+    }
+
+    private func makeFolder() throws -> URL {
+        guard let folder = Self.folder else { throw CocoaError(.fileNoSuchFile) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        reload()
+        return folder
+    }
+
+    // MARK: Watching
+
+    /// Watches the folder and its subfolders with FSEvents, once it exists.
+    private func watch(_ folder: URL) {
+        guard watchedFolder != folder, FileManager.default.fileExists(atPath: folder.path) else { return }
+        if let stream {
+            FSEventStreamStop(stream)
+            FSEventStreamInvalidate(stream)
+            FSEventStreamRelease(stream)
+        }
+        watchedFolder = folder
+        var context = FSEventStreamContext()
+        let callback: FSEventStreamCallback = { _, _, _, _, _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { ScriptLibrary.shared.reload() } }
+        }
+        stream = FSEventStreamCreate(nil, callback, &context, [folder.path] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3,
+                                     FSEventStreamCreateFlags(kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot))
+        guard let stream else { return }
+        FSEventStreamSetDispatchQueue(stream, .main)
+        FSEventStreamStart(stream)
+    }
+}
+
+/// The Scripts menu, after the Table menu. It runs a script on the key
+/// window's document; see `ScriptSession`.
+struct ScriptsMenu: View {
+    @FocusedValue(\.documentActions) private var actions
+    @ObservedObject private var library = ScriptLibrary.shared
+
+    var body: some View {
+        let canRun = actions?.canRunScripts == true
+        ScriptMenuItems(entries: library.userEntries, canRun: canRun, run: { actions?.runScript($0) })
+        if !library.userEntries.isEmpty { Divider() }
+        Section("Built-in Scripts") {
+            ScriptMenuItems(entries: library.builtInEntries, canRun: canRun, run: { actions?.runScript($0) })
+        }
+        Divider()
+        Button("Open Scripts Folder") { library.openFolder() }
+        Button("Copy Built-in Scripts to Folder") { library.copyBuiltInScripts() }
+    }
+}
+
+/// The items for scripts and submenus for folders.
+private struct ScriptMenuItems: View {
+    let entries: [ScriptMenuEntry]
+    let canRun: Bool
+    let run: (TextScript) -> Void
+
+    var body: some View {
+        ForEach(entries) { entry in
+            switch entry {
+            case .script(let script):
+                Button(script.title) { run(script) }
+                    .disabled(!canRun)
+            case .folder(let title, _, let entries):
+                Menu(title) { ScriptMenuItems(entries: entries, canRun: canRun, run: run) }
+            }
+        }
+    }
+}

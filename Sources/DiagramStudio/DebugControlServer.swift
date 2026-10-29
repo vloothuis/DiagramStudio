@@ -352,6 +352,34 @@ final class DebugControlServer {
             }
             return reply
         },
+        "run-script": { arguments in
+            // Runs a script of the Scripts menu on the window's document, as
+            // the menu does, and waits until it ends. A failure gives its
+            // message here instead of an alert.
+            guard let name = arguments["name"] as? String else { throw DebugError("Give the name of a script, such as \"Number Headings\".") }
+            let window = try targetWindow(arguments)
+            guard let session = ScriptSession.session(for: window) else { throw DebugError("The window has no document.") }
+            guard let script = ScriptLibrary.shared.script(named: name) else {
+                throw DebugError("No script \(name). Scripts: \(ScriptLibrary.shared.allEntries.flatMap(\.scripts).map(\.name).joined(separator: ", "))")
+            }
+            let result = await session.run(script, showsFailure: arguments["alert"] as? Bool ?? false)
+            var reply: [String: Any] = ["script": script.name, "builtIn": script.isBuiltIn, "file": script.url.path]
+            switch result {
+            case .changed: reply["result"] = "changed"
+            case .unchanged: reply["result"] = "unchanged"
+            case .stopped: reply["result"] = "stopped"
+            case .failed(let message): reply["result"] = "failed"; reply["message"] = message
+            }
+            return reply
+        },
+        "stop-script": { arguments in
+            // Stop in the progress sheet.
+            let window = try targetWindow(arguments)
+            guard let session = ScriptSession.session(for: window) else { throw DebugError("The window has no document.") }
+            let running = session.running?.name
+            session.stop()
+            return ["stopped": running ?? NSNull(), "progress": session.showsProgress]
+        },
         "intent": { arguments in
             // Runs a Shortcuts action with the parameters that Shortcuts would pass.
             let path = (arguments["path"] as? String).map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
@@ -370,6 +398,11 @@ final class DebugControlServer {
                 intent.file = IntentFile(fileURL: path)
                 intent.format = (arguments["format"] as? String).flatMap(ShortcutDocumentFormat.init(rawValue:)) ?? .pdf
                 output = try await intent.document()
+            case "script":
+                let intent = RunScriptIntent()
+                intent.name = arguments["script"] as? String ?? ""
+                let result = try await intent.run()
+                return ["changed": result == .changed, "result": String(describing: result)]
             case "new":
                 let intent = NewDiagramIntent()
                 intent.text = arguments["text"] as? String
@@ -381,7 +414,7 @@ final class DebugControlServer {
                 }
                 return describe(try await documentWindow(document))
             default:
-                throw DebugError("The name must be render, export or new.")
+                throw DebugError("The name must be render, export, script or new.")
             }
             guard let directory = arguments["directory"] as? String else { throw DebugError("Give a directory for the output file.") }
             let folder = URL(fileURLWithPath: (directory as NSString).expandingTildeInPath)

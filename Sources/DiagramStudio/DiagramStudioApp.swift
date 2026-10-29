@@ -278,6 +278,7 @@ struct DiagramStudioApp: App {
                 ReturnToDocumentButton()
             }
             CommandMenu("Table") { TableMenu() }
+            CommandMenu("Scripts") { ScriptsMenu() }
         }
         Settings {
             SettingsView().frame(width: 520, height: 520)

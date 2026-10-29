@@ -55,6 +55,7 @@ import { typingStylePlugin } from './typing-style.js'
 import { cellBelow, cellPosAt, inLastCell, insertTable, nextCell, previousCell, tableCommands, tableState } from './table-commands.js'
 import { createTableSource } from './table-source.js'
 import { tableStrings, watchTableControls } from './table-controls.js'
+import { markdownScriptChange, markdownScriptInput, sourceScriptChange, sourceScriptInput } from './script-text.js'
 
 let crepe
 let markdown = ''
@@ -150,6 +151,16 @@ function languageSupport(language) {
 
 const darkAppearance = window.matchMedia('(prefers-color-scheme: dark)')
 const appearance = new Compartment()
+// The source editor is read-only while a script runs on it, and while the
+// app asks for it, as for the diagram inspector while a script runs on the
+// Markdown document. See beginScript.
+const sourceReadOnly = new Compartment()
+let sourceLockedByApp = false
+let sourceScriptRun = null
+const sourceIsReadOnly = () => sourceLockedByApp || sourceScriptRun !== null
+function applySourceReadOnly() {
+  sourceEditor?.dispatch({ effects: sourceReadOnly.reconfigure(EditorState.readOnly.of(sourceIsReadOnly())) })
+}
 darkAppearance.addEventListener('change', () => {
   sourceEditor?.dispatch({ effects: appearance.reconfigure(EditorView.darkTheme.of(darkAppearance.matches)) })
 })
@@ -169,7 +180,7 @@ function sourceEditorState(source, selection) {
       // automatic substitutions such as smart quotes in its text.
       // Edit > Find shows the shared find bar as CodeMirror's search panel.
       // The menu has the Find keys, so the page leaves them to it.
-      lineNumbers(), history(), sourceSearch, sourceNamedChanges, keymap.of([...codeMirrorKillKeymap(killRing), ...sourceSearchKeymap, ...defaultKeymap, ...historyKeymap]),
+      lineNumbers(), history(), sourceSearch, sourceNamedChanges, sourceReadOnly.of(EditorState.readOnly.of(sourceIsReadOnly())), keymap.of([...codeMirrorKillKeymap(killRing), ...sourceSearchKeymap, ...defaultKeymap, ...historyKeymap]),
       highlightSpecialChars(), highlightActiveLine(), diagnosticLineField, lintGutter(),
       // The standard completion keys: Ctrl-Space opens the list, Return
       // accepts, Escape closes, and Tab moves between snippet fields. Snippet
@@ -355,6 +366,35 @@ function initializeSourceEditor() {
     viewState: sourceViewState,
     undo() { if (sourceEditor) undo(sourceEditor) },
     redo() { if (sourceEditor) redo(sourceEditor) },
+    // A script from the Scripts menu reads the selection, or the whole
+    // text, and the editor stays read-only until the app ends the script
+    // with its output, or with null for no change. The output is one undo
+    // step with the script's name. See script-text.js.
+    beginScript() {
+      if (!sourceEditor) return null
+      const input = sourceScriptInput(sourceEditor.state)
+      sourceScriptRun = { input, text: sourceEditor.state.sliceDoc() }
+      applySourceReadOnly()
+      return { text: input.text, isSelection: input.isSelection, firstLine: input.firstLine, lastLine: input.lastLine }
+    },
+    // Returns `changed`, `unchanged`, or `documentChanged` when the text
+    // changed while the script ran, which the app can do when the file
+    // changes on disk.
+    endScript(output, name) {
+      const run = sourceScriptRun
+      sourceScriptRun = null
+      applySourceReadOnly()
+      if (!run || !sourceEditor || typeof output !== 'string') return 'unchanged'
+      if (sourceEditor.state.sliceDoc() !== run.text) return 'documentChanged'
+      const spec = sourceScriptChange(sourceEditor.state, run.input, output)
+      if (!spec) return 'unchanged'
+      sourceEditor.dispatch({ ...spec, annotations: [isolateHistory.of('full'), sourceChangeName.of(name)], userEvent: 'input.script' })
+      return 'changed'
+    },
+    setReadOnly(readOnly) {
+      sourceLockedByApp = Boolean(readOnly)
+      applySourceReadOnly()
+    },
     // Runs a command of Edit > Find. See createFinder.
     find(action, sharedSearch = null) {
       return sourceEditor ? sourceFinder.perform(action, sharedSearch) : null
@@ -380,6 +420,20 @@ function reportUndoState(state) {
 
 // Whether a change since the last report to the app was an undo or redo.
 let changedByHistory = false
+// The script that runs on the Markdown editor, which stays read-only
+// meanwhile, and whether the app replaces the text, as it does when the file
+// changed on disk; see beginScript.
+let markdownScriptRun = null
+let replacingFromApp = false
+
+// Keeps the Markdown editor from changing while a script runs: no typing,
+// commands, undo or diagram edits. Text from the app still comes in.
+function scriptLockPlugin() {
+  return new Plugin({
+    props: { editable: () => markdownScriptRun === null },
+    filterTransaction: transaction => markdownScriptRun === null || !transaction.docChanged || replacingFromApp,
+  })
+}
 // Set while a key with ⌘ or ⌃ is handled, so its change is not named Typing.
 let commandKeyDown = false
 // Prepares the changes that the diagram inspector makes.
@@ -995,7 +1049,7 @@ async function initialize() {
   crepe.editor.use((ctx) => async () => {
     await ctx.wait(SchemaReady)
     // WebKit handles the other Emacs-style keys of Cocoa text, such as ⌃T and ⌃O.
-    ctx.update(prosePluginsCtx, plugins => [markdownUndoPlugin(), typingStylePlugin(), ...diagramBlockPlugins(isDiagramBlock), proseKeymap({ ...proseMirrorKillBindings(killRing), ...tableKeys, 'Mod-e': () => useSelectionForFind(markdownFinder) }), markdownSearch(), ...plugins, new Plugin({
+    ctx.update(prosePluginsCtx, plugins => [scriptLockPlugin(), markdownUndoPlugin(), typingStylePlugin(), ...diagramBlockPlugins(isDiagramBlock), proseKeymap({ ...proseMirrorKillBindings(killRing), ...tableKeys, 'Mod-e': () => useSelectionForFind(markdownFinder) }), markdownSearch(), ...plugins, new Plugin({
       view: () => ({
         update: (view, previous) => {
           reportFormattingState(ctx)
@@ -1199,7 +1253,8 @@ async function initialize() {
         crepe.editor.action((ctx) => {
           tableSource.remember(value, ctx.get(remarkCtx))
           if (!resetsHistory && ctx.get(parserCtx)(value)?.eq(ctx.get(editorViewCtx).state.doc)) return
-          replaceAll(value, true)(ctx)
+          replacingFromApp = true
+          try { replaceAll(value, true)(ctx) } finally { replacingFromApp = false }
           markdownFinder.restore()
           undoNames.reset()
           reportUndoState(undoNames.state(0, 0))
@@ -1218,6 +1273,41 @@ async function initialize() {
     },
     undo() { crepe.editor.action(ctx => { const view = ctx.get(editorViewCtx); proseUndo(view.state, view.dispatch) }) },
     redo() { crepe.editor.action(ctx => { const view = ctx.get(editorViewCtx); proseRedo(view.state, view.dispatch) }) },
+    // A script from the Scripts menu reads the selection, or the whole
+    // document, as Markdown. The editor stays read-only until the app ends
+    // the script with its output, or with null for no change. The output is
+    // one undo step with the script's name. See script-text.js.
+    beginScript() {
+      return crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        const input = markdownScriptInput(view.state, ctx.get(serializerCtx), markdown)
+        markdownScriptRun = { input, doc: view.state.doc, focused: view.hasFocus() }
+        // The plugin's editable prop applies with the next state.
+        view.dispatch(view.state.tr)
+        return { text: input.text, isSelection: input.isSelection, firstLine: input.firstLine, lastLine: input.lastLine }
+      })
+    },
+    // Returns `changed`, `unchanged`, or `documentChanged` when the
+    // document changed while the script ran, as when the file changed on disk.
+    endScript(output, name) {
+      return crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        const run = markdownScriptRun
+        markdownScriptRun = null
+        view.dispatch(view.state.tr)
+        if (run?.focused) view.focus()
+        if (!run || typeof output !== 'string') return 'unchanged'
+        if (!view.state.doc.eq(run.doc)) return 'documentChanged'
+        const transaction = markdownScriptChange(view.state, run.input, output, ctx.get(parserCtx))
+        if (!transaction) return 'unchanged'
+        // Tables in the output keep the script's text until they are edited.
+        if (run.input.mode === 'document') tableSource.remember(output, ctx.get(remarkCtx))
+        // A step of its own, as nameNextChange makes.
+        pendingChangeName.set(name)
+        view.dispatch(closeHistory(transaction))
+        return 'changed'
+      })
+    },
     command(name, payload = '') {
       crepe.editor.action((ctx) => {
         const commands = ctx.get(commandsCtx)

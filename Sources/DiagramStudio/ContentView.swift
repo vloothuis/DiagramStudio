@@ -38,6 +38,8 @@ struct ContentView: View {
     /// The model this window showed before Revert or a reload replaced it.
     @State private var preparedModel: DiagramDocumentModel?
     @StateObject private var copier = DiagramCopier()
+    /// Runs the scripts of the Scripts menu on this window's document.
+    @StateObject private var scriptSession = ScriptSession()
     @State private var printer = DocumentPrinter()
     @State private var printError: String?
     @State private var sharer = DiagramSharer()
@@ -150,7 +152,8 @@ struct ContentView: View {
                     }, onDiagramRendered: { AccessibilityAnnouncer.clear(announcementSubject("diagram \($0)")) }, textScale: editorTextSize, onOutlineSection: { outlineSection = $0 }, onDiagramCopy: { [model] diagram, format in copyDiagram(diagram.in(model.includeFolder), as: format) }, makeDrag: { [model] diagram, index, current in
                         DiagramDrag.make(diagram.in(model.includeFolder), fileName: DiagramDragName.forMarkdownDiagram(diagram, index: index, fileURL: model.fileURL), registry: model.registry, reusing: current)
                     }, onViewState: { editorViewState = $0 }, expandedDiagram: expandedDiagram, focusRequest: markdownFocusRequest, onDiagramExpand: { expandDiagram($0) }, onExpandTarget: { reportedExpandTarget = $0 },
-                    onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) })
+                    onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) },
+                    onWebView: { [scriptSession] in scriptSession.editor = $0 })
                     // The editor stays, hidden, under an expanded diagram.
                     .accessibilityHidden(expandedDiagram != nil)
                     .overlay {
@@ -164,7 +167,8 @@ struct ContentView: View {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     paneHeader(String(localized: "Source"), detail: model.fileURL?.lastPathComponent ?? String(localized: "Untitled") + (model.document.kind == .mermaid ? ".mmd" : ".puml"))
-                    SourceCodeEditor(text: model.source, historyID: model.historyID, language: model.selectedRenderer, diagnostic: model.sourceDiagnostic, viewState: editorViewState, onViewState: { editorViewState = $0 }, textScale: editorTextSize) { text, isUndoOrRedo in
+                    SourceCodeEditor(text: model.source, historyID: model.historyID, language: model.selectedRenderer, diagnostic: model.sourceDiagnostic, viewState: editorViewState, onViewState: { editorViewState = $0 }, textScale: editorTextSize,
+                                     onWebView: { [scriptSession] in scriptSession.editor = $0 }) { text, isUndoOrRedo in
                         model.editSource(text, isUndoOrRedo: isUndoOrRedo)
                     }
                     .onChange(of: model.source) { _, value in model.scheduleRender(value) }
@@ -357,6 +361,7 @@ struct ContentView: View {
             previewFitScale: previewFitScale,
             markdownTable: markdownTable,
             canInsertTable: model.isMarkdownDocument && canFormat && markdownFormatState.table == nil,
+            canRunScripts: scriptSession.running == nil && markdownEditorError == nil,
             export: { exporter.export($0) },
             copyDiagram: { copyDiagram(model.copyableDiagram, as: .image) },
             pageSetup: { if let window = hostWindow.window { printer.runPageLayout(on: window) } },
@@ -367,7 +372,8 @@ struct ContentView: View {
             toggleDiagramExpansion: { toggleDiagramExpansion() },
             share: { share($0) },
             runTableCommand: { sendMarkdownCommand($0.rawValue) },
-            insertTable: { sendMarkdownCommand("insertTable", payload: $0.payload) })
+            insertTable: { sendMarkdownCommand("insertTable", payload: $0.payload) },
+            runScript: { [scriptSession] script in Task { await scriptSession.run(script) } })
     }
 
     /// What the table commands can do at the Markdown editor's cursor, or nil
@@ -439,6 +445,15 @@ struct ContentView: View {
             .alert("Share", isPresented: Binding(get: { shareError != nil }, set: { if !$0 { shareError = nil } })) {
                 Button("OK") { shareError = nil }
             } message: { Text(shareError ?? "") }
+            // A script that runs longer than a moment shows its progress and Stop.
+            .sheet(isPresented: $scriptSession.showsProgress) {
+                ScriptProgressSheet(title: scriptSession.running?.title ?? "") { scriptSession.stop() }
+            }
+            .alert(scriptSession.failure?.title ?? "", isPresented: Binding(get: { scriptSession.failure != nil }, set: { if !$0 { scriptSession.failure = nil } })) {
+                Button("OK") { scriptSession.failure = nil }
+            } message: { Text(scriptSession.failure?.message ?? "") }
+            // A script stops with its window.
+            .onDisappear { scriptSession.stop() }
     }
 
     @ViewBuilder
@@ -456,7 +471,9 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.red.opacity(0.08))
                     }
-                    SourceCodeEditor(text: model.focusedDiagramCode, textID: block.id, language: block.renderer, diagnostic: model.focusedDiagramDiagnostic, textScale: editorTextSize) { code, isUndoOrRedo in
+                    // A script on the document keeps the diagram's code as it is too.
+                    SourceCodeEditor(text: model.focusedDiagramCode, textID: block.id, language: block.renderer, diagnostic: model.focusedDiagramDiagnostic, textScale: editorTextSize,
+                                     isReadOnly: scriptSession.running != nil) { code, isUndoOrRedo in
                         model.focusedDiagramCode = code
                         model.focusedDiagramCodeChanged(code, isUndoOrRedo: isUndoOrRedo)
                     }
@@ -483,6 +500,8 @@ struct ContentView: View {
         model.fileURLChanged(fileURL)
         model.setSystemAppearance(DiagramAppearance(colorScheme))
         let hostWindow = hostWindow
+        scriptSession.window = { hostWindow.window }
+        scriptSession.document = { [model] in (model.fileURL, model.document.kind) }
         // Web editors keep their own undo history, so edits mark the document
         // as edited directly instead of through the window's undo manager.
         // An undo or redo back to the saved text clears the edited state.
