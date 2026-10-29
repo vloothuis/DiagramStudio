@@ -101,15 +101,6 @@ if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 15 ]]; then
   expect none "the source editor's Writing Tools" writing_tools "$diagram" source
 fi
 
-# The inspector's source editor.
-client eval "{\"window\": $notes, \"editor\": \"markdown\", \"script\": \"window.diagramStudio.revealOutlineItem({ kind: 'diagram', index: 0 })\"}" >/dev/null
-expect true "the inspector did not open" js "$notes" source "return document.querySelector('.cm-content')?.textContent.includes('wrold') === true"
-expect 'false "en"' "the inspector is checked" attributes "$notes" source ".cm-content"
-if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 15 ]]; then
-  expect none "the inspector's Writing Tools" writing_tools "$notes" source
-fi
-echo "Writing Tools: complete in the Markdown editor, none in the source editor and the inspector"
-
 # The Edit menu's text items are enabled in each editor. Transformations
 # need a selection, so each editor selects a word first.
 items=(
@@ -131,12 +122,24 @@ check_items() {
 select_in_code() { js "$1" source "const view = document.querySelector('.cm-content').cmTile.root.view; view.focus(); const from = view.state.doc.toString().indexOf('$2'); view.dispatch({ selection: { anchor: from, head: from + '$2'.length } }); return true" >/dev/null; }
 select_in_markdown() { js "$1" markdown "const root = document.querySelector('.ProseMirror'); root.focus(); const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let node; while ((node = walker.nextNode()) && !node.data.includes('$2')) {} const at = node.data.indexOf('$2'); getSelection().setBaseAndExtent(node, at, node, at + '$2'.length); return true" >/dev/null; }
 
-select_in_markdown "$notes" mistke
-check_items "$notes" markdown "Markdown editor"
 select_in_code "$diagram" Alice
 check_items "$diagram" source "source editor"
+
+# The inspector's source editor.
+client eval "{\"window\": $notes, \"editor\": \"markdown\", \"script\": \"window.diagramStudio.revealOutlineItem({ kind: 'diagram', index: 0 })\"}" >/dev/null
+expect true "the inspector did not open" js "$notes" source "return document.querySelector('.cm-content')?.textContent.includes('wrold') === true"
+expect 'false "en"' "the inspector is checked" attributes "$notes" source ".cm-content"
+if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 15 ]]; then
+  expect none "the inspector's Writing Tools" writing_tools "$notes" source
+fi
+echo "Writing Tools: complete in the Markdown editor, none in the source editor and the inspector"
+# The inspector closes when the Markdown editor takes the selection, so it
+# comes first.
 select_in_code "$notes" Alice
 check_items "$notes" source "inspector"
+
+select_in_markdown "$notes" mistke
+check_items "$notes" markdown "Markdown editor"
 
 # Check Document Now selects the next misspelt word. The spelling checker
 # finds the language of each sentence, so Dutch and English words pass.
