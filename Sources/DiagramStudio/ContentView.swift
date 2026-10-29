@@ -938,6 +938,8 @@ extension DiagramAppearance {
 struct SettingsView: View {
     @AppStorage(DiagramAppearanceSetting.key) private var appearance = DiagramAppearanceSetting.system
     @AppStorage(DiagramTheme.key) private var theme = DiagramTheme.standard
+    @AppStorage(DiagramTheme.followsIncreaseContrastKey) private var followsIncreaseContrast = true
+    @State private var systemIncreasesContrast = SystemContrast.isIncreased
     @AppStorage(EditorTextSize.key) private var editorTextSize = 1.0
     @State private var cacheSize = 0
     var body: some View {
@@ -951,6 +953,15 @@ struct SettingsView: View {
             Text("Applies to the preview, diagrams in Markdown documents, exports, copies and Quick Look. A diagram's own theme and styles still apply. Classic keeps the look of PlantUML and Mermaid.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            Toggle("Use Increased Contrast when Increase Contrast is on in System Settings", isOn: $followsIncreaseContrast)
+                .accessibilityHint(Text("Your chosen theme comes back when Increase Contrast is off."))
+            // The picker shows the chosen theme, which stays in the settings;
+            // this note names the theme that diagrams use instead.
+            if DiagramTheme.effective(chosen: theme, followsIncreaseContrast: followsIncreaseContrast, systemIncreasesContrast: systemIncreasesContrast) != theme {
+                Text("Diagrams use Increased Contrast now, because Increase Contrast is on in System Settings. They use \(theme.displayName) again when it is off.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Picker("Diagram appearance:", selection: $appearance) {
                 ForEach(DiagramAppearanceSetting.allCases) { Text($0.displayName).tag($0) }
             }
@@ -977,5 +988,8 @@ struct SettingsView: View {
             Spacer()
         }.padding(22)
         .onAppear { cacheSize = RenderCache.shared.diskSize() }
+        .onReceive(NotificationCenter.default.publisher(for: SystemContrast.didChangeNotification)) { _ in
+            systemIncreasesContrast = SystemContrast.isIncreased
+        }
     }
 }

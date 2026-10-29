@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Settings and accessibility</title>
 <meta name="description" content="Choose the diagram theme, the diagram appearance and the editor text size, clear the render cache, change the toolbar and use VoiceOver.">
-<meta name="keywords" content="settings, preferences, theme, diagram theme, colours, colors, fonts, Soft Pastel, Classic, appearance, light, dark, text size, larger text, cache, clear cache, toolbar, customize toolbar, VoiceOver, accessibility, Full Keyboard Access, contrast, reduce motion">
+<meta name="keywords" content="settings, preferences, theme, diagram theme, colours, colors, fonts, Soft Pastel, Classic, appearance, light, dark, text size, larger text, cache, clear cache, toolbar, customize toolbar, VoiceOver, accessibility, Full Keyboard Access, contrast, increase contrast, high contrast, reduce motion">
 <meta name="robots" content="anchors">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="help.css">
@@ -28,6 +28,11 @@
 <li><span class="menu">Classic</span>: the look of PlantUML and Mermaid themselves.</li>
 </ul>
 <p>A diagram's own settings still win. In PlantUML, that is <code>!theme</code>, <code>skinparam</code> and <code>&lt;style&gt;</code>. In Mermaid, that is the configuration in <code>%%{init: …}%%</code> or at the top of the diagram. A Mermaid diagram that chooses its own theme does not use the diagram theme at all.</p>
+<h3><a name="increase-contrast"></a>Increase Contrast</h3>
+<p>When Increase Contrast is on in <span class="menu">System Settings &gt; Accessibility &gt; Display</span>, diagrams use the Increased Contrast theme. The theme you chose stays selected in the settings, and diagrams use it again when Increase Contrast is off. Open documents change at once.</p>
+<p>While this happens, a note below the theme picker says that diagrams use Increased Contrast. The picker still shows the theme you chose, and you can change it.</p>
+<p>To keep your chosen theme with Increase Contrast on, turn off <span class="menu">Use Increased Contrast when Increase Contrast is on in System Settings</span>. The setting is on at first.</p>
+<p>Exports, copies, prints and Quick Look use the same theme as the preview.</p>
 <p>Some PlantUML diagram kinds keep the Classic look: Salt, Creole, Ditaa, Graphviz and math diagrams. Mind maps, work breakdown structures, Gantt charts, JSON, YAML, EBNF and regular expressions get the theme's colours and fonts only.</p>
 
 <h2><a name="diagram-appearance"></a>Diagram appearance</h2>
@@ -54,7 +59,7 @@
 <li>VoiceOver describes each diagram from its source, such as "Checkout, PlantUML sequence diagram with Customer, Shop and Bank".</li>
 <li>VoiceOver tells you when a diagram has an error, and on which line.</li>
 <li>With Full Keyboard Access on, <kbd>Tab</kbd> reaches every control. In the editors, <kbd>Tab</kbd> indents, so use <kbd>⌃Tab</kbd> to leave an editor.</li>
-<li>Increase Contrast makes the text, borders and error messages in the editors stronger.</li>
+<li>Increase Contrast makes the text, borders and error messages in the editors stronger. Diagrams use the Increased Contrast theme; see <a href="#increase-contrast">Increase Contrast</a>.</li>
 <li>Reduce Motion turns off smooth scrolling and animations in the editors.</li>
 </ul>
 </body>

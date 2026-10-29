@@ -35,10 +35,42 @@ package enum DiagramTheme: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The theme in the settings, or the standard theme when they have none
-    /// or an unknown one.
-    package static func current(defaults: UserDefaults? = .standard) -> DiagramTheme {
+    /// The theme that the user chose in the settings, or the standard theme
+    /// when they have none or an unknown one.
+    package static func chosen(defaults: UserDefaults? = .standard) -> DiagramTheme {
         defaults?.string(forKey: key).flatMap(DiagramTheme.init(rawValue:)) ?? standard
+    }
+
+    // MARK: Increase Contrast
+
+    /// The key of the setting "Use Increased Contrast when the system
+    /// increases contrast". It is on when the settings do not have it.
+    package static let followsIncreaseContrastKey = "diagramThemeFollowsIncreaseContrast"
+
+    /// Whether the diagrams use Increased Contrast while Increase Contrast
+    /// is on in System Settings > Accessibility > Display.
+    package static func followsIncreaseContrast(defaults: UserDefaults?) -> Bool {
+        defaults?.object(forKey: followsIncreaseContrastKey) as? Bool ?? true
+    }
+
+    /// The theme that diagrams render in. It is Increased Contrast while the
+    /// system increases contrast, unless the user turned that off; otherwise
+    /// it is the chosen theme. The chosen theme stays in the settings, so it
+    /// comes back when the system stops increasing contrast.
+    package static func effective(chosen: DiagramTheme, followsIncreaseContrast: Bool, systemIncreasesContrast: Bool) -> DiagramTheme {
+        followsIncreaseContrast && systemIncreasesContrast ? .increasedContrast : chosen
+    }
+
+    /// The theme that diagrams render in, from the settings and the
+    /// system's Increase Contrast setting.
+    package static func effective(defaults: UserDefaults?, systemIncreasesContrast: Bool) -> DiagramTheme {
+        effective(chosen: chosen(defaults: defaults), followsIncreaseContrast: followsIncreaseContrast(defaults: defaults), systemIncreasesContrast: systemIncreasesContrast)
+    }
+
+    /// The theme that the app's diagrams render in now: the effective theme
+    /// of the standard settings and `SystemContrast.isIncreased`.
+    package static func current() -> DiagramTheme {
+        effective(defaults: .standard, systemIncreasesContrast: SystemContrast.isIncreased)
     }
 
     // MARK: Files

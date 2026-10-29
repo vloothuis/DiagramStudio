@@ -33,14 +33,50 @@ struct DiagramThemeTests {
 
     @Test func softPastelIsTheStandardTheme() {
         let defaults = UserDefaults(suiteName: "DiagramThemeTests-\(UUID().uuidString)")!
-        #expect(DiagramTheme.current(defaults: defaults) == .softPastel)
-        #expect(DiagramTheme.current(defaults: nil) == .softPastel)
+        #expect(DiagramTheme.chosen(defaults: defaults) == .softPastel)
+        #expect(DiagramTheme.chosen(defaults: nil) == .softPastel)
         defaults.set("graphite", forKey: DiagramTheme.key)
-        #expect(DiagramTheme.current(defaults: defaults) == .graphite)
+        #expect(DiagramTheme.chosen(defaults: defaults) == .graphite)
         defaults.set("classic", forKey: DiagramTheme.key)
-        #expect(DiagramTheme.current(defaults: defaults) == .classic)
+        #expect(DiagramTheme.chosen(defaults: defaults) == .classic)
         defaults.set("unknown", forKey: DiagramTheme.key)
-        #expect(DiagramTheme.current(defaults: defaults) == .softPastel)
+        #expect(DiagramTheme.chosen(defaults: defaults) == .softPastel)
+    }
+
+    // MARK: Increase Contrast
+
+    @Test func increaseContrastChoosesIncreasedContrast() {
+        for chosen in DiagramTheme.allCases {
+            #expect(DiagramTheme.effective(chosen: chosen, followsIncreaseContrast: true, systemIncreasesContrast: true) == .increasedContrast, "\(chosen)")
+            #expect(DiagramTheme.effective(chosen: chosen, followsIncreaseContrast: true, systemIncreasesContrast: false) == chosen, "\(chosen)")
+            #expect(DiagramTheme.effective(chosen: chosen, followsIncreaseContrast: false, systemIncreasesContrast: true) == chosen, "\(chosen)")
+            #expect(DiagramTheme.effective(chosen: chosen, followsIncreaseContrast: false, systemIncreasesContrast: false) == chosen, "\(chosen)")
+        }
+    }
+
+    @Test func followsIncreaseContrastUnlessTurnedOff() throws {
+        let defaults = try #require(UserDefaults(suiteName: "DiagramThemeTests-\(UUID().uuidString)"))
+        #expect(DiagramTheme.followsIncreaseContrast(defaults: defaults), "On for a new installation.")
+        #expect(DiagramTheme.followsIncreaseContrast(defaults: nil), "On when Quick Look cannot read the settings.")
+        defaults.set(false, forKey: DiagramTheme.followsIncreaseContrastKey)
+        #expect(!DiagramTheme.followsIncreaseContrast(defaults: defaults))
+        defaults.set(true, forKey: DiagramTheme.followsIncreaseContrastKey)
+        #expect(DiagramTheme.followsIncreaseContrast(defaults: defaults))
+    }
+
+    /// The chosen theme stays in the settings while the system increases
+    /// contrast, so it comes back afterwards.
+    @Test func keepsTheChosenThemeWhileTheSystemIncreasesContrast() throws {
+        let defaults = try #require(UserDefaults(suiteName: "DiagramThemeTests-\(UUID().uuidString)"))
+        #expect(DiagramTheme.effective(defaults: defaults, systemIncreasesContrast: true) == .increasedContrast)
+        #expect(DiagramTheme.effective(defaults: defaults, systemIncreasesContrast: false) == .softPastel)
+        defaults.set(DiagramTheme.notes.rawValue, forKey: DiagramTheme.key)
+        #expect(DiagramTheme.effective(defaults: defaults, systemIncreasesContrast: true) == .increasedContrast)
+        #expect(defaults.string(forKey: DiagramTheme.key) == DiagramTheme.notes.rawValue)
+        #expect(DiagramTheme.effective(defaults: defaults, systemIncreasesContrast: false) == .notes)
+        defaults.set(false, forKey: DiagramTheme.followsIncreaseContrastKey)
+        #expect(DiagramTheme.effective(defaults: defaults, systemIncreasesContrast: true) == .notes)
+        #expect(DiagramTheme.effective(defaults: nil, systemIncreasesContrast: true) == .increasedContrast)
     }
 
     @Test func displayNamesAvoidProductNames() {
