@@ -145,7 +145,7 @@
    "main": "unified",
    "url": "https://unifiedjs.com",
    "summary": "These packages read and write Markdown in the editor, and turn it into HTML for document export and Quick Look.",
-   "packages": ["unified", "remark-*", "micromark", "micromark-*", "mdast-*", "hast-*", "unist-*", "vfile", "vfile-*", "bail", "trough", "extend", "is-plain-obj", "ccount", "character-*", "comma-separated-tokens", "space-separated-tokens", "property-information", "html-void-elements", "stringify-entities", "trim-lines", "zwitch", "longest-streak", "markdown-table", "decode-named-character-reference", "devlop", "escape-string-regexp", "@ungap/structured-clone"]
+   "packages": ["unified", "remark-*", "micromark", "micromark-*", "mdast-*", "hast-*", "unist-*", "vfile", "vfile-*", "bail", "trough", "extend", "is-plain-obj", "ccount", "character-*", "comma-separated-tokens", "space-separated-tokens", "property-information", "html-void-elements", "stringify-entities", "trim-lines", "zwitch", "longest-streak", "markdown-table", "decode-named-character-reference", "devlop", "escape-string-regexp", "fault", "format", "@ungap/structured-clone"]
   },
   {
    "name": "pandoc",
@@ -225,6 +225,7 @@
   "chevrotain-allstar": { "license": "MIT", "url": "https://github.com/langium/chevrotain-allstar", "licenseFile": "npm-chevrotain-allstar.txt" },
   "elkjs": { "note": "elkjs is the Eclipse Layout Kernel compiled to JavaScript. Mermaid includes it in object code form in mermaid.min.js. Its source code is available from {sourceURL}, https://github.com/kieler/elkjs and https://github.com/eclipse-elk/elk. Any provisions of the license of Diagram Studio that differ from the Eclipse Public License are offered by Diagram Studio alone and not by the ELK contributors." },
   "fastdom": { "license": "MIT", "url": "https://github.com/wilsonpage/fastdom", "licenseFile": "npm-fastdom.txt", "comment": "The package has no licence file. The text is the licence section of its README." },
+  "format": { "license": "MIT", "url": "https://github.com/samsonjs/format", "licenseFile": "npm-format.txt", "comment": "The package has no licence file. Its README names the MIT licence and the copyright; the text is the MIT licence with that line." },
   "js-yaml": { "license": "MIT", "url": "https://github.com/nodeca/js-yaml", "licenseFile": "npm-js-yaml.txt" },
   "khroma": { "license": "MIT", "comment": "The package names no licence in package.json. Its licence file is MIT." },
   "langium": { "license": "MIT", "url": "https://langium.org", "licenseFile": "npm-langium.txt" },

@@ -267,11 +267,15 @@ client close "{\"window\": $diagram, \"discard\": true}" >/dev/null
 
 # The built-in style on an English document, with a diagram and code that
 # Vale leaves alone. The editor writes the Markdown again, so this checks
-# the text that it gives the checkers. The editor does not keep YAML front
-# matter: it makes a rule and a heading of it, which Vale then checks.
+# the text that it gives the checkers. The editor keeps YAML front matter
+# as front matter, which Vale leaves alone.
 set_checker "$folder_name/Probe" false
 set_checker "$folder_name/Slow" false
 cat >"$work/english.md" <<'EOF'
+---
+summary: It was written in order to facilitate it
+---
+
 # English
 
 The report was written by the team DASH and `it was written` in code.
@@ -291,6 +295,7 @@ expect 1 "Vale found the wrong number of em dashes" eval 'findings_of_rule "$eng
 [[ -z "$(findings_of_rule "$english" DiagramStudio.DifficultWords)" ]] || fail "Vale checked a diagram: $(findings_of "$english" Vale)"
 text="$(js "$english" markdown "return window.diagramStudio.checkText().text")"
 grep -q '^```mermaid' <<<"$text" || fail "the editor did not give the diagram fence: $text"
+[[ "$(head -3 <<<"$text")" == "$(head -3 "$work/english.md")" ]] || fail "the editor did not give the front matter: $text"
 echo "The built-in style checks English and leaves diagrams and code alone"
 client close "{\"window\": $english, \"discard\": true}" >/dev/null
 

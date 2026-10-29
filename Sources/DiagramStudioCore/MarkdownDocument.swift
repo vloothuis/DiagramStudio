@@ -45,7 +45,8 @@ package struct MarkdownDiagramParser {
         }
         var next: [String: Int] = [:]
         var blocks: [MarkdownDiagramBlock] = []
-        var end = 0
+        // A fence in front matter is part of its text.
+        var end = MarkdownFrontMatter(markdown).map { NSMaxRange($0.range) } ?? 0
         for match in Self.opening.matches(in: markdown) where match.range.location >= end {
             let fence = text.substring(with: match.range(at: 1))
             let codeStart = NSMaxRange(match.range)

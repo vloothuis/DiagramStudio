@@ -36,3 +36,10 @@ test('replaces diagram keys with their SVG', () => {
   assert.match(html, /<figure class="diagram"><svg><text>A<\/text><\/svg><\/figure>/)
   assert.match(html, /<p>Not DIAGRAM-1<\/p>/)
 })
+
+test('leaves out front matter', () => {
+  assert.equal(documentHTML('---\ntitle: Something\ntags: [a, b]\n---\n\n# Heading\n'), '<h1>Heading</h1>')
+  assert.equal(documentHTML('﻿+++\ntitle = "x"\n+++\nText'), '<p>Text</p>')
+  // A rule and a heading after the start are not front matter.
+  assert.equal(documentHTML('Text\n\n---\na: 1\n---\n'), '<p>Text</p>\n<hr>\n<h2>a: 1</h2>')
+})

@@ -31,9 +31,10 @@ enum DiagramExpansion {
     }
 
     /// A script that gives the Markdown editor the localised text of the
-    /// button and its SF Symbols as images; see `diagram-expand.js`.
+    /// button and its SF Symbols as images, see `diagram-expand.js`, and the
+    /// label of front matter, see `front-matter.js`.
     static func pageStringsScript() -> String? {
-        var strings = ["expand": expandTitle, "collapse": collapseTitle]
+        var strings = ["expand": expandTitle, "collapse": collapseTitle, "frontMatter": String(localized: "Front Matter")]
         if let icon = symbolImageURL(expandSymbol) { strings["expandIcon"] = icon }
         if let icon = symbolImageURL(collapseSymbol) { strings["collapseIcon"] = icon }
         guard let data = try? JSONSerialization.data(withJSONObject: strings), let json = String(data: data, encoding: .utf8) else { return nil }

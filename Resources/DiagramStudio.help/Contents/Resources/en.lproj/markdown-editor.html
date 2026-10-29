@@ -41,6 +41,16 @@
 <p>In a table, <kbd>Tab</kbd> goes to the next cell and <kbd>⇧Tab</kbd> to the previous one. <kbd>Tab</kbd> in the last cell adds a row. <kbd>Return</kbd> goes to the cell below; in the last row it adds a paragraph after the table. See <a href="shortcuts.html#table-keys">Keyboard shortcuts</a> for the table keys.</p>
 <p>Each command is one step for <span class="menu">Edit &gt; Undo</span>, such as Undo Insert Row or Undo Align Centre. A table that you do not change keeps its text in the file, even when you edit other parts of the document.</p>
 
+<h2><a name="front-matter"></a>Front matter</h2>
+<p>Front matter is a block of settings at the very start of a Markdown file, such as a title and tags. It sits between two <code>---</code> lines (YAML) or two <code>+++</code> lines (TOML). The editor shows it as a box labelled Front Matter at the top of the document.</p>
+<ul>
+<li>Click in the box to edit its text. The box always stays at the top.</li>
+<li>To remove the front matter, delete all its text, then press <kbd>Delete</kbd> once more.</li>
+<li>If you do not change the front matter, the file keeps it exactly as it was, also when you edit the rest of the document.</li>
+<li><span class="menu">Edit &gt; Find</span> also searches the front matter.</li>
+</ul>
+<p>The outline and exported documents leave the front matter out. Its <code>title</code> becomes the title of an exported document.</p>
+
 <h2><a name="add-diagram"></a>Add a diagram</h2>
 <p>Click <span class="menu">Insert Diagram</span> in the toolbar, then choose PlantUML or Mermaid. The app adds a small diagram that is ready to draw.</p>
 <p>You can also type a fenced code block with the language <code>plantuml</code> or <code>mermaid</code>:</p>

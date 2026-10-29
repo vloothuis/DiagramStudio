@@ -301,6 +301,19 @@ struct BuiltInScriptsTests {
         #expect(output == "* [Intro](#intro)\n* [Intro](#intro-1)\n\n## Intro\n\nText.\n\n## Intro\n")
     }
 
+    /// Front matter as the editor reads it: YAML or TOML, spaces after a
+    /// fence, and a byte order mark.
+    @Test func builtInScriptsLeaveFrontMatterAlone() async throws {
+        for front in ["---  \n# 1 Not a heading\n---\n", "\u{FEFF}+++\n# 1 Not a heading\n+++\t\n"] {
+            let (_, numbered, _) = try await run("Number Headings", front + "\n## A\n")
+            #expect(numbered == front + "\n## 1 A\n")
+            let (_, removed, _) = try await run("Remove Heading Numbers", numbered)
+            #expect(removed == front + "\n## A\n")
+            let (_, contents, _) = try await run("Table of Contents", front + "\n## A\n")
+            #expect(contents == front + "\n* [A](#a)\n\n## A\n")
+        }
+    }
+
     @Test func builtInScriptsRefuseDiagramFiles() async throws {
         for title in ["Number Headings", "Remove Heading Numbers", "Table of Contents"] {
             let (exit, output, error) = try await run(title, "@startuml\n@enduml\n", kind: "plantuml")

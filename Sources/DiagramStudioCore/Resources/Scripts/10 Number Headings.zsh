@@ -24,6 +24,15 @@ exec /usr/bin/awk '
 # The number of spaces at the start of a line.
 function lead(s,    n) { n = 0; while (substr(s, n + 1, 1) == " ") n++; return n }
 
+# The fence of a front matter line: "---" for YAML or "+++" for TOML, with
+# only spaces or tabs after it, as the editor reads front matter; or "".
+# The first line may start with a byte order mark.
+function front_fence(s,    bom) {
+  bom = "\357\273\277"
+  if (index(s, bom) == 1) s = substr(s, length(bom) + 1)
+  return s ~ /^(---|\+\+\+)[ \t]*$/ ? substr(s, 1, 3) : ""
+}
+
 # Whether the line opens a code fence: three or more backticks or tildes.
 # Sets fence_char and fence_length for fence_closes.
 function fence_opens(s,    n, c, k) {
@@ -70,8 +79,8 @@ END {
   for (i = 1; i <= NR; i++) {
     level[i] = 0
     s = line[i]
-    if (i == 1 && s == "---") { in_front = 1; continue }
-    if (in_front) { if (s == "---" || s == "...") in_front = 0; continue }
+    if (i == 1 && (fence = front_fence(s)) != "") { in_front = 1; continue }
+    if (in_front) { if (front_fence(s) == fence) in_front = 0; continue }
     if (in_fence) { if (fence_closes(s)) in_fence = 0; continue }
     if (fence_opens(s)) { in_fence = 1; continue }
     level[i] = heading_level(s)
