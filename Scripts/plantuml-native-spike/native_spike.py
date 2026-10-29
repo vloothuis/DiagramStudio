@@ -4,10 +4,14 @@ stream of diagrams over stdin and stdout. See docs/plantuml-native-sandbox-spike
   python3 -I native_spike.py bench    <plantuml> <profile.sb|none> <cases.txt> <examples.md> <outdir> [-- extra plantuml args]
   python3 -I native_spike.py cold     <plantuml> <count> <profile.sb|none>...
   python3 -I native_spike.py security <plantuml> <profile.sb|none> <outdir> <canary dir in home>
+  python3 -I native_spike.py render   <plantuml> <profile.sb|none> <cases.txt> <outdir> [theme.puml|none]
 
 bench:    cold start (process start to first SVG, three starts), then each
           case twice in one process (first and second render of the same
           source), then 100 renders with the memory footprint.
+render:   renders each case once into <outdir>/<name>.svg, or <name>.txt
+          with the error. A theme file goes after each @startuml line, as
+          DiagramTheme.applied(toPlantUML:) does in the app.
 security: tries to read files, reach the network and start a program from
           diagrams, and renders stdlib diagrams, once for each value of
           PLANTUML_SECURITY_PROFILE.
@@ -216,6 +220,19 @@ def bench(exe, profile, cases_file, examples, out, extra):
     with open(os.path.join(out, "report.md"), "w") as f: f.write("\n".join(report) + "\n")
 
 
+def render(exe, profile, cases_file, out, theme="none"):
+    os.makedirs(out, exist_ok=True)
+    text = "" if theme == "none" else open(theme).read().strip()
+    e = Engine(exe, profile)
+    for name, src in parse_cases(open(cases_file).read()):
+        if text:
+            src = re.sub(r"(?m)^(\s*@startuml.*)$", lambda m: m.group(1) + "\n" + text, src)
+        kind, body, ms = e.render(src)
+        with open(os.path.join(out, f"{name}.{'svg' if kind == 'svg' else 'txt'}"), "w") as f: f.write(body)
+        print(f"{name}: {kind} {ms:.0f} ms", flush=True)
+    e.stop()
+
+
 def cold(exe, count, *profiles):
     """Process start to first SVG of a small sequence diagram, alternating profiles."""
     results = {p: [] for p in profiles}
@@ -339,4 +356,5 @@ if __name__ == "__main__":
     if mode == "bench": bench(*args, extra)
     elif mode == "security": security(*args)
     elif mode == "cold": cold(*args)
+    elif mode == "render": render(*args)
     else: sys.exit(__doc__)

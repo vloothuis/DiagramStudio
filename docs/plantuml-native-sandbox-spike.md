@@ -30,7 +30,8 @@ Scripts/plantuml-native-spike/run.sh <new scratch folder>
 | `ablate.py` | Removes one allowance at a time and checks the renders |
 | `sandbox-log.sh` | Summarises sandbox reports from the unified log |
 | `worker_bench.swift`, `worker-bench.sh` | The same cases with the app's worker engine |
-| `compare.swift` | Side-by-side PNGs of two engines' SVGs |
+| `compare.swift` | Side-by-side PNGs of two or more engines' SVGs |
+| `layout-compare.sh` | Renders a cases file with the worker, Smetana and Homebrew `dot`, then runs `compare.swift` |
 | `run.sh` | Everything above in order |
 
 ## Transport: standard input and output
