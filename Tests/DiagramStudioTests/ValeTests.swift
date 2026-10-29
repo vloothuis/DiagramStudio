@@ -245,6 +245,17 @@ struct BuiltInStyleTests {
         #expect(dutchFindings.map { text(of: $0, in: dutch) } == ["UWV"])
     }
 
+    /// Units with decimal and binary prefixes, and units of time, are not
+    /// abbreviations, with or without a number before them.
+    @Test func leavesUnitsAlone() async throws {
+        let english = "The disk has 16GB and 2 TB, or 1.5TB in MB and KB, at 3 GHz and 20ms. The KiB, the GBs, 10Gbit, 4 PB and 100 MHz links. The SDK is new."
+        let findings = try await run(english, language: "en", rules: ["Abbreviations"])
+        #expect(findings.map { text(of: $0, in: english) } == ["SDK"])
+        let dutch = "De schijf heeft 16GB en 2 TB, ongeveer 1,5TB in MB en KB, op 3 GHz in 20ms. De SDK is nieuw."
+        let dutchFindings = try await run(dutch, language: "nl", rules: ["Afkortingen"])
+        #expect(dutchFindings.map { text(of: $0, in: dutch) } == ["SDK"])
+    }
+
     @Test func findsDifficultWordsWithSuggestions() async throws {
         let findings = try await run(english, language: "en", rules: ["DifficultWords"])
         #expect(Set(findings.map { text(of: $0, in: english) }) == ["facilitate", "in order to", "numerous"])

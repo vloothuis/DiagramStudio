@@ -4,8 +4,9 @@
 # document has it in brackets, as in "Common European Framework of
 # Reference (CEFR)", or has brackets right after it, as in "CEFR (Common
 # European Framework of Reference)". Only the first use of each one is
-# underlined. Roman numerals, lines in capitals only and the well-known
-# abbreviations in `known` below do not count; add your own.
+# underlined. Roman numerals, units such as GB, 16GB and GHz, lines in
+# capitals only and the well-known abbreviations in `known` below do not
+# count; add your own.
 #
 # Language: en
 # Example: The SDK is not explained.
@@ -19,9 +20,18 @@ script: |
   known := ["AM", "BTW", "BV", "CEO", "CSS", "CSV", "CV", "DNA", "EU", "FAQ", "GPS", "HTML", "HTTP", "HTTPS", "ICT", "ID", "JPEG", "JSON", "NB", "NL", "NV", "OK", "PC", "PDF", "PM", "PNG", "PS", "SMS", "SVG", "TV", "UK", "UML", "UN", "URL", "US", "USA", "USB", "VK", "VN", "VS", "XML", "ZIP"]
   message := "'%s' is not written out. Write the full term the first time, with the abbreviation in brackets."
 
+  // A unit, with or without a number before it, such as "GB", "16GB",
+  // "KiB", "Mbit", "GHz" or "ms": a decimal or binary prefix with B, b,
+  // bit or Hz, or a unit of time.
+  unit := func(w) {
+    return text.re_match(`^[0-9]*(([kKMGTPEZYRQ]i?)?(B|b|bit|Hz)|ns|µs|us|ms|s|min|h)$`, w)
+  }
+
   // The abbreviation of a word, such as "API" for "APIs", or "".
   abbreviation := func(w) {
+    if unit(w) { return "" }
     if text.has_suffix(w, "s") { w = w[:len(w) - 1] }
+    if unit(w) { return "" }
     if !text.re_match(`^[A-Z0-9]+$`, w) || text.re_match(`^[IVXLCDM]+$`, w) { return "" }
     if len(text.re_replace(`[^A-Z]`, w, "")) < 2 { return "" }
     return w
