@@ -50,6 +50,16 @@ if $appStore; then
   rm -rf "$app/Contents/Resources/DiagramStudio_DiagramStudioCore.bundle/Contents/Resources/Pandoc"
 fi
 
+# Graphviz dot for the native PlantUML engine, which runs only on Apple
+# Silicon and not in the App Store build. Scripts/build-graphviz.sh builds
+# it from pinned source once and keeps it in a shared cache folder.
+rm -rf "$app/Contents/Helpers"
+if ! $appStore && [[ "$(uname -m)" == arm64 ]]; then
+  dot="$(Scripts/build-graphviz.sh)"
+  mkdir -p "$app/Contents/Helpers"
+  cp "$dot" "$app/Contents/Helpers/dot"
+fi
+
 # The Quick Look extension, with the resources it uses: the Mermaid and
 # PlantUML renderers and the Markdown renderer. The app's notices cover it.
 appex="$app/Contents/PlugIns/DiagramStudioQuickLook.appex"
@@ -246,6 +256,9 @@ if [[ -z "$identity" ]]; then
   echo "No signing identity found; signing ad hoc. Shortcuts actions will not run." >&2
 fi
 /usr/bin/xattr -cr "$app"
+if [[ -f "$app/Contents/Helpers/dot" ]]; then
+  codesign --force --sign "$identity" "$app/Contents/Helpers/dot"
+fi
 codesign --force --sign "$identity" "$bundle"
 codesign --force --sign "$identity" --entitlements "$entitlements" "$appex"
 codesign --force --sign "$identity" --entitlements Resources/Spotlight/Spotlight.entitlements "$spotlight"
