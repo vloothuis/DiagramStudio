@@ -405,7 +405,7 @@ final class DebugControlServer {
             return ["stopped": running ?? NSNull(), "progress": session.showsProgress]
         },
         "checkers": { _ in
-            // The checker scripts of the Checks window and whether they are on,
+            // The checker scripts of Settings > Checks and whether they are on,
             // and Check Document.
             let library = ScriptLibrary.shared
             library.reload()
@@ -417,7 +417,7 @@ final class DebugControlServer {
             }]
         },
         "set-checker": { arguments in
-            // Turns a checker script on or off, as its switch in the Checks window does.
+            // Turns a checker script on or off, as its switch in Settings > Checks does.
             guard let name = arguments["name"] as? String else { throw DebugError("Give the name of a checker script, such as \"Probe\".") }
             guard let checker = ScriptLibrary.shared.checker(named: name) else {
                 throw DebugError("No checker \(name). Checkers: \(ScriptLibrary.shared.allCheckers.map(\.name).joined(separator: ", "))")
@@ -427,12 +427,12 @@ final class DebugControlServer {
             return ["checker": checker.checkerID, "enabled": ScriptLibrary.shared.isEnabled(checker)]
         },
         "set-check-document": { arguments in
-            // Scripts > Check Document.
+            // Edit > Writing Checks > Check Document.
             ChecksLibrary.shared.setCheckDocument(arguments["enabled"] as? Bool ?? true)
             return ["checkDocument": ChecksLibrary.shared.checkDocument]
         },
         "styles": { _ in
-            // The Vale styles of the Checks window with their rules and settings.
+            // The Vale styles of Settings > Checks with their rules and settings.
             let checks = ChecksLibrary.shared
             checks.reload()
             return ["vale": BuiltInVale.bundledProgram?.path ?? NSNull(),
@@ -447,7 +447,7 @@ final class DebugControlServer {
             }]
         },
         "set-style": { arguments in
-            // A style's switch in the Checks window, and its languages.
+            // A style's switch in Settings > Checks, and its languages.
             let checks = ChecksLibrary.shared
             checks.reload()
             guard let name = arguments["name"] as? String, let style = checks.allStyles.first(where: { $0.name == name }) else {
@@ -458,7 +458,7 @@ final class DebugControlServer {
             return ["style": style.name, "enabled": checks.settings.isEnabled(style), "languages": checks.settings.languages(of: style)]
         },
         "set-rule": { arguments in
-            // A rule's switch and severity in the Checks window, by "Style.Rule".
+            // A rule's switch and severity in Settings > Checks, by "Style.Rule".
             let checks = ChecksLibrary.shared
             guard let id = arguments["rule"] as? String, let rule = checks.allStyles.flatMap(\.rules).first(where: { $0.id == id }) else {
                 throw DebugError("Give a rule such as \"DiagramStudio.PassiveVoice\".")
@@ -474,19 +474,19 @@ final class DebugControlServer {
             return ["config": url.path, "text": (try? String(contentsOf: url, encoding: .utf8)) ?? ""]
         },
         "import-style": { arguments in
-            // Import in the Checks window, without the panel. Replaces a style of the same name.
+            // Import in Settings > Checks, without the panel. Replaces a style of the same name.
             guard let path = arguments["path"] as? String else { throw DebugError("Give the path of a style folder or zip.") }
             let names = try ChecksLibrary.shared.importStyles(from: URL(fileURLWithPath: path))
             return ["imported": names]
         },
         "export-checks": { arguments in
-            // Export in the Checks window, without the panel.
+            // Export in Settings > Checks, without the panel.
             guard let path = arguments["path"] as? String else { throw DebugError("Give the path of the zip to write.") }
             try ChecksLibrary.shared.exportArchive().write(to: URL(fileURLWithPath: path), options: .atomic)
             return ["exported": path]
         },
         "remove-style": { arguments in
-            // Moves a user's style to the Trash, as Remove in the Checks window does.
+            // Moves a user's style to the Trash, as Remove in Settings > Checks does.
             let checks = ChecksLibrary.shared
             guard let name = arguments["name"] as? String, let style = checks.userStyles.first(where: { $0.name == name }) else { throw DebugError("No such style.") }
             try checks.remove(style)
@@ -567,15 +567,10 @@ final class DebugControlServer {
             return ["removed": style, "trashed": trashed?.path ?? NSNull()]
         },
         "get-styles": { arguments in
-            // Opens Get Styles in the Checks window, or closes it with "close".
-            @MainActor func checksWindow() -> NSWindow? { visibleWindows.first { $0.title == String(localized: "Checks") } }
-            if checksWindow() == nil {
-                try perform(try menuItem(["path": ["Scripts", "Checks\u{2026}"]]), in: nil)
-            }
-            for _ in 0..<50 where checksWindow() == nil { try? await Task.sleep(for: .milliseconds(100)) }
-            guard let window = checksWindow() else { throw DebugError("The Checks window did not open.") }
+            // Opens Get Styles in Settings > Checks, or closes it with "close".
+            let window = try await openSettings(.checks, selection: nil)
             let show = arguments["close"] as? Bool != true
-            NotificationCenter.default.post(name: ChecksWindow.getStylesNotification, object: nil, userInfo: ["show": show])
+            NotificationCenter.default.post(name: ChecksTab.getStylesNotification, object: nil, userInfo: ["show": show])
             for _ in 0..<30 where (window.attachedSheet != nil) != show { try? await Task.sleep(for: .milliseconds(100)) }
             try? await Task.sleep(for: .milliseconds(300))
             return ["sheet": window.attachedSheet != nil, "window": describe(window)]
@@ -602,24 +597,29 @@ final class DebugControlServer {
             try Data(session.report().text(format).utf8).write(to: URL(fileURLWithPath: path), options: .atomic)
             return ["exported": path]
         },
-        "checks-window": { arguments in
-            // Opens Scripts > Checks, as the menu does, and selects a style by
-            // name or a checker script by its path.
-            @MainActor func checksWindow() -> NSWindow? { visibleWindows.first { $0.title == String(localized: "Checks") } }
-            if checksWindow() == nil {
-                try perform(try menuItem(["path": ["Scripts", "Checks\u{2026}"]]), in: nil)
+        "settings": { arguments in
+            // Opens Settings at a tab, as the menus do: "general", "diagrams"
+            // or "checks". The Checks tab selects a style by name, a checker
+            // script by its path, or a rule by "Style.Rule".
+            guard let tab = SettingsTab(rawValue: arguments["tab"] as? String ?? SettingsTab.stored().rawValue) else {
+                throw DebugError("Give a tab: \(SettingsTab.allCases.map(\.rawValue).joined(separator: ", ")).")
             }
-            for _ in 0..<50 where checksWindow() == nil { try? await Task.sleep(for: .milliseconds(100)) }
-            guard let window = checksWindow() else { throw DebugError("The Checks window did not open.") }
-            var selection: [String: String] = [:]
-            if let style = arguments["style"] as? String { selection["style"] = style }
-            if let script = arguments["script"] as? String { selection["script"] = script }
-            if !selection.isEmpty { NotificationCenter.default.post(name: ChecksWindow.selectNotification, object: nil, userInfo: selection) }
+            var selection: ChecksSelection?
+            if let style = arguments["style"] as? String { selection = .style(style) }
+            if let script = arguments["script"] as? String { selection = .script(URL(fileURLWithPath: script)) }
+            if let rule = arguments["rule"] as? String {
+                guard let ruleSelection = ChecksSelection.rule(rule) else { throw DebugError("Give a rule such as \"DiagramStudio.LongSentences\".") }
+                selection = ruleSelection
+            }
+            if selection != nil, tab != .checks { throw DebugError("Only the Checks tab selects a style, a script or a rule.") }
+            let window = try await openSettings(tab, selection: selection)
             try? await Task.sleep(for: .milliseconds(500))
-            return describe(window)
+            var reply = describe(window)
+            reply["tab"] = SettingsTab.stored().rawValue
+            return reply
         },
         "new-checker-script": { _ in
-            // New Script in the Checks window, without showing Finder.
+            // New Script in Settings > Checks, without showing Finder.
             let url = try ChecksLibrary.shared.newScript()
             return ["file": url.path]
         },
@@ -630,7 +630,7 @@ final class DebugControlServer {
             return ["findings": jsonValue(await session.findings())]
         },
         "new-style": { arguments in
-            // New Style in the Checks window, without the sheet.
+            // New Style in Settings > Checks, without the sheet.
             guard let name = arguments["name"] as? String else { throw DebugError("Give the name of the style.") }
             return ["folder": try ChecksLibrary.shared.newStyle(named: name).path]
         },
@@ -657,7 +657,7 @@ final class DebugControlServer {
             return ["deleted": id]
         },
         "profiles": { arguments in
-            // The profiles; "default" makes one the default and "edit" shows one in the Checks window.
+            // The profiles; "default" makes one the default and "edit" shows one in Settings > Checks.
             let checks = ChecksLibrary.shared
             if let id = arguments["default"] as? String, let profile = checks.profile(id) { checks.setDefault(profile) }
             if let id = arguments["edit"] as? String, checks.profile(id) != nil { checks.editedProfileID = id }
@@ -916,14 +916,14 @@ final class DebugControlServer {
                     "chosenTheme": DiagramTheme.chosen().rawValue]
         },
         "settings-theme": { arguments in
-            // Chooses the diagram theme with the Settings view's own picker,
-            // in a window that is never shown.
+            // Chooses the diagram theme with the picker of Settings >
+            // Diagrams, in a window that is never shown.
             guard let name = arguments["theme"] as? String, let theme = DiagramTheme(rawValue: name) else {
                 throw DebugError("Give a theme: \(DiagramTheme.allCases.map(\.rawValue).joined(separator: ", ")).")
             }
             let window = settingsWindow ?? NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 520, height: 520), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            if settingsWindow == nil { window.contentView = NSHostingView(rootView: SettingsView().frame(width: 520, height: 660)) }
+            if settingsWindow == nil { window.contentView = NSHostingView(rootView: DiagramsSettings()) }
             settingsWindow = window
             window.contentView?.layoutSubtreeIfNeeded()
             func popUps(in view: NSView) -> [NSPopUpButton] { (view as? NSPopUpButton).map { [$0] } ?? view.subviews.flatMap(popUps) }
@@ -943,6 +943,32 @@ final class DebugControlServer {
     ]
 
     // MARK: Windows
+
+    /// The Settings window, when it is open. SwiftUI names it after its
+    /// selected tab, so it is found by its identifier.
+    private static var settingsSceneWindow: NSWindow? {
+        visibleWindows.first { $0.identifier?.rawValue == "com_apple_SwiftUI_Settings_window" }
+    }
+
+    /// Opens Settings at a tab with Diagram Studio > Settings, as ⌘, does,
+    /// and gives the Checks tab a selection.
+    private static func openSettings(_ tab: SettingsTab, selection: ChecksSelection?) async throws -> NSWindow {
+        if tab == .checks {
+            SettingsNavigation.shared.showChecks(selection) {}
+        } else {
+            SettingsNavigation.shared.tab = tab
+        }
+        if settingsSceneWindow == nil {
+            update(NSApp.mainMenu?.items.first?.submenu ?? NSMenu())
+            guard let item = NSApp.mainMenu?.items.first?.submenu?.items.first(where: { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask == .command }) else {
+                throw DebugError("The app menu has no Settings item.")
+            }
+            try perform(item, in: nil)
+        }
+        for _ in 0..<50 where settingsSceneWindow == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        guard let window = settingsSceneWindow else { throw DebugError("Settings did not open.") }
+        return window
+    }
 
     /// The window of the last `focus` command.
     private static weak var focusedWindow: NSWindow?

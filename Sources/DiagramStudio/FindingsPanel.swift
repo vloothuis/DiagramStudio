@@ -158,7 +158,7 @@ struct FindingsPanel: View {
     @State private var search = ""
     @State private var selection: PanelFinding.ID?
     @State private var failure: String?
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     private var shown: [PanelFinding] { session.panelFindings.filter { $0.matches(search) } }
 
@@ -288,9 +288,9 @@ struct FindingsPanel: View {
                     .help("Show the findings that Ignore in This Document hid")
             }
             Spacer()
-            Button("Checks\u{2026}") { openWindow(id: ChecksWindow.id) }
+            Button("Checks Settings\u{2026}") { SettingsNavigation.shared.showChecks { openSettings() } }
                 .controlSize(.small)
-                .help("Open the Checks window")
+                .help("Open the Checks tab of Settings")
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
     }

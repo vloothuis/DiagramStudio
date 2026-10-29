@@ -3,22 +3,22 @@ import DiagramStudioCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Scripts > Checks: the sources of findings and their settings. The sidebar
-/// lists the built-in style, the user's Vale styles and the checker
+/// Settings > Checks: the sources of findings and their settings. The
+/// sidebar lists the built-in style, the user's Vale styles and the checker
 /// scripts, each with a switch. A style shows its rules, each with a switch
 /// and a severity. The switches and severities belong to the profile that
-/// the toolbar's profile menu picks; built-in profiles are read-only. New
-/// Style and New Rule make a user style and its rules with the rule form
+/// the profile menu picks; built-in profiles are read-only. New Style and
+/// New Rule make a user style and its rules with the rule form
 /// (RuleEditor.swift); built-in rules can be duplicated into a user style.
-/// The toolbar also turns Check Document on and off, imports and exports
-/// styles and profiles and opens the Help page. See ChecksLibrary.swift.
-struct ChecksWindow: View {
-    static let id = "checks"
-    /// Selects a row: a style by its name under "style", or a checker
-    /// script by its path under "script".
-    static let selectNotification = Notification.Name("DiagramStudioChecksWindowSelect")
+/// The bar at the top also turns Check Document on and off, imports and
+/// exports styles and profiles and opens the Help page. Other parts of the
+/// app open the tab with a selection through `SettingsNavigation`. See
+/// ChecksLibrary.swift.
+struct ChecksTab: View {
     /// Opens Get Styles, or closes it with false under "show".
-    static let getStylesNotification = Notification.Name("DiagramStudioChecksWindowGetStyles")
+    static let getStylesNotification = Notification.Name("DiagramStudioChecksTabGetStyles")
+    /// The size of the tab. The rule form and Get Styles are sheets on it.
+    static let size = CGSize(width: 900, height: 640)
 
     /// A row of the sidebar.
     enum Source: Hashable {
@@ -28,7 +28,10 @@ struct ChecksWindow: View {
 
     @ObservedObject private var checks = ChecksLibrary.shared
     @ObservedObject private var scripts = ScriptLibrary.shared
+    @ObservedObject private var navigation = SettingsNavigation.shared
     @State private var selection: Source? = .style(BuiltInVale.styleName)
+    /// The selected rule in the table of the selected style, by `Style.Rule`.
+    @State private var selectedRule: ValeRule.ID?
     @State private var problem: String?
     /// The rule that the rule editor shows.
     @State private var editing: RuleEditing?
@@ -37,34 +40,22 @@ struct ChecksWindow: View {
     @State private var gettingStyles = false
 
     var body: some View {
-        NavigationSplitView {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 360)
-        } detail: {
-            VStack(spacing: 0) {
-                if !checks.checkDocument { offNotice }
-                if !checks.canEdit { builtInProfileNotice }
-                detail
+        VStack(spacing: 0) {
+            topBar
+            Divider()
+            HStack(spacing: 0) {
+                sidebar
+                    .frame(width: 260)
+                Divider()
+                VStack(spacing: 0) {
+                    if !checks.checkDocument { offNotice }
+                    if !checks.canEdit { builtInProfileNotice }
+                    detail
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Toggle("Check Document", isOn: Binding(get: { checks.checkDocument }, set: { checks.setCheckDocument($0) }))
-                    .toggleStyle(.switch)
-                    .help("Check the text of documents as you type. The same as Scripts > Check Document.")
-            }
-            ToolbarItem(placement: .navigation) { profileMenu }
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button("Get Styles\u{2026}", systemImage: "arrow.down.circle") { gettingStyles = true }
-                    .help("Download Vale styles that others publish, such as Microsoft, Google and Red Hat.")
-                Button("Import\u{2026}", systemImage: "square.and.arrow.down") { importStyle() }
-                    .help("Add a Vale style from a folder or a zip file.")
-                Button("Export\u{2026}", systemImage: "square.and.arrow.up") { export() }
-                    .help("Save your styles and settings as a zip file.")
-                Button("Help", systemImage: "questionmark.circle") { ChecksHelp.open() }
-                    .help("Open the Help page about checks.")
-            }
-        }
+        .frame(width: Self.size.width, height: Self.size.height)
         .sheet(item: $editing) { editing in
             RuleEditor(editing: editing) { draft in
                 try checks.saveRule(draft, in: editing.style, replacing: editing.rule?.name)
@@ -87,15 +78,45 @@ struct ChecksWindow: View {
         .onAppear {
             checks.reload()
             scripts.reload()
+            takeRequest()
         }
-        .onReceive(NotificationCenter.default.publisher(for: Self.selectNotification)) { notification in
-            if let style = notification.userInfo?["style"] as? String {
-                selection = .style(style)
-            } else if let path = notification.userInfo?["script"] as? String {
-                selection = .script(URL(fileURLWithPath: path))
-            }
+        .onChange(of: navigation.checksRequest) { takeRequest() }
+        .onChange(of: selection) { old, new in
+            // A rule stays selected only in its own style.
+            if case .style(let name) = new, selectedRule?.hasPrefix(name + ".") == true { return }
+            if old != new { selectedRule = nil }
         }
-        .frame(minWidth: 760, minHeight: 420)
+    }
+
+    /// Shows what another part of the app asked for: a style, a script or a rule.
+    private func takeRequest() {
+        guard let request = navigation.takeChecksRequest() else { return }
+        selection = request.source
+        selectedRule = request.rule
+    }
+
+    // MARK: Top bar
+
+    /// Check Document, the profile, and the commands for styles and Help.
+    private var topBar: some View {
+        HStack(spacing: 12) {
+            Toggle("Check Document", isOn: Binding(get: { checks.checkDocument }, set: { checks.setCheckDocument($0) }))
+                .toggleStyle(.switch)
+                .help("Check the text of documents as you type. The same as Edit > Writing Checks > Check Document.")
+            profileMenu
+                .fixedSize()
+            Spacer()
+            Button("Get Styles\u{2026}") { gettingStyles = true }
+                .help("Download Vale styles that others publish, such as Microsoft, Google and Red Hat.")
+            Button("Import\u{2026}") { importStyle() }
+                .help("Add a Vale style from a folder or a zip file.")
+            Button("Export\u{2026}") { export() }
+                .help("Save your styles and settings as a zip file.")
+            HelpLink { ChecksHelp.open() }
+                .help("Open the Help page about checks.")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
     }
 
     // MARK: Sidebar
@@ -188,7 +209,7 @@ struct ChecksWindow: View {
         switch selection {
         case .style(let name):
             if let style = checks.allStyles.first(where: { $0.name == name }) {
-                StyleDetail(style: style, checks: checks, actions: ruleActions)
+                StyleDetail(style: style, checks: checks, actions: ruleActions, selectedRule: $selectedRule)
             } else {
                 ContentUnavailableView("No Selection", systemImage: "checklist")
             }
@@ -235,7 +256,7 @@ struct ChecksWindow: View {
 
     // MARK: Profiles
 
-    /// The profile that the window shows and changes, and the commands for
+    /// The profile that the tab shows and changes, and the commands for
     /// profiles.
     private var profileMenu: some View {
         Menu {
@@ -266,7 +287,7 @@ struct ChecksWindow: View {
             Label(String(localized: "Profile: \(checks.editedProfile.name)"), systemImage: "slider.horizontal.3")
                 .labelStyle(.titleAndIcon)
         }
-        .help("The profile that this window shows. The default profile checks all documents, unless a document names another in its front matter with checks: and the profile’s name.")
+        .help("The profile that this tab shows. The default profile checks all documents, unless a document names another in its front matter with checks: and the profile’s name.")
         .accessibilityLabel(String(localized: "Profile: \(checks.editedProfile.name)"))
     }
 
@@ -424,7 +445,7 @@ enum ChecksHelp {
     }
 }
 
-/// The texts that the window and the debug server share.
+/// The texts that the tab and the debug server share.
 enum ChecksText {
     static var builtInTitle: String { String(localized: "Plain Language") }
 
@@ -542,7 +563,7 @@ private struct StyleDetail: View {
     let style: ValeStyle
     @ObservedObject var checks: ChecksLibrary
     let actions: Actions
-    @State private var selectedRule: ValeRule.ID?
+    @Binding var selectedRule: ValeRule.ID?
 
     /// Whether the switches and severities can change: in a user's profile, with the style on.
     private var canChange: Bool { checks.canEdit && checks.settings.isEnabled(style) }

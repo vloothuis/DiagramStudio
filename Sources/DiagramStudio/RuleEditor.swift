@@ -100,7 +100,7 @@ struct RuleEditor: View {
             }
             TextField("Link", text: $draft.link, prompt: Text("https://"))
             problem(.link)
-            TextField("Description", text: $draft.summary, prompt: Text("Shown in the Checks window"), axis: .vertical)
+            TextField("Description", text: $draft.summary, prompt: Text("Shown in Settings > Checks"), axis: .vertical)
                 .lineLimit(1...3)
         }
     }

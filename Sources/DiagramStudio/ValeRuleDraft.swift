@@ -1,6 +1,6 @@
 import Foundation
 
-// New Rule and Edit Rule in the Checks window: a form for six of Vale's rule
+// New Rule and Edit Rule in Settings > Checks: a form for six of Vale's rule
 // types, which writes the rule's YAML file. The form can read back the
 // files that it writes, and other files of these types when they use only
 // the keys that the form knows. Other rules open in a text editor.
@@ -129,7 +129,7 @@ struct ValeRuleDraft: Equatable {
 
     var kind: Kind = .existence
     var name = ""
-    /// The comment at the top of the file, which the Checks window shows.
+    /// The comment at the top of the file, which the Checks tab shows.
     var summary = ""
     var message = Kind.existence.defaultMessage
     var level: ValeLevel = .warning

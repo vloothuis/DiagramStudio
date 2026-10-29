@@ -25,7 +25,7 @@ enum Checker: Hashable {
     }
 }
 
-/// The settings of the Checks window and the files behind them: whether
+/// The settings of Settings > Checks and the files behind them: whether
 /// documents are checked, the profiles, the built-in style and the user's
 /// Vale styles, the app's vocabulary, and the configuration files that the
 /// app writes for Vale. The scripts stay in ScriptLibrary. The folder is
@@ -43,7 +43,7 @@ enum Checker: Hashable {
 final class ChecksLibrary: ObservableObject {
     static let shared = ChecksLibrary(root: ChecksLibrary.defaultRoot, defaults: .standard, isShared: true)
 
-    /// Scripts > Check Document: whether checkers run at all.
+    /// Edit > Writing Checks > Check Document: whether checkers run at all.
     static let checkDocumentKey = "checkDocument"
     private static let log = Logger(subsystem: "com.adaptiveconstant.diagramstudio", category: "Checkers") // Not localised: log
     /// Set once the old settings of Scripts > Checkers have been moved over.
@@ -57,7 +57,7 @@ final class ChecksLibrary: ObservableObject {
 
     /// The user's profiles and the default.
     @Published private(set) var file = ChecksFile()
-    /// The profile that the Checks window shows and changes.
+    /// The profile that the Checks tab shows and changes.
     @Published var editedProfileID: String
     @Published private(set) var builtInStyle: ValeStyle?
     @Published private(set) var userStyles: [ValeStyle] = []
@@ -113,10 +113,10 @@ final class ChecksLibrary: ObservableObject {
 
     var editedProfile: ChecksProfile { profile(editedProfileID) ?? defaultProfile }
 
-    /// The settings of the profile that the Checks window shows.
+    /// The settings of the profile that the Checks tab shows.
     var settings: ChecksSettings { editedProfile.settings }
 
-    /// Whether the Checks window can change the profile it shows.
+    /// Whether the Checks tab can change the profile it shows.
     var canEdit: Bool { !editedProfile.isBuiltIn }
 
     /// The checkers that run on documents, Vale first, or none when Check
@@ -178,7 +178,7 @@ final class ChecksLibrary: ObservableObject {
         return true
     }
 
-    /// Changes the settings of the profile that the Checks window shows,
+    /// Changes the settings of the profile that the Checks tab shows,
     /// unless it comes with the app.
     private func change(_ update: (inout ChecksSettings) -> Void) {
         guard let index = file.profiles.firstIndex(where: { $0.id == editedProfileID }) else { return }
@@ -345,7 +345,7 @@ final class ChecksLibrary: ObservableObject {
     }
 
     /// New Style: an empty style folder with a meta.json, on in the
-    /// profile that the Checks window shows.
+    /// profile that the Checks tab shows.
     @discardableResult
     func newStyle(named name: String) throws -> URL {
         guard let stylesFolder else { throw CocoaError(.fileNoSuchFile) }
@@ -354,7 +354,7 @@ final class ChecksLibrary: ObservableObject {
         let exists = (try? FileManager.default.contentsOfDirectory(atPath: stylesFolder.path))?.contains { $0.caseInsensitiveCompare(name) == .orderedSame } ?? false
         guard !exists else { throw RuleFailure.styleExists(name) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let meta = ["description": String(localized: "Rules made in the Checks window."), "version": "1.0"]
+        let meta = ["description": String(localized: "Rules made in Settings > Checks."), "version": "1.0"]
         try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys]).write(to: folder.appendingPathComponent("meta.json"))
         reload()
         change { $0.setStyle(name, enabled: true) }
@@ -423,7 +423,7 @@ final class ChecksLibrary: ObservableObject {
     /// replace styles of the same name. The profiles of an Export replace
     /// the user's profiles of the same name, or are added; the default
     /// profile stays. The settings of an Export from before profiles go
-    /// into the profile that the Checks window shows, for the imported
+    /// into the profile that the Checks tab shows, for the imported
     /// styles and the built-in style. Returns the names of the styles.
     @discardableResult
     func importStyles(from url: URL, confirm: ([String]) -> Bool = { _ in true }) throws -> [String] {
@@ -464,7 +464,7 @@ final class ChecksLibrary: ObservableObject {
     }
 
     /// Get Styles: installs the styles of a checked download as Import does,
-    /// turns new ones on in the profile that the Checks window shows, and
+    /// turns new ones on in the profile that the Checks tab shows, and
     /// records the package of each. An update keeps the style's settings.
     @discardableResult
     func installStyles(_ styles: [ValeStyleImport.Style], confirm: ([String]) -> Bool = { _ in true },
@@ -570,7 +570,7 @@ final class ChecksLibrary: ObservableObject {
         "Difficult Words": ["DifficultWords", "MoeilijkeWoorden"], // Not localised: old setting ids
     ]
 
-    /// Moves the settings of Scripts > Checkers, before the Checks window,
+    /// Moves the settings of Scripts > Checkers, before the Checks tab,
     /// to the new settings. Check Document is on when any checker was on.
     /// The built-in style is on when any of the old built-in checkers was
     /// on, without the rules of those that were off; with only scripts on,

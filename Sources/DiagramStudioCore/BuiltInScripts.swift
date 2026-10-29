@@ -10,7 +10,7 @@ package enum BuiltInScripts {
         Bundle.module.url(forResource: "Scripts", withExtension: nil)
     }
 
-    /// The template that Scripts > Checks > New Script copies to the
+    /// The template that New Script in Settings > Checks copies to the
     /// Checkers folder.
     package static var checkerTemplate: URL? {
         folder?.appendingPathComponent("Checkers/New Checker.zsh") // Not localised: file name
