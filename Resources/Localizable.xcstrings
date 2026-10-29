@@ -208,6 +208,7 @@
     "Block Quote": {},
     "Block quote": {},
     "Bold": {},
+    "Built-in": {},
     "Built-in Scripts": {},
     "Bulleted List": {},
     "Bulleted list": {},
@@ -261,6 +262,7 @@
     "Could not load the PlantUML renderer: %@": {},
     "Could not print: %@": {},
     "Could not render the diagram. Open it in Diagram Studio to see the problem.": {},
+    "could not send the diagram": {},
     "Could not share the diagram: %@": {},
     "Could not share the document: %@": {},
     "Creates a PlantUML or Mermaid diagram, or a Markdown document, with the text, and opens it in Diagram Studio. Without text, a diagram starts from a small example.": {},
@@ -322,11 +324,16 @@
     "Document as PDF…": {},
     "Document as Word…": {},
     "Document…": {},
+    "Download": {},
+    "Download progress": {},
+    "Downloading: %@.": {},
+    "Downloading…": {},
     "EBNF diagram": {},
     "Editor text size:": {},
     "Enter the link address.": {},
     "Error": {},
     "Error on line %lld.": {},
+    "exit status %d": {},
     "Expand Diagram": {},
     "Expanded Diagram": {},
     "Export": {},
@@ -383,6 +390,7 @@
     "Insert or edit a GFM table": {},
     "Inspector": {},
     "Italic": {},
+    "its replies were out of step with the diagrams": {},
     "JSON diagram": {},
     "Kanban board": {},
     "Kind": {},
@@ -420,6 +428,7 @@
     "Move Row": {},
     "Move Row Down": {},
     "Move Row Up": {},
+    "Native (faster)": {},
     "New ${kind} with ${text}": {
       "comment": "The summary of the New Diagram action in Shortcuts.",
       "extractionState": "manual"
@@ -432,6 +441,7 @@
     "No license text.": {},
     "No text is selected.": {},
     "No, downloaded when needed": {},
+    "Not downloaded.": {},
     "Notes": {},
     "Nothing Selected": {},
     "Number Headings": {},
@@ -451,6 +461,9 @@
     },
     "PDF Document…": {},
     "PDF…": {},
+    "PlantUML diagrams use the built-in engine. %@": {},
+    "PlantUML engine": {},
+    "PlantUML engine:": {},
     "PNG": {
       "comment": "A name, which stays the same in every language.",
       "shouldTranslate": false
@@ -478,8 +491,11 @@
     "Print": {},
     "Print the document": {},
     "Print…": {},
+    "Ready. Uses %@.": {},
+    "Remove Download": {},
     "Remove Heading Numbers": {},
     "Remove or rename a script in the folder to copy it again.": {},
+    "Removes the native engine and uses the built-in engine.": {},
     "Render ${file} as ${format}": {
       "comment": "The summary of the Render Diagram action in Shortcuts.",
       "extractionState": "manual"
@@ -498,6 +514,7 @@
     "Run Script": {},
     "Running “%@”…": {},
     "Runs a script from the Scripts menu on the frontmost document in Diagram Studio, on its selection or on the whole document. A script in a submenu has a name such as “Markdown/Sort Lines”. Returns whether the document changed.": {},
+    "signal %d": {},
     "SVG": {
       "comment": "A name, which stays the same in every language.",
       "shouldTranslate": false
@@ -533,13 +550,32 @@
     "Text Style": {},
     "Text style": {},
     "The %@ renderer is not available.": {},
+    "The download could not be unpacked. %@": {},
+    "The downloaded file did not pass its SHA-256 check.": {},
+    "The last PlantUML diagram used the built-in engine: %@": {},
     "The Markdown could not be converted to HTML. %@": {},
     "The Mermaid diagram has no size to export.": {},
     "The Mermaid renderer stopped. Try again.": {},
+    "The native engine needs a Mac with Apple Silicon. PlantUML diagrams use the built-in engine.": {},
+    "The native engine renders PlantUML diagrams much faster. Diagram Studio downloads it from PlantUML's GitHub page when a PlantUML diagram first renders (%@). Diagrams that read other files use the built-in engine.": {},
+    "The native PlantUML engine could not start: %@": {},
+    "The native PlantUML engine is not installed.": {},
+    "The native PlantUML engine stopped: %@": {},
     "The PlantUML diagram has no size to export.": {},
     "The PlantUML renderer did not start.": {},
     "The PlantUML renderer stopped. Try again.": {},
     "The PlantUML renderer was closed.": {},
+    "the process ended (%@)": {},
+    "the process ended (%@): %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "the process ended (%1$@): %2$@"
+          }
+        }
+      }
+    },
     "The Scripts menu has no script named “%@”.": {},
     "The bundled Markdown renderer could not be found.": {},
     "The bundled Mermaid renderer could not be found.": {},
@@ -572,12 +608,15 @@
     "The scripts folder already has the built-in scripts.": {},
     "The script’s output is not UTF-8 text.": {},
     "The selection has no PlantUML or Mermaid diagram.": {},
+    "The server answered with status %lld.": {},
+    "The unpacked program did not pass its SHA-256 check.": {},
     "There is no diagram to share.": {},
     "There is no rendered diagram to export yet. Wait until the preview shows the diagram, then try again.": {},
     "This copy of Diagram Studio cannot export Word and OpenDocument files.": {},
     "This copy of Diagram Studio does not include pandoc, so it cannot export Word and OpenDocument files.": {},
     "This copy of Diagram Studio does not include pandoc.": {},
     "This diagram uses other files, which Quick Look cannot read. Open it in Diagram Studio to render it.": {},
+    "Try Again": {},
     "Untitled": {},
     "Untitled Heading": {},
     "Use Increased Contrast when Increase Contrast is on in System Settings": {},

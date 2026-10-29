@@ -56,52 +56,105 @@ enum DiagramAppearanceSetting: String, CaseIterable, Identifiable {
     }
 }
 
-/// Renders PlantUML with the bundled in-browser build, `@plantuml/core`, in
-/// a hidden web view, without network access, in the diagram theme of
-/// Settings. Results are cached under the bundled files and the theme. PNG
-/// and PDF exports are drawn by WebKit from the SVG, as Mermaid's are.
+/// Renders PlantUML in the diagram theme of Settings: with the native
+/// engine when the user has it (`PlantUMLNativeSupport`), and otherwise with
+/// the bundled in-browser build, `@plantuml/core`, in a hidden web view.
+/// Neither has network access. Results are cached under the engine, the
+/// theme and the source. PNG and PDF exports are drawn by WebKit from the
+/// SVG, as Mermaid's are.
 struct PlantUMLRenderer: DiagramRenderer {
     let id = "plantuml"
     let displayName = "PlantUML"
     var cache = RenderCache.shared
     /// The diagram theme of each render, exports included.
     var theme: @Sendable () -> DiagramTheme = { DiagramTheme.current() }
+    /// The native engine, or nil to render with the browser engine only.
+    var native: PlantUMLNativeSupport? = PlantUMLNativeSupport.shared
     /// PNG exports have two pixels per CSS pixel, which is 192 dpi.
     static let pngScale: CGFloat = 2
 
     func render(_ source: String, appearance: DiagramAppearance, folder: URL?) async throws -> String {
-        let theme = theme()
-        let data = try await cached(source, format: "svg", appearance: appearance, theme: theme) {
-            Data(try await PlantUMLEngine.shared.svg(for: source, appearance: appearance, theme: theme, folder: folder).utf8)
-        }
+        let rendered = try await svg(source, appearance: appearance, theme: theme(), folder: folder)
         // The cache keeps what PlantUML wrote, so a stored result is checked as well.
-        return try SVGSanitizer.sanitize(String(decoding: data, as: UTF8.self))
+        return try SVGSanitizer.sanitize(String(decoding: rendered.data, as: UTF8.self))
     }
 
     func cachedRender(_ source: String, appearance: DiagramAppearance) -> String? {
         guard PlantUMLEngine.isCacheable(source) else { return nil }
-        let key = PlantUMLEngine.cacheKey(source, format: "svg", appearance: appearance, theme: theme())
+        let key = PlantUMLEngine.cacheKey(source, format: "svg", appearance: appearance, theme: theme(), engine: engine(for: source))
         return cache.data(for: key).flatMap { try? SVGSanitizer.sanitize(String(decoding: $0, as: UTF8.self)) }
     }
 
     func renderPNG(_ source: String, folder: URL?) async throws -> Data {
-        try await cached(source, format: "png", theme: theme()) {
-            try PDFRasterizer.png(fromPDF: try await renderPDF(source, folder: folder), scale: Self.pngScale)
-        }
+        try await exported(source, format: "png", folder: folder) { try PDFRasterizer.png(fromPDF: $0, scale: Self.pngScale) }
     }
 
     func renderPDF(_ source: String, folder: URL?) async throws -> Data {
-        try await cached(source, format: "pdf", theme: theme()) {
-            try await PlantUMLEngine.shared.pdf(for: try await render(source, appearance: .light, folder: folder))
-        }
+        try await exported(source, format: "pdf", folder: folder) { $0 }
     }
 
-    /// Uses a stored result for the source, format, appearance and theme, or
-    /// renders and stores it. Sources that `PlantUMLEngine.isCacheable`
-    /// rejects, such as those with local includes, always render.
-    private func cached(_ source: String, format: String, appearance: DiagramAppearance = .light, theme: DiagramTheme, render: () async throws -> Data) async throws -> Data {
+    /// The identity of the engine that renders the source now.
+    private func engine(for source: String) -> String {
+        native?.nativeIdentity(for: source) ?? PlantUMLEngine.identity
+    }
+
+    /// The SVG as PlantUML wrote it, and the identity of the engine that
+    /// rendered it. The native engine renders when it is ready and the
+    /// source reads no local files. When it cannot render at all, the
+    /// browser engine does. Before the native engine is downloaded, the
+    /// first render starts the download.
+    private func svg(_ source: String, appearance: DiagramAppearance, theme: DiagramTheme, folder: URL?) async throws -> (data: Data, engine: String) {
+        if let native {
+            if let identity = native.nativeIdentity(for: source) {
+                do {
+                    let data = try await cached(source, format: "svg", appearance: appearance, theme: theme, engine: identity) {
+                        Data(try await native.svg(for: source, appearance: appearance, theme: theme).utf8)
+                    }
+                    return (data, identity)
+                } catch is PlantUMLNativeEngine.Unavailable {
+                    // The browser engine renders it below.
+                }
+            } else {
+                await native.prepare()
+            }
+        }
+        let data = try await cached(source, format: "svg", appearance: appearance, theme: theme, engine: PlantUMLEngine.identity) {
+            Data(try await PlantUMLEngine.shared.svg(for: source, appearance: appearance, theme: theme, folder: folder).utf8)
+        }
+        return (data, PlantUMLEngine.identity)
+    }
+
+    /// A light export made from the PDF of the SVG. A stored one is found
+    /// under the engine that renders the source now. A new one is stored
+    /// under the engine that rendered it, which differs when the native
+    /// engine could not render.
+    private func exported(_ source: String, format: String, folder: URL?, convert: (Data) throws -> Data) async throws -> Data {
+        let theme = theme()
+        let cacheable = PlantUMLEngine.isCacheable(source)
+        if cacheable, let data = cache.data(for: PlantUMLEngine.cacheKey(source, format: format, appearance: .light, theme: theme, engine: engine(for: source))) {
+            return data
+        }
+        let rendered = try await svg(source, appearance: .light, theme: theme, folder: folder)
+        let pdfKey = PlantUMLEngine.cacheKey(source, format: "pdf", appearance: .light, theme: theme, engine: rendered.engine)
+        let pdf: Data
+        if cacheable, let stored = cache.data(for: pdfKey) {
+            pdf = stored
+        } else {
+            pdf = try await PlantUMLEngine.shared.pdf(for: try SVGSanitizer.sanitize(String(decoding: rendered.data, as: UTF8.self)))
+            if cacheable { cache.store(pdf, for: pdfKey) }
+        }
+        let data = try convert(pdf)
+        if cacheable { cache.store(data, for: PlantUMLEngine.cacheKey(source, format: format, appearance: .light, theme: theme, engine: rendered.engine)) }
+        return data
+    }
+
+    /// Uses a stored result for the source, format, appearance, theme and
+    /// engine, or renders and stores it. Sources that
+    /// `PlantUMLEngine.isCacheable` rejects, such as those with local
+    /// includes, always render.
+    private func cached(_ source: String, format: String, appearance: DiagramAppearance, theme: DiagramTheme, engine: String, render: () async throws -> Data) async throws -> Data {
         guard PlantUMLEngine.isCacheable(source) else { return try await render() }
-        return try await cache.data(for: PlantUMLEngine.cacheKey(source, format: format, appearance: appearance, theme: theme)) { try await render() }
+        return try await cache.data(for: PlantUMLEngine.cacheKey(source, format: format, appearance: appearance, theme: theme, engine: engine)) { try await render() }
     }
 }
 

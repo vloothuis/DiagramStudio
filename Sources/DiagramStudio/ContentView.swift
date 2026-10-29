@@ -995,6 +995,10 @@ struct SettingsView: View {
             .fixedSize()
             Text("Applies to the Markdown editor and the source editors.")
                 .font(.caption).foregroundStyle(.secondary)
+            if let native = PlantUMLNativeSupport.shared {
+                Divider()
+                PlantUMLEngineSettings(native: native)
+            }
             Divider()
             HStack {
                 Text("Rendered diagrams are cached on disk: \(ByteCountFormatter.string(fromByteCount: Int64(cacheSize), countStyle: .file))")
@@ -1010,5 +1014,84 @@ struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: SystemContrast.didChangeNotification)) { _ in
             systemIncreasesContrast = SystemContrast.isIncreased
         }
+    }
+}
+
+/// The PlantUML engine in Settings: the choice, the state of the download
+/// of the native engine, and a button to remove it.
+struct PlantUMLEngineSettings: View {
+    @ObservedObject var native: PlantUMLNativeSupport
+    @AppStorage(PlantUMLEngineSetting.key) private var engine = PlantUMLEngineSetting.standard
+    @State private var installedSize: Int64 = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("PlantUML engine:", selection: $engine) {
+                ForEach(PlantUMLEngineSetting.allCases) { Text($0.displayName).tag($0) }
+            }
+            .fixedSize()
+            .disabled(native.status == .unsupported)
+            .accessibilityLabel(Text("PlantUML engine"))
+            .onChange(of: engine) { native.settingChanged() }
+            Text(description)
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text(state).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if case .downloading(let fraction) = native.status {
+                    ProgressView(value: fraction ?? 0).frame(width: 120)
+                        .accessibilityLabel(Text("Download progress"))
+                }
+                Spacer()
+                if case .failed = native.status {
+                    Button("Try Again") { native.startDownload() }
+                } else if native.status == .notDownloaded, engine == .native {
+                    Button("Download") { native.startDownload() }
+                }
+                if installedSize > 0 || native.status.isDownloading {
+                    Button("Remove Download") {
+                        native.remove()
+                        engine = .builtIn
+                        installedSize = native.installedSize
+                    }
+                    .accessibilityHint(Text("Removes the native engine and uses the built-in engine."))
+                }
+            }
+            if let reason = native.lastFallback, native.status == .ready {
+                Text("The last PlantUML diagram used the built-in engine: \(reason)")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onAppear { installedSize = native.installedSize }
+        .onChange(of: native.status) { installedSize = native.installedSize }
+    }
+
+    private var description: String {
+        guard native.status != .unsupported else { return String(localized: "The native engine needs a Mac with Apple Silicon. PlantUML diagrams use the built-in engine.") }
+        let size = ByteCountFormatter.string(fromByteCount: PlantUMLNativeRelease.installedSize, countStyle: .file)
+        return String(localized: "The native engine renders PlantUML diagrams much faster. Diagram Studio downloads it from PlantUML's GitHub page when a PlantUML diagram first renders (\(size)). Diagrams that read other files use the built-in engine.")
+    }
+
+    private var state: String {
+        switch native.status {
+        case .unsupported: return ""
+        case .notDownloaded: return String(localized: "Not downloaded.")
+        case .downloading(let fraction):
+            guard let fraction else { return String(localized: "Downloading…") }
+            return String(localized: "Downloading: \(fraction.formatted(.percent.precision(.fractionLength(0)))).")
+        case .ready:
+            return String(localized: "Ready. Uses \(ByteCountFormatter.string(fromByteCount: installedSize, countStyle: .file)).")
+        case .failed(let reason):
+            return String(localized: "PlantUML diagrams use the built-in engine. \(reason)")
+        }
+    }
+}
+
+extension PlantUMLNativeSupport.Status {
+    var isDownloading: Bool {
+        if case .downloading = self { return true }
+        return false
     }
 }

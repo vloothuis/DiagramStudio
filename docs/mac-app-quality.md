@@ -75,7 +75,7 @@ In September 2026, Simmons argued that stock macOS UI is no longer automatically
 - Render errors appear as editor diagnostics.
 - It sanitises SVG and uses a content security policy. pandoc runs in a hidden web view without network access and sees only the files that an export allows.
 - It caches renders.
-- PlantUML and Mermaid render in bundled web views. The app needs no engine download, no Java and no server process, and the renderers have no network access. PlantUML reads included files only from the document's folder.
+- PlantUML and Mermaid render in bundled web views. The app needs no Java and no server process, and the renderers have no network access. PlantUML reads included files only from the document's folder. On Apple Silicon, PlantUML renders by default with PlantUML's native image, which the app downloads once and runs in a `sandbox-exec` sandbox with its own Graphviz `dot`; the web view engine renders until then, and for diagrams that include local files.
 
 ### Gaps and risks
 
@@ -243,6 +243,17 @@ Each task is small enough for one branch. The order puts quick wins and foundati
    - Typing sends 40 keys, one every 150 ms. Each figure runs from the time stamp of the key event, which WebKit takes from the native event, to the layout after the editor handled the key. A page in a background window draws no frames, so the figure ends with a forced layout instead of a frame. Work on the app's main thread after the key, such as reading the changed Markdown, is not in it.
    - Memory is the footprint that Activity Monitor shows, summed over the app and the helper processes that macOS counts as its own. With ten windows the app had 27 helpers, and web content took 1.2 GB of the 1.54 GB. Each window has its own web content processes for its editor and preview, so memory grows by about 140 MB a window. Sharing processes between windows is the obvious way to cut this.
    - The ten windows are the two large documents, three PlantUML and three Mermaid diagrams, and two Markdown documents with two diagrams each.
+
+   The native PlantUML engine. `--engine native` or `--engine builtIn` sets the PlantUML engine for the launches of one run. In October 2026 both ran one after the other, with three launches each, at a load average of 9 to 15:
+
+   | Figure | Built-in | Native |
+   |---|---|---|
+   | Launch with a PlantUML file to its rendered diagram | 1.84 s (1.85 s) | 1.45 s (1.51 s) |
+   | First PlantUML diagram after its window appeared | 1.01 s (1.01 s) | 0.63 s (0.68 s) |
+   | Typing in a 400-line PlantUML file, median / 95th percentile | 45 ms / 163 ms | 41 ms / 134 ms |
+   | Memory with ten windows | 1.35 GB | 1.19 GB |
+
+   The native figure for the first diagram includes the start of the sandboxed process, about 0.2 s. The memory figure counts the native process among the other helpers, because macOS holds the app responsible for it; the spike measured about 126 MB for it, and the app keeps one for light and one for dark diagrams. With the native engine, the hidden PlantUML web page does not load, which saves its web content process. In an earlier native run, the engine parsed each reply on the main actor, and typing in the 400-line file took 54 ms at the median; the reply is now parsed off the main actor.
 
    The timing tests in `CraftedTextTests` no longer use fixed limits for the readers that read the whole text. They time each crafted input at one size and at four times that size, and expect the larger one to take at most ten times as long: linear growth gives four, backtracking 16 or more. Both sizes run at the same moment, so a busy machine slows both. A pair that does not fit runs again, up to three times, and the best times count. A reader that finishes the larger text within 50 ms passes without the comparison.
 18. **Sign, notarise and update.** Sign with a Developer ID and notarise in `build-app.sh`. Add Sparkle for updates. *Done when* a downloaded build opens without Gatekeeper warnings and finds updates.

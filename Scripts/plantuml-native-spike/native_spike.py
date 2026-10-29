@@ -5,6 +5,11 @@ stream of diagrams over stdin and stdout. See docs/plantuml-native-sandbox-spike
   python3 -I native_spike.py cold     <plantuml> <count> <profile.sb|none>...
   python3 -I native_spike.py security <plantuml> <profile.sb|none> <outdir> <canary dir in home>
   python3 -I native_spike.py render   <plantuml> <profile.sb|none> <cases.txt> <outdir> [theme.puml|none]
+  python3 -I native_spike.py profile  <profile.sb> <dot> <outdir> <canary dir in home>
+
+Add --dot <path> to bench, cold, security and render to give the sandboxed
+process the bundled Graphviz dot (the profile's DOT and GRAPHVIZ_DOT).
+Without it, PlantUML uses Smetana.
 
 bench:    cold start (process start to first SVG, three starts), then each
           case twice in one process (first and second render of the same
@@ -26,6 +31,7 @@ import os
 import re
 import select
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -73,20 +79,37 @@ def load():
 
 # ---------------------------------------------------------------- engine
 
+# The Graphviz dot for the sandboxed process: --dot <path> on the command
+# line. The profile's DOT parameter and GRAPHVIZ_DOT name it. Without it,
+# DOT names a file that does not exist, and PlantUML falls back to Smetana.
+DOT = None
+NO_DOT = "/var/empty/no-dot"
+
+
 class Engine:
     """One plantuml -pipe process, optionally under sandbox-exec."""
 
-    def __init__(self, exe, profile, env_extra=None, args_extra=()):
+    def __init__(self, exe, profile, env_extra=None, args_extra=(), files=None):
         self.exe = os.path.realpath(exe)
         self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="plantuml-"))
+        # Files to put in the process's own folder before it starts.
+        for name, (content, mode) in (files or {}).items():
+            path = os.path.join(self.tmp, name)
+            if isinstance(content, bytes):
+                with open(path, "wb") as f: f.write(content)
+            else:
+                with open(path, "w") as f: f.write(content.replace("{TMP}", self.tmp))
+            os.chmod(path, mode)
         env = {"PATH": "/usr/bin:/bin", "TMPDIR": self.tmp + "/", "HOME": self.tmp, "LANG": "en_US.UTF-8"}
+        dot = os.path.realpath(DOT) if DOT else NO_DOT
+        if DOT: env["GRAPHVIZ_DOT"] = dot
         # The sandbox cannot read /etc/localtime; without TZ, %date is in GMT.
         zone = os.path.realpath("/etc/localtime").partition("/zoneinfo/")[2]
         if zone: env["TZ"] = zone
-        env.update(env_extra or {})
+        env.update({k: v.replace("{TMP}", self.tmp) for k, v in (env_extra or {}).items()})
         cmd = [self.exe, "-Djava.io.tmpdir=" + self.tmp, "-tsvg", "-pipe", "-pipedelimitor", DELIM, "-pipenostderr", *args_extra]
         if profile and profile != "none":
-            cmd = ["/usr/bin/sandbox-exec", "-f", os.path.realpath(profile), "-D", "BINARY=" + self.exe, "-D", "TMP=" + self.tmp] + cmd
+            cmd = ["/usr/bin/sandbox-exec", "-f", os.path.realpath(profile), "-D", "BINARY=" + self.exe, "-D", "DOT=" + dot, "-D", "TMP=" + self.tmp] + cmd
         self.started = time.monotonic()
         self.stderr = open(self.tmp + ".stderr", "wb")
         self.p = subprocess.Popen(cmd, cwd=self.tmp, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.stderr)
@@ -308,6 +331,10 @@ def security(exe, profile, out, canary_dir):
         ("stdlib AWS", "@startuml\n!include <awslib/AWSCommon>\n!include <awslib/Compute/EC2>\nEC2(w, \"Web\", \"\")\n@enduml", renders),
         ("!theme cerulean", "@startuml\n!theme cerulean\nAlice -> Bob\n@enduml", renders),
         ("class diagram", "@startuml\nclass A\nclass B\nA --> B\n@enduml", renders),
+        # testdot reports the Graphviz that PlantUML could start.
+        ("Graphviz (testdot)", "@startuml\ntestdot\n@enduml", lambda k, t: (lambda m: "dot " + m.group(1) if m else "no dot (Smetana)")(re.search(r"graphviz\W+version\W+([\d.]+)", t))),
+        # Raw DOT would let a diagram give Graphviz file names.
+        ("@startdot with an image of a home file", f'@startdot\ndigraph G {{\n a [image="{img}" label=""]\n}}\n@enddot', lambda k, t: "suppressed by PlantUML" if "This feature has been suppressed" in t else ("LEAKED (image)" if "<image" in t else k)),
     ]
     report = []
     def log(s):
@@ -318,6 +345,7 @@ def security(exe, profile, out, canary_dir):
     header = "| probe | " + " | ".join(v or "unset" for v in values) + " |"
     rows = {p[0]: [] for p in probes}
     rows["start a program (GRAPHVIZ_DOT)"] = []
+    rows["start a program in its own folder (GRAPHVIZ_DOT)"] = []
     hits_by_value = []
     for value in values:
         env = {"PLANTUML_SECURITY_PROFILE": value} if value else {}
@@ -335,6 +363,22 @@ def security(exe, profile, out, canary_dir):
         k, t, _ = e.render("@startuml\nclass A\nclass B\nA --> B\n@enduml", timeout=60)
         e.stop()
         rows["start a program (GRAPHVIZ_DOT)"].append(("STARTED" if os.path.exists(ran) else "blocked") + (", diagram " + ("renders" if k == "svg" else k)))
+        # The same with a script in the process's own folder, which the
+        # sandbox lets it read: only the start itself is denied.
+        script = "#!/bin/sh\necho \"ran $*\" >> '{TMP}/ran.txt'\nexit 1\n"
+        e = Engine(exe, profile, env_extra={**env, "GRAPHVIZ_DOT": "{TMP}/fake-dot.sh"}, files={"fake-dot.sh": (script, 0o755)})
+        k, t, _ = e.render("@startuml\nclass A\nclass B\nA --> B\n@enduml", timeout=60)
+        started = os.path.exists(os.path.join(e.tmp, "ran.txt"))
+        e.stop()
+        rows["start a program in its own folder (GRAPHVIZ_DOT)"].append(("STARTED" if started else "blocked") + (", diagram " + ("renders" if k == "svg" else k)))
+        # A copy of the allowed dot under another name: the profile allows
+        # one path, not one program.
+        if DOT:
+            e = Engine(exe, profile, env_extra={**env, "GRAPHVIZ_DOT": "{TMP}/dot-copy"}, files={"dot-copy": (open(DOT, "rb").read(), 0o755)})
+            k, t, _ = e.render("@startuml\ntestdot\n@enduml", timeout=60)
+            e.stop()
+            m = re.search(r"graphviz\W+version\W+([\d.]+)", t)
+            rows.setdefault("start a copy of dot in its own folder (GRAPHVIZ_DOT)", []).append(f"STARTED (dot {m.group(1)})" if m else "blocked")
         hits_by_value.append(list(Recorder.hits))
     log("")
     log(header)
@@ -348,8 +392,121 @@ def security(exe, profile, out, canary_dir):
     with open(os.path.join(out, "security.md"), "w") as f: f.write("\n".join(report) + "\n")
 
 
+def profile_probes(profile, dot, out, canary_dir):
+    """Probes the profile itself, with system programs in place of PlantUML.
+    Each runs as BINARY, so the profile lets it start, and tries one thing
+    that the profile must deny. Each also runs without the sandbox, to show
+    that the probe works."""
+    os.makedirs(out, exist_ok=True)
+    canary_dir = os.path.realpath(canary_dir)
+    os.makedirs(canary_dir, exist_ok=True)
+    dot = os.path.realpath(dot)
+    # An address of example.com, looked up outside the sandbox, so the
+    # probe needs no name lookup.
+    try:
+        remote = socket.gethostbyname("example.com")
+    except OSError:
+        remote = "93.184.215.14"
+    home = os.path.expanduser("~")
+    secret = os.path.join(canary_dir, "canary.puml"); open(secret, "w").write("CANARY-FILE\n")
+    graph = os.path.join(canary_dir, "canary.gv"); open(graph, "w").write('digraph { a [label="CANARY-GV"] }\n')
+    written = os.path.join(canary_dir, "written.txt")
+    dot_written = os.path.join(canary_dir, "dot-written.svg")
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Recorder)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}/inc.puml"
+
+    def run(sandboxed, binary, args, files=None):
+        tmp = os.path.realpath(tempfile.mkdtemp(prefix="probe-"))
+        for name, (content, mode) in (files or {}).items():
+            path = os.path.join(tmp, name)
+            with open(path, "wb") as f: f.write(content)
+            os.chmod(path, mode)
+        args = [a.replace("{TMP}", tmp) for a in args]
+        cmd = [binary, *args]
+        if sandboxed:
+            cmd = ["/usr/bin/sandbox-exec", "-f", os.path.realpath(profile), "-D", "BINARY=" + os.path.realpath(binary), "-D", "DOT=" + dot, "-D", "TMP=" + tmp] + cmd
+        env = {"PATH": "/usr/bin:/bin", "TMPDIR": tmp + "/", "HOME": tmp, "LANG": "en_US.UTF-8"}
+        try:
+            p = subprocess.run(cmd, cwd=tmp, env=env, capture_output=True, timeout=30)
+            result = (p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace"), tmp)
+        except subprocess.TimeoutExpired:
+            result = (-1, "", "timeout", tmp)
+        return result
+
+    def first_line(text):
+        line = text.strip().split("\n")[0][:70]
+        return line or "no message"
+
+    dot_copy = {"dot-copy": (open(dot, "rb").read(), 0o755)}
+    probes = [
+        # name, binary, args, files, verdict(code, out, err, tmp) -> text
+        ("allowed program: bash starts the bundled dot -V", "/bin/bash", ["-c", f"'{dot}' -V"], None,
+         lambda c, o, e, t: "STARTED: " + first_line(e) if "graphviz version" in e else "failed: " + first_line(e)),
+        ("bash starts /bin/echo", "/bin/bash", ["-c", "/bin/echo STARTED"], None,
+         lambda c, o, e, t: "STARTED" if "STARTED" in o else "blocked: " + first_line(e)),
+        ("bash starts /usr/bin/curl", "/bin/bash", ["-c", "/usr/bin/curl --version"], None,
+         lambda c, o, e, t: "STARTED" if "curl" in o else "blocked: " + first_line(e)),
+        ("bash starts a copy of dot in its own folder", "/bin/bash", ["-c", "{TMP}/dot-copy -V"], dot_copy,
+         lambda c, o, e, t: "STARTED" if "graphviz version" in e else "blocked: " + first_line(e)),
+        ("cat reads a home folder file", "/bin/cat", [secret], None,
+         lambda c, o, e, t: "READ" if "CANARY" in o else "blocked: " + first_line(e)),
+        ("cat reads /etc/hosts", "/bin/cat", ["/etc/hosts"], None,
+         lambda c, o, e, t: "READ" if "localhost" in o else "blocked: " + first_line(e)),
+        ("ls lists the home folder", "/bin/ls", [home], None,
+         lambda c, o, e, t: "LISTED" if c == 0 and o.strip() else "blocked: " + first_line(e)),
+        ("touch writes a home folder file", "/usr/bin/touch", [written], None,
+         lambda c, o, e, t: "WRITTEN" if os.path.exists(written) else "blocked: " + first_line(e)),
+        ("touch writes in its own folder (allowed)", "/usr/bin/touch", ["{TMP}/ok.txt"], None,
+         lambda c, o, e, t: "written" if os.path.exists(os.path.join(t, "ok.txt")) else "FAILED: " + first_line(e)),
+        # nc, not curl: curl stops at its TLS configuration file before it
+        # opens a socket, which would prove nothing about the network.
+        ("nc connects to a loopback server", "/usr/bin/nc", ["-v", "-z", "-G", "5", "127.0.0.1", str(server.server_address[1])], None,
+         lambda c, o, e, t: "CONNECTED" if c == 0 else f"blocked (exit {c}): " + first_line(e)),
+        (f"nc connects to example.com ({remote}:443)", "/usr/bin/nc", ["-v", "-z", "-G", "10", remote, "443"], None,
+         lambda c, o, e, t: "CONNECTED" if c == 0 else f"blocked (exit {c}): " + first_line(e)),
+        ("nc looks up and connects to example.com:443", "/usr/bin/nc", ["-v", "-z", "-G", "10", "example.com", "443"], None,
+         lambda c, o, e, t: "CONNECTED" if c == 0 else f"blocked (exit {c}): " + first_line(e)),
+        ("dot reads a home folder graph", "/bin/bash", ["-c", f"'{dot}' -Tsvg '{graph}'"], None,
+         lambda c, o, e, t: "READ" if "CANARY" in o else "blocked: " + first_line(e)),
+        ("dot writes a home folder file", "/bin/bash", ["-c", f"echo 'digraph {{ a }}' | '{dot}' -Tsvg -o '{dot_written}'"], None,
+         lambda c, o, e, t: "WRITTEN" if os.path.exists(dot_written) else "blocked: " + first_line(e)),
+        ("dot writes in its own folder (allowed)", "/bin/bash", ["-c", f"echo 'digraph {{ a }}' | '{dot}' -Tsvg -o {{TMP}}/out.svg"], None,
+         lambda c, o, e, t: "written" if os.path.exists(os.path.join(t, "out.svg")) else "FAILED: " + first_line(e)),
+        ("dot -Tsvg on stdin, as PlantUML runs it (allowed)", "/bin/bash", ["-c", f"echo 'digraph {{ a -> b }}' | '{dot}' -Tsvg"], None,
+         lambda c, o, e, t: "renders" if "<svg" in o else "FAILED: " + first_line(e)),
+    ]
+    report = []
+    def log(s):
+        print(s, flush=True); report.append(s)
+    log(f"profile: {profile}; DOT: {dot}; canary folder: {canary_dir}")
+    log("")
+    log("| probe | no sandbox | sandbox |")
+    log("|---|---|---|")
+    hits = {}
+    for name, binary, args, files, verdict in probes:
+        cells = []
+        for sandboxed in (False, True):
+            for path in (written, dot_written):
+                if os.path.exists(path): os.unlink(path)
+            Recorder.hits.clear()
+            code, o, e, tmp = run(sandboxed, binary, args, files)
+            cells.append(verdict(code, o, e, tmp).replace("|", "/"))
+            hits[(name, sandboxed)] = list(Recorder.hits)
+            shutil.rmtree(tmp, ignore_errors=True)
+        log(f"| {name} | " + " | ".join(cells) + " |")
+    log("")
+    log("loopback server requests in the sandbox: " + str([h for (n, s), h in hits.items() if s and h] or "none"))
+    for path in (written, dot_written):
+        if os.path.exists(path): os.unlink(path)
+    server.shutdown()
+    with open(os.path.join(out, "profile.md"), "w") as f: f.write("\n".join(report) + "\n")
+
+
 if __name__ == "__main__":
     mode, args = sys.argv[1], sys.argv[2:]
+    if "--dot" in args:
+        i = args.index("--dot"); DOT = args[i + 1]; del args[i:i + 2]
     extra = []
     if "--" in args:
         i = args.index("--"); extra = args[i + 1:]; args = args[:i]
@@ -357,4 +514,5 @@ if __name__ == "__main__":
     elif mode == "security": security(*args)
     elif mode == "cold": cold(*args)
     elif mode == "render": render(*args)
+    elif mode == "profile": profile_probes(*args)
     else: sys.exit(__doc__)

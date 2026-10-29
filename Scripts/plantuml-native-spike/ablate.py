@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import native_spike as n  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROFILE = open(os.path.join(HERE, "plantuml-native.sb")).read()
+PROFILE = open(os.path.join(HERE, "../../Sources/DiagramStudioCore/Resources/PlantUMLNative/plantuml-native.sb")).read()
 
 # Each entry: a label and the exact text to remove from the profile.
 RULES = [

@@ -70,6 +70,23 @@ struct ThirdPartyNoticesTests {
         #expect(notices.allSatisfy { $0.folders.contains("Mermaid") || $0.folders.isEmpty })
     }
 
+    /// The bundled dot shows only when the app contains it. The native
+    /// image is downloaded, not bundled, and says so.
+    @Test func listsTheBundledDotAndTheDownloadedPlantUML() throws {
+        let contents = FileManager.default.temporaryDirectory.appendingPathComponent("contents-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: contents) }
+        #expect(try !ThirdPartyNotices.load(contents: contents).contains { $0.name == "Graphviz dot" })
+        try FileManager.default.createDirectory(at: contents.appendingPathComponent("Helpers"), withIntermediateDirectories: true)
+        try Data().write(to: contents.appendingPathComponent("Helpers/dot"))
+        let notices = try ThirdPartyNotices.load(contents: contents)
+        let dot = try #require(notices.first { $0.name == "Graphviz dot" })
+        #expect(dot.bundled && dot.license == "EPL-1.0" && dot.version == PlantUMLNativeEngine.graphvizVersion && dot.group == "PlantUML")
+        let plantUML = try #require(notices.first { $0.name == "PlantUML native image" })
+        #expect(!plantUML.bundled && plantUML.license.hasPrefix("GPL") && plantUML.version == PlantUMLNativeRelease.version)
+        #expect(plantUML.note?.contains("does not include") == true)
+        #expect(plantUML.licenseText.contains("GNU GENERAL PUBLIC LICENSE"))
+    }
+
     @Test func searchMatchesNamesLicencesAndUses() {
         #expect(ThirdPartyNotices.filter(notices, query: "").count == notices.count)
         #expect(ThirdPartyNotices.filter(notices, query: "  GRAPHVIZ ").map(\.name) == ["Graphviz"])

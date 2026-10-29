@@ -19,6 +19,28 @@
    "note": "Graphviz is included in object code form: Viz.js compiles it to WebAssembly in viz-global.js. Its source code is available from {sourceURL}, https://gitlab.com/graphviz/graphviz/-/tree/14.1.1 and https://graphviz.org/download/source/. Any provisions of the license of Diagram Studio that differ from the Eclipse Public License are offered by Diagram Studio alone and not by the Graphviz contributors."
   },
   {
+   "name": "Graphviz dot",
+   "version": "16.1.0",
+   "license": "EPL-1.0",
+   "copyright": "Copyright (c) 2011 AT&T Intellectual Property and the Graphviz authors",
+   "url": "https://graphviz.org",
+   "licenseFile": "graphviz.txt",
+   "program": "Helpers/dot",
+   "use": "PlantUML",
+   "note": "The dot program of Graphviz is included in object code form, in Contents/Helpers of the app on Apple Silicon. Scripts/build-graphviz.sh builds it from the Graphviz 16.1.0 release without changes, and the native PlantUML engine runs it to lay out diagrams. Its source code is available from {sourceURL}, https://gitlab.com/graphviz/graphviz/-/tree/16.1.0 and https://graphviz.org/download/source/. Any provisions of the license of Diagram Studio that differ from the Eclipse Public License are offered by Diagram Studio alone and not by the Graphviz contributors."
+  },
+  {
+   "name": "PlantUML native image",
+   "version": "1.2026.9",
+   "license": "GPL-3.0-or-later",
+   "copyright": "Copyright (C) 2009-2026 Arnaud Roques",
+   "url": "https://github.com/plantuml/plantuml/releases/tag/v1.2026.9",
+   "licenseFile": "plantuml-native.txt",
+   "bundled": false,
+   "use": "PlantUML",
+   "note": "The app does not include this program. On a Mac with Apple Silicon, it downloads native-plantuml-macos-arm64-1.2026.9.zip from PlantUML's GitHub release the first time it draws a PlantUML diagram, unless you choose the built-in engine in Settings. It checks the download against a SHA-256 digest in the app, and runs the program unchanged, as a separate process in a sandbox. Settings can remove it. Its source code is at https://github.com/plantuml/plantuml/tree/v1.2026.9."
+  },
+  {
    "name": "Expat",
    "version": "2.7.3",
    "license": "MIT",
@@ -90,7 +112,8 @@
   {
    "name": "PlantUML",
    "main": "@plantuml/core",
-   "summary": "PlantUML draws PlantUML diagrams. The app contains its official JavaScript build, Graphviz compiled to WebAssembly by Viz.js, Smetana, and the standard library, themes and icons.",
+   "summary": "PlantUML draws PlantUML diagrams. The app contains its official JavaScript build, Graphviz compiled to WebAssembly by Viz.js, Smetana, and the standard library, themes and icons. On Apple Silicon it also contains the Graphviz dot program, and it downloads PlantUML's native image, which it does not contain.",
+   "packages": ["Graphviz dot", "PlantUML native image"],
    "folders": ["PlantUML"]
   },
   {

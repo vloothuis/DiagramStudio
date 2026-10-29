@@ -37,8 +37,15 @@ package struct QuickLookRenderer {
             // Includes are not served, so a diagram that needs them shows
             // its source with a note, and the other diagrams still render.
             if PlantUMLEngine.readsFiles(source) { return .failed(Self.readsFiles) }
-            if PlantUMLEngine.isCacheable(source), let data = cache?.data(for: PlantUMLEngine.cacheKey(source, format: "svg", appearance: appearance, theme: theme)) {
-                return .svg(String(decoding: data, as: UTF8.self))
+            // The app's result from either engine, the native one first,
+            // which the app uses by default on Apple Silicon.
+            if PlantUMLEngine.isCacheable(source) {
+                let native = PlantUMLNativeEngine.identity(version: PlantUMLNativeRelease.version, hasDot: true)
+                for engine in [native, PlantUMLEngine.identity] {
+                    if let data = cache?.data(for: PlantUMLEngine.cacheKey(source, format: "svg", appearance: appearance, theme: theme, engine: engine)) {
+                        return .svg(String(decoding: data, as: UTF8.self))
+                    }
+                }
             }
             return await rendered { try await plantUML.svg(for: source, appearance: appearance, theme: theme, folder: nil) }
         case "mermaid":

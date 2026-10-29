@@ -582,7 +582,7 @@ final class DebugControlServer {
             }
             let window = settingsWindow ?? NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 520, height: 520), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            if settingsWindow == nil { window.contentView = NSHostingView(rootView: SettingsView().frame(width: 520, height: 520)) }
+            if settingsWindow == nil { window.contentView = NSHostingView(rootView: SettingsView().frame(width: 520, height: 660)) }
             settingsWindow = window
             window.contentView?.layoutSubtreeIfNeeded()
             func popUps(in view: NSView) -> [NSPopUpButton] { (view as? NSPopUpButton).map { [$0] } ?? view.subviews.flatMap(popUps) }

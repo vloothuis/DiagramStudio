@@ -19,7 +19,12 @@
 # median, because other work on the machine slows single runs. It quits only
 # the copies of the app that it launched. Run it from the repository root:
 #
-#   Scripts/measure-performance.sh [--runs N] [--no-build]
+#   Scripts/measure-performance.sh [--runs N] [--no-build] [--engine native|builtIn]
+#
+# --engine sets the PlantUML engine for these launches only, as a launch
+# argument; the setting in Settings stays as it is. The native engine
+# renders only when it is downloaded, so download it once in Settings of
+# the debug app first.
 #
 # It exits with status 1 when a step fails, not when a figure misses its
 # target, so a busy machine does not fail it.
@@ -27,11 +32,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 runs=3
 build=true
+engine=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --runs) runs="$2"; shift ;;
     --no-build) build=false ;;
-    *) echo "Usage: $0 [--runs N] [--no-build]" >&2; exit 2 ;;
+    --engine) engine=(-plantUMLEngine "$2"); shift ;;
+    *) echo "Usage: $0 [--runs N] [--no-build] [--engine native|builtIn]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -99,7 +106,7 @@ report() {
 # keeps windows from earlier runs closed. Files given open at launch.
 launch() {
   rm -f "$work/port"
-  "$executable" -ApplePersistenceIgnoreState YES "$@" 2>>"$work/log" &
+  "$executable" -ApplePersistenceIgnoreState YES ${engine[@]+"${engine[@]}"} "$@" 2>>"$work/log" &
   pid=$!
   disown
   wait_for 60 sh -c "test -s '$work/port' && echo started" >/dev/null || fail "the server did not start"

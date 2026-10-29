@@ -276,9 +276,15 @@ for (const file of shipped.filter((file) => /^PlantUML\/[^/]+\.min\.js$/.test(fi
   }, 'PlantUML')
   covered.add(file)
 }
+// A component can also be a program outside the resources, such as
+// Helpers/dot, which `program` names relative to the app's Contents folder,
+// or a program that the app downloads, with `bundled: false`. Neither has
+// files in the resources, so `use` names the resource folder whose use they
+// share: the window lists them only when that folder ships. The app also
+// checks that `program` is in the bundle.
 for (const component of config.components) {
   const files = (component.files ?? []).filter((file) => shipped.includes(file))
-  if (component.bundled !== false && !files.length) continue
+  if (component.bundled !== false && !component.program && !files.length) continue
   for (const file of files) covered.add(file)
   add(component.name, {
     version: component.version,
@@ -287,15 +293,21 @@ for (const component of config.components) {
     copyright: component.copyright ?? (component.licenseFile && copyrightLines(readLicense(component.licenseFile))) ?? '',
     note: component.note,
     bundled: component.bundled,
+    program: component.program,
     licenseText: component.licenseFile ? readLicense(component.licenseFile) : '',
   }, null)
+  if (component.use) {
+    components.get(component.name).uses.add(uses[component.use])
+    components.get(component.name).folders.add(component.use)
+  }
   for (const file of files) {
     components.get(component.name).uses.add(uses[file.split('/')[0]])
     components.get(component.name).folders.add(file.split('/')[0])
   }
 }
 
-for (const file of shipped.filter((file) => !covered.has(file))) {
+// The diagram themes are the app's own, built by Scripts/theme-mockups.
+for (const file of shipped.filter((file) => !covered.has(file) && !file.startsWith('Themes/'))) {
   errors.push(`${file} has no known source. Add it to notices/build.js or to a component in notices/components.json.`)
 }
 const notices = [...components.values()].map((component) => ({
@@ -308,6 +320,7 @@ const notices = [...components.values()].map((component) => ({
   folders: [...component.folders].sort(),
   ...(component.note ? { note: component.note.replaceAll('{sourceURL}', config.sourceURL) } : {}),
   bundled: component.bundled !== false,
+  ...(component.program ? { program: component.program } : {}),
   group: groupOf(component.name, [...component.folders])?.name,
   licenseText: component.licenseText,
 })).sort((a, b) => sortKey(a.name).localeCompare(sortKey(b.name), 'en') || a.name.localeCompare(b.name, 'en'))

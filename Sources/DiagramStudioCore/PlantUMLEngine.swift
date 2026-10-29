@@ -50,9 +50,11 @@ package final class PlantUMLEngine: NSObject, WKNavigationDelegate {
     }()
 
     /// The key of a render in `RenderCache`. The Quick Look preview reads
-    /// the app's results with it.
-    package nonisolated static func cacheKey(_ source: String, format: String, appearance: DiagramAppearance, theme: DiagramTheme) -> RenderCache.Key {
-        RenderCache.Key(renderer: "plantuml", format: format, engine: identity, appearance: appearance, theme: theme.identity, source: source)
+    /// the app's results with it. `engine` identifies the engine that
+    /// renders: this one by default, or `PlantUMLNativeEngine.identity`,
+    /// whose results differ a little.
+    package nonisolated static func cacheKey(_ source: String, format: String, appearance: DiagramAppearance, theme: DiagramTheme, engine: String = identity) -> RenderCache.Key {
+        RenderCache.Key(renderer: "plantuml", format: format, engine: engine, appearance: appearance, theme: theme.identity, source: source)
     }
 
     /// Sources that read files, the clock, chance or the environment can
