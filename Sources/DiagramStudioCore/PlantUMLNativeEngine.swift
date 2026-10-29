@@ -102,7 +102,7 @@ package final class PlantUMLNativeEngine {
         // Line breaks first, so the theme's line numbers match PlantUML's.
         let themed = theme.applied(toPlantUML: Self.normalizedLineBreaks(source))
         let request = Self.frame(themed.text)
-        return try await serially {
+        let reply = try await serially {
             let process = try self.process(for: appearance)
             let reply: String
             do {
@@ -116,8 +116,12 @@ package final class PlantUMLNativeEngine {
                 throw Unavailable(message: String(localized: "The native PlantUML engine stopped: \(reason)"))
             }
             if process.renders >= self.rendersPerProcess { self.stop(appearance, force: false) }
-            return try Self.result(of: reply, request: request, sourceLine: themed.sourceLine)
+            return reply
         }
+        // Off the main actor: a large diagram's SVG takes a while to check.
+        return try await Task.detached(priority: .userInitiated) {
+            try Self.result(of: reply, request: request, sourceLine: themed.sourceLine)
+        }.value
     }
 
     /// Stops the processes. The next render starts a new one.
