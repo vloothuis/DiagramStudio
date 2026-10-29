@@ -106,11 +106,11 @@ enum ScriptFolder {
 
     /// The folder of checkers in a scripts folder, which is not a submenu
     /// of text filters. See CheckerScripts.swift.
-    static let checkersFolderName = "Checkers"
+    static let checkersFolderName = "Checkers" // Not localised: folder name
     /// The folder of example checkers in the built-in Checkers folder. The
     /// examples are not built-in checkers; Copy Built-in Scripts to Folder
     /// copies them.
-    static let examplesFolderName = "Examples"
+    static let examplesFolderName = "Examples" // Not localised: folder name
 
     /// The menu entries for the files and folders in `folder`, in menu
     /// order. Hidden files, empty folders and the folders named in

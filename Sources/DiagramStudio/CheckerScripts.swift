@@ -23,7 +23,7 @@ enum FindingSeverity: String, Equatable {
     /// and `note`, and the names that Vale and other tools use.
     init?(word: String) {
         switch word.lowercased() {
-        case "error", "fatal error", "fatal": self = .error
+        case "error", "fatal error", "fatal": self = .error // Not localised: output of tools
         case "warning", "warn": self = .warning
         case "note", "info", "information", "suggestion", "hint": self = .note
         default: return nil

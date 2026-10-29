@@ -4,6 +4,16 @@
     "%@": {
       "shouldTranslate": false
     },
+    "%@ From %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ From %2$@."
+          }
+        }
+      }
+    },
     "%@ and %@": {
       "localizations": {
         "en": {
@@ -193,6 +203,7 @@
     },
     "A Markdown, PlantUML or Mermaid file.": {},
     "A PlantUML or Mermaid file. It is used instead of the text.": {},
+    "Abbreviations": {},
     "Acknowledgements": {},
     "Acknowledgements Unavailable": {},
     "Acknowledgements…": {},
@@ -209,12 +220,14 @@
     "Block quote": {},
     "Bold": {},
     "Built-in": {},
+    "Built-in Checkers": {},
     "Built-in Scripts": {},
     "Bulleted List": {},
     "Bulleted list": {},
     "C4 diagram": {},
     "Cancel": {},
     "Check the highlighted diagram source.": {},
+    "Checkers": {},
     "Choose a PlantUML, Mermaid or Markdown file.": {},
     "Choose the engine that renders the diagram": {},
     "Classic": {},
@@ -262,6 +275,14 @@
     "Could not load the PlantUML renderer: %@": {},
     "Could not print: %@": {},
     "Could not render the diagram. Open it in Diagram Studio to see the problem.": {},
+    "Difficult Words": {},
+    "Em Dashes": {},
+    "Long Sentences": {},
+    "Next Finding": {},
+    "No findings": {},
+    "Open Checkers Folder": {},
+    "Passive Voice": {},
+    "Previous Finding": {},
     "could not send the diagram": {},
     "Could not share the diagram: %@": {},
     "Could not share the document: %@": {},

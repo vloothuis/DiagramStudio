@@ -13,7 +13,7 @@ package enum BuiltInScripts {
     /// The folder with the built-in checkers, and their examples in its
     /// `Examples` folder.
     package static var checkersFolder: URL? {
-        folder?.appendingPathComponent("Checkers", isDirectory: true)
+        folder?.appendingPathComponent("Checkers", isDirectory: true) // Not localised: folder name
     }
 
     /// The shell that runs them. They run with it, so they need not be

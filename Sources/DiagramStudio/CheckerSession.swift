@@ -207,16 +207,16 @@ final class CheckerSession: ObservableObject {
         case .finished(let result):
             let outcome = CheckerOutcome.evaluate(result.exit, output: result.output, error: result.error)
             if let message = outcome.logMessage {
-                Self.log.error("The checker \(checker.name, privacy: .public) failed: \(message, privacy: .public)")
+                Self.log.error("The checker \(checker.name, privacy: .public) failed: \(message, privacy: .public)") // Not localised: log
             }
             return outcome.findings
         case .timedOut:
-            Self.log.info("The checker \(checker.name, privacy: .public) took longer than \(Self.timeout, privacy: .public), so it was stopped.")
+            Self.log.info("The checker \(checker.name, privacy: .public) took longer than \(Self.timeout, privacy: .public), so it was stopped.") // Not localised: log
             return nil
         case .cancelled:
             return nil
         case .failed(let message):
-            Self.log.error("The checker \(checker.name, privacy: .public) could not run: \(message, privacy: .public)")
+            Self.log.error("The checker \(checker.name, privacy: .public) could not run: \(message, privacy: .public)") // Not localised: log
             return nil
         }
     }
