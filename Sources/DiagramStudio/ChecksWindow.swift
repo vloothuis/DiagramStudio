@@ -24,7 +24,10 @@ struct ChecksWindow: View {
     @ObservedObject private var scripts = ScriptLibrary.shared
     @State private var selection: Source? = .style(BuiltInVale.styleName)
     @State private var problem: String?
-
+    /// The rule that the rule editor shows.
+    @State private var editing: RuleEditing?
+    /// The name that a sheet asks for: of a new style or a profile.
+    @State private var naming: NameRequest?
 
     var body: some View {
         NavigationSplitView {
@@ -33,6 +36,7 @@ struct ChecksWindow: View {
         } detail: {
             VStack(spacing: 0) {
                 if !checks.checkDocument { offNotice }
+                if !checks.canEdit { builtInProfileNotice }
                 detail
             }
         }
@@ -42,6 +46,7 @@ struct ChecksWindow: View {
                     .toggleStyle(.switch)
                     .help("Check the text of documents as you type. The same as Scripts > Check Document.")
             }
+            ToolbarItem(placement: .navigation) { profileMenu }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("Import\u{2026}", systemImage: "square.and.arrow.down") { importStyle() }
                     .help("Add a Vale style from a folder or a zip file.")
@@ -50,6 +55,14 @@ struct ChecksWindow: View {
                 Button("Help", systemImage: "questionmark.circle") { ChecksHelp.open() }
                     .help("Open the Help page about checks.")
             }
+        }
+        .sheet(item: $editing) { editing in
+            RuleEditor(editing: editing) { draft in
+                try checks.saveRule(draft, in: editing.style, replacing: editing.rule?.name)
+            }
+        }
+        .sheet(item: $naming) { request in
+            NameSheet(request: request)
         }
         .alert("The checks could not change", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("OK") { problem = nil }
@@ -77,22 +90,24 @@ struct ChecksWindow: View {
             Section("Built-in") {
                 if let style = checks.builtInStyle {
                     SourceRow(title: ChecksText.builtInTitle, subtitle: ChecksText.details(of: style, settings: checks.settings),
-                              isOn: Binding(get: { checks.settings.isEnabled(style) }, set: { checks.setEnabled(style, $0) }))
+                              isOn: Binding(get: { checks.settings.isEnabled(style) }, set: { checks.setEnabled(style, $0) }), isEditable: checks.canEdit)
                         .tag(Source.style(style.name))
                 }
             }
             Section("Vale Styles") {
                 ForEach(checks.userStyles) { style in
                     SourceRow(title: style.name, subtitle: ChecksText.details(of: style, settings: checks.settings),
-                              isOn: Binding(get: { checks.settings.isEnabled(style) }, set: { checks.setEnabled(style, $0) }))
+                              isOn: Binding(get: { checks.settings.isEnabled(style) }, set: { checks.setEnabled(style, $0) }), isEditable: checks.canEdit)
                         .tag(Source.style(style.name))
                         .contextMenu {
+                            Button("New Rule\u{2026}") { newRule(in: style) }
+                            Divider()
                             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([style.folder]) }
                             Button("Move to Trash") { remove(style) }
                         }
                 }
                 if checks.userStyles.isEmpty {
-                    Text("Import a Vale style to add it here.")
+                    Text("Make a new style or import a Vale style to add it here.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -117,6 +132,10 @@ struct ChecksWindow: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack(spacing: 8) {
                 Menu {
+                    Button("New Style\u{2026}") { newStyle() }
+                    Button("New Rule\u{2026}") { if let style = selectedUserStyle { newRule(in: style) } }
+                        .disabled(selectedUserStyle == nil)
+                    Divider()
                     Button("New Script") { newScript() }
                     Button("Import Style\u{2026}") { importStyle() }
                     Divider()
@@ -127,7 +146,7 @@ struct ChecksWindow: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("Add a checker script or a Vale style.")
+                .help("Add a style, a rule, a checker script or a Vale style from a file.")
                 Button("Remove", systemImage: "minus") {
                     if let style = selectedUserStyle { remove(style) }
                 }
@@ -153,7 +172,7 @@ struct ChecksWindow: View {
         switch selection {
         case .style(let name):
             if let style = checks.allStyles.first(where: { $0.name == name }) {
-                StyleDetail(style: style, checks: checks)
+                StyleDetail(style: style, checks: checks, actions: ruleActions)
             } else {
                 ContentUnavailableView("No Selection", systemImage: "checklist")
             }
@@ -180,6 +199,137 @@ struct ChecksWindow: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(.quaternary.opacity(0.5))
+    }
+
+    /// A profile that comes with the app cannot change.
+    private var builtInProfileNotice: some View {
+        HStack {
+            Image(systemName: "lock")
+                .accessibilityHidden(true)
+            Text("The profile \(checks.editedProfile.name) comes with Diagram Studio and cannot change. Duplicate it to change its settings.")
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button("Duplicate") { duplicateProfile() }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.quaternary.opacity(0.5))
+        .accessibilityElement(children: .contain)
+    }
+
+    // MARK: Profiles
+
+    /// The profile that the window shows and changes, and the commands for
+    /// profiles.
+    private var profileMenu: some View {
+        Menu {
+            Picker("Profile", selection: $checks.editedProfileID) {
+                ForEach(checks.profiles) { profile in
+                    Text(profile.id == checks.defaultProfile.id ? String(localized: "\(profile.name) (Default)") : profile.name).tag(profile.id)
+                }
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Button("New Profile\u{2026}") {
+                ask(String(localized: "New Profile"), initial: checks.unusedProfileName(String(localized: "Profile"))) { name in
+                    try checks.newProfile(named: name)
+                }
+            }
+            Button("Duplicate Profile") { duplicateProfile() }
+            Button("Rename Profile\u{2026}") {
+                let profile = checks.editedProfile
+                ask(String(localized: "Rename Profile"), initial: profile.name) { name in try checks.rename(profile, to: name) }
+            }
+            .disabled(!checks.canEdit)
+            Button("Use for All Documents") { checks.setDefault(checks.editedProfile) }
+                .disabled(checks.editedProfile.id == checks.defaultProfile.id)
+            Divider()
+            Button("Delete Profile\u{2026}") { deleteProfile() }
+                .disabled(!checks.canEdit)
+        } label: {
+            Label(String(localized: "Profile: \(checks.editedProfile.name)"), systemImage: "slider.horizontal.3")
+                .labelStyle(.titleAndIcon)
+        }
+        .help("The profile that this window shows. The default profile checks all documents, unless a document names another in its front matter with checks: and the profile’s name.")
+        .accessibilityLabel(String(localized: "Profile: \(checks.editedProfile.name)"))
+    }
+
+    private func duplicateProfile() {
+        do { _ = try checks.duplicate(checks.editedProfile) } catch { problem = error.localizedDescription }
+    }
+
+    private func deleteProfile() {
+        let profile = checks.editedProfile
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Delete the profile \(profile.name)?")
+        alert.informativeText = String(localized: "Documents that name it in their front matter use the default profile instead.")
+        alert.addButton(withTitle: String(localized: "Delete"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        checks.delete(profile)
+    }
+
+    private func ask(_ title: String, message: String = "", initial: String = "", commit: @escaping (String) throws -> Void) {
+        naming = NameRequest(title: title, message: message, initial: initial, commit: commit)
+    }
+
+    // MARK: Styles and rules
+
+    private var ruleActions: StyleDetail.Actions {
+        StyleDetail.Actions(
+            newRule: { newRule(in: $0) },
+            edit: { edit($0) },
+            duplicate: { rule, style in
+                if let style { duplicate(rule, into: style) } else {
+                    ask(String(localized: "New Style"), message: String(localized: "The copy of \(rule.name) goes into a new style of yours.")) { name in
+                        try checks.newStyle(named: name)
+                        if let style = checks.userStyles.first(where: { $0.name == name }) { duplicate(rule, into: style) }
+                    }
+                }
+            },
+            delete: { delete($0) })
+    }
+
+    private func newStyle() {
+        ask(String(localized: "New Style"), message: String(localized: "A style holds rules. Its name has only letters, digits, “-” and “_”.")) { name in
+            try checks.newStyle(named: name)
+            selection = .style(name)
+        }
+    }
+
+    private func newRule(in style: ValeStyle) {
+        selection = .style(style.name)
+        editing = RuleEditing(style: style, rule: nil, draft: ValeRuleDraft())
+    }
+
+    /// Opens a user's rule in the form, or in a text editor when the form
+    /// cannot read it.
+    private func edit(_ rule: ValeRule) {
+        guard let style = checks.userStyles.first(where: { $0.name == rule.style }) else { return }
+        if let text = try? String(contentsOf: rule.file, encoding: .utf8), let draft = ValeRuleDraft.read(text, name: rule.name) {
+            editing = RuleEditing(style: style, rule: rule, draft: draft)
+        } else {
+            RuleFiles.openInTextEditor(rule.file)
+        }
+    }
+
+    private func duplicate(_ rule: ValeRule, into style: ValeStyle) {
+        do {
+            try checks.duplicate(rule, into: style)
+            selection = .style(style.name)
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    private func delete(_ rule: ValeRule) {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Move the rule \(rule.name) to the Trash?")
+        alert.informativeText = String(localized: "Its settings go too. You can put the file back from the Trash.")
+        alert.addButton(withTitle: String(localized: "Move to Trash"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do { try checks.deleteRule(rule) } catch { problem = error.localizedDescription }
     }
 
     // MARK: Actions
@@ -284,6 +434,8 @@ private struct SourceRow: View {
     let title: String
     let subtitle: String
     @Binding var isOn: Bool
+    /// False in a profile that comes with the app.
+    var isEditable = true
 
     var body: some View {
         HStack {
@@ -298,16 +450,86 @@ private struct SourceRow: View {
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .labelsHidden()
+                .disabled(!isEditable)
         }
         .accessibilityElement(children: .combine)
     }
 }
 
-/// A style: its details and a table of its rules.
+/// A name that a sheet asks for, with what to do with it. The action
+/// throws when the name cannot be used; the sheet shows why and stays.
+struct NameRequest: Identifiable {
+    let id = UUID()
+    var title: String
+    var message: String = ""
+    var initial: String = ""
+    var commit: (String) throws -> Void
+}
+
+/// Asks for a name: of a new style or a profile.
+struct NameSheet: View {
+    let request: NameRequest
+    @State private var name = ""
+    @State private var failure: String?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(request.title).font(.headline)
+            if !request.message.isEmpty {
+                Text(request.message)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            TextField("Name", text: $name)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(commit)
+            if let failure {
+                Label(failure, systemImage: "exclamationmark.circle")
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("OK", action: commit)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
+        .onAppear { name = request.initial }
+    }
+
+    private func commit() {
+        do {
+            try request.commit(name)
+            dismiss()
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+}
+
+/// A style: its details and a table of its rules. A user's rules can be
+/// edited and deleted; any rule can be duplicated into a user's style.
 private struct StyleDetail: View {
+    struct Actions {
+        var newRule: (ValeStyle) -> Void
+        var edit: (ValeRule) -> Void
+        /// Into a user's style, or into a new style when nil.
+        var duplicate: (ValeRule, ValeStyle?) -> Void
+        var delete: (ValeRule) -> Void
+    }
+
     let style: ValeStyle
     @ObservedObject var checks: ChecksLibrary
+    let actions: Actions
     @State private var selectedRule: ValeRule.ID?
+
+    /// Whether the switches and severities can change: in a user's profile, with the style on.
+    private var canChange: Bool { checks.canEdit && checks.settings.isEnabled(style) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -318,6 +540,7 @@ private struct StyleDetail: View {
                 TableColumn("On") { rule in
                     Toggle(rule.name, isOn: Binding(get: { checks.settings.isEnabled(rule) }, set: { checks.setEnabled(rule, $0) }))
                         .labelsHidden()
+                        .disabled(!canChange)
                 }
                 .width(32)
                 TableColumn("Rule") { rule in
@@ -338,7 +561,7 @@ private struct StyleDetail: View {
                         ForEach(ValeLevel.allCases) { level in Text(level.title).tag(level) }
                     }
                     .labelsHidden()
-                    .disabled(!checks.settings.isEnabled(rule))
+                    .disabled(!canChange || !checks.settings.isEnabled(rule))
                 }
                 .width(min: 100, ideal: 110)
                 TableColumn("Language") { rule in
@@ -363,7 +586,31 @@ private struct StyleDetail: View {
                 }
                 .width(24)
             }
-            .disabled(!checks.settings.isEnabled(style))
+            .contextMenu(forSelectionType: ValeRule.ID.self) { ids in
+                if let rule = style.rules.first(where: { ids.contains($0.id) }) { menu(for: rule) }
+            } primaryAction: { ids in
+                if !style.isBuiltIn, let rule = style.rules.first(where: { ids.contains($0.id) }) { actions.edit(rule) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func menu(for rule: ValeRule) -> some View {
+        if !style.isBuiltIn {
+            Button("Edit Rule\u{2026}") { actions.edit(rule) }
+            Button("Edit in Text Editor") { RuleFiles.openInTextEditor(rule.file) }
+        }
+        Menu("Duplicate to Style") {
+            ForEach(checks.userStyles) { target in
+                Button(target.name) { actions.duplicate(rule, target) }
+            }
+            if !checks.userStyles.isEmpty { Divider() }
+            Button("New Style\u{2026}") { actions.duplicate(rule, nil) }
+        }
+        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([rule.file]) }
+        if !style.isBuiltIn {
+            Divider()
+            Button("Move to Trash") { actions.delete(rule) }
         }
     }
 
@@ -390,10 +637,18 @@ private struct StyleDetail: View {
                         .foregroundStyle(.secondary)
                 } else {
                     languageMenu
+                        .disabled(!checks.canEdit)
                     Text(String(localized: "\(style.rules.count) rules") + (style.version.map { " \u{00B7} " + String(localized: "version \($0)") } ?? ""))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                if !style.isBuiltIn {
+                    Button("New Rule\u{2026}") { actions.newRule(style) }
+                    Button("Edit Rule\u{2026}") {
+                        if let rule = style.rules.first(where: { $0.id == selectedRule }) { actions.edit(rule) }
+                    }
+                    .disabled(selectedRule == nil)
+                }
                 if let homepage = style.homepage {
                     Link("Website", destination: homepage)
                 }

@@ -421,7 +421,7 @@ final class CheckerSession: ObservableObject {
     /// Vale's JSON output. A configuration or rule that Vale refuses shows
     /// in the panel and the log, without findings.
     private func valeFindings(_ result: ScriptProcess.Result) -> [CheckerFinding] {
-        switch ValeOutput.read(result.output) {
+        switch ValeOutput.read(result.output, error: result.error) {
         case .findings(let findings):
             return findings
         case .failure(let failure):

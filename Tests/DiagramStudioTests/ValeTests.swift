@@ -63,7 +63,7 @@ struct BuiltInStyleTests {
                                            environment: invocation.environment, directory: invocation.directory, timeout: .seconds(30))
         guard case .finished(let result) = run else { Issue.record("Vale did not finish: \(run)"); return [] }
         #expect(result.error.isEmpty, "\(String(decoding: result.error, as: UTF8.self))")
-        guard case .findings(let findings) = ValeOutput.read(result.output) else {
+        guard case .findings(let findings) = ValeOutput.read(result.output, error: result.error) else {
             Issue.record("Vale's output is not its JSON: \(String(decoding: result.output, as: UTF8.self))")
             return []
         }

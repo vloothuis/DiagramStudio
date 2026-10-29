@@ -59,9 +59,17 @@ enum ValeOutput {
         case unreadable
     }
 
-    static func read(_ data: Data) -> Result {
+    /// Vale's output. Vale writes the findings to the standard output, and
+    /// a configuration or rule that it refuses to the standard error, also
+    /// as JSON, with nothing on the standard output.
+    static func read(_ data: Data, error: Data = Data()) -> Result {
         let trimmed = data.drop { $0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09 }
-        if trimmed.isEmpty { return .findings([]) }
+        if trimmed.isEmpty {
+            let errorText = error.drop { $0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09 }
+            if errorText.isEmpty { return .findings([]) }
+            if let failure = try? JSONDecoder().decode(Failure.self, from: error) { return .failure(failure) }
+            return .unreadable
+        }
         if let files = try? JSONDecoder().decode([String: [Alert]].self, from: data) {
             var findings: [CheckerFinding] = []
             for key in files.keys.sorted() {

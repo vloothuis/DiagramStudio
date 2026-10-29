@@ -41,7 +41,7 @@ enum ValeRulePreview {
         let run = await CheckerSession.run(invocation.executable, arguments: invocation.arguments, input: sample,
                                            environment: invocation.environment, directory: folder, timeout: timeout)
         guard case .finished(let result) = run else { return .unavailable }
-        switch ValeOutput.read(result.output) {
+        switch ValeOutput.read(result.output, error: result.error) {
         case .findings(let findings): return .findings(findings)
         case .failure(let failure): return .invalid(failure.text)
         case .unreadable:

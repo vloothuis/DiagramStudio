@@ -209,6 +209,10 @@ struct ValeRuleDraft: Equatable {
         lines.append("message: \(Self.quote(message))")
         lines.append("level: \(level.rawValue)")
         if !link.isEmpty { lines.append("link: \(Self.quote(link))") }
+        // Vale puts word boundaries around the words of these types, so a
+        // word that ends in a full stop, such as "e.g.", never matches. The
+        // form writes the boundaries itself, only next to letters and digits.
+        if !usesPatterns, Self.boundedKinds.contains(kind) { lines.append("nonword: true") }
         switch kind {
         case .existence:
             lines.append("ignorecase: \(ignoreCase)")
@@ -243,8 +247,35 @@ struct ValeRuleDraft: Equatable {
         return lines.joined(separator: "\n") + "\n"
     }
 
+    /// The types whose words Vale matches as whole words.
+    static let boundedKinds: Set<Kind> = [.existence, .substitution, .consistency]
+
     private func pattern(_ word: String) -> String {
-        usesPatterns ? word : Self.escapePattern(word)
+        if usesPatterns { return word }
+        guard Self.boundedKinds.contains(kind) else { return Self.escapePattern(word) }
+        return Self.boundedPattern(word)
+    }
+
+    static func isWordCharacter(_ character: Character?) -> Bool {
+        guard let character else { return false }
+        return character == "_" || character.isLetter || character.isNumber
+    }
+
+    /// The word, escaped, with `\b` next to a letter or digit at either end.
+    static func boundedPattern(_ word: String) -> String {
+        (isWordCharacter(word.first) ? "\\b" : "") + escapePattern(word) + (isWordCharacter(word.last) ? "\\b" : "")
+    }
+
+    /// The word of a pattern that `boundedPattern` wrote, or nil.
+    static func unboundedPattern(_ pattern: String) -> String? {
+        var inner = Substring(pattern)
+        let starts = inner.hasPrefix("\\b")
+        if starts { inner = inner.dropFirst(2) }
+        let ends = inner.hasSuffix("\\b") && !inner.hasSuffix("\\\\b")
+        if ends { inner = inner.dropLast(2) }
+        guard let word = unescapePattern(String(inner)), !word.isEmpty,
+              starts == isWordCharacter(word.first), ends == isWordCharacter(word.last) else { return nil }
+        return word
     }
 
     static func oneLine(_ text: String) -> String {
@@ -312,8 +343,8 @@ struct ValeRuleDraft: Equatable {
     /// in a text editor instead, so editing it in the form loses nothing.
     private static let commonKeys: Set<String> = ["extends", "message", "level", "link", "ignorecase"]
     private static let kindKeys: [Kind: Set<String>] = [
-        .existence: ["tokens"], .substitution: ["swap", "action"], .occurrence: ["token", "max", "scope"],
-        .consistency: ["either"], .capitalization: ["match", "style", "scope", "exceptions"], .metric: ["formula", "condition"],
+        .existence: ["tokens", "nonword"], .substitution: ["swap", "action", "nonword"], .occurrence: ["token", "max", "scope"],
+        .consistency: ["either", "nonword"], .capitalization: ["match", "style", "scope", "exceptions"], .metric: ["formula", "condition"],
     ]
 
     /// The draft of a rule file, or nil when the form cannot show it.
@@ -328,7 +359,8 @@ struct ValeRuleDraft: Equatable {
         draft.message = document.scalars["message"] ?? ""
         draft.level = document.scalars["level"].flatMap(ValeLevel.init(rawValue:)) ?? .warning
         draft.link = document.scalars["link"] ?? ""
-        draft.ignoreCase = document.scalars["ignorecase"].map { $0 == "true" } ?? false
+        // Vale's default is false; the form does not write it for types that have no words.
+        draft.ignoreCase = document.scalars["ignorecase"].map { $0 == "true" } ?? [.capitalization, .metric].contains(kind)
         var summary: [String] = []
         for line in document.header {
             let lower = line.lowercased()
@@ -343,8 +375,18 @@ struct ValeRuleDraft: Equatable {
             }
         }
         draft.summary = summary.joined(separator: "\n")
+        // With `nonword: true`, the form wrote the words with their own
+        // boundaries; a file with other patterns opens in a text editor.
+        let nonword = document.scalars["nonword"]
+        if let nonword, nonword != "true" { return nil }
+        var unreadable = false
         // Patterns that the form escaped show as words; others as patterns.
         func words(_ patterns: [String]) -> [String] {
+            if nonword != nil {
+                let plain = patterns.map(unboundedPattern)
+                if plain.contains(where: { $0 == nil }) { unreadable = true }
+                return plain.compactMap { $0 }
+            }
             let plain = patterns.map(unescapePattern)
             if plain.allSatisfy({ $0 != nil }) { return plain.map { $0! } }
             draft.usesPatterns = true
@@ -385,7 +427,7 @@ struct ValeRuleDraft: Equatable {
             draft.formula = formula
             draft.limit = limit
         }
-        return draft
+        return unreadable ? nil : draft
     }
 }
 
