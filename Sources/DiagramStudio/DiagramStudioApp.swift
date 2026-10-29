@@ -281,7 +281,7 @@ struct DiagramStudioApp: App {
             CommandMenu("Scripts") { ScriptsMenu() }
         }
         Settings {
-            SettingsView().frame(width: 520, height: 520)
+            SettingsView().frame(width: 520, height: 660)
         }
         // The app menu opens it, so the Window menu does not list it. The
         // link in the About panel opens it through its URL; see Credits.rtf.
