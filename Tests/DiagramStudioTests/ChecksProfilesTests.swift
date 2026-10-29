@@ -227,7 +227,7 @@ struct VocabularyValeTests {
         return findings
     }
 
-    @Test func acceptedWordsAreNotFlaggedAndRejectedWordsAre() async throws {
+    @Test func acceptedWordsHideOnlyRulesWithoutVocabFalse() async throws {
         let (checks, folder) = try library("VocabularyVale")
         defer { try? FileManager.default.removeItem(at: folder) }
         try checks.newStyle(named: "Mine")
@@ -236,10 +236,17 @@ struct VocabularyValeTests {
         draft.name = "Plain"
         draft.pairs = [.init(from: "utilize", to: "use")]
         try checks.saveRule(draft, in: try #require(checks.userStyles.first))
+        // A rule without `vocab: false`, as the form wrote them before.
+        draft.name = "Older"
+        draft.usesVocabulary = true
+        try checks.saveRule(draft, in: try #require(checks.userStyles.first))
         let text = "We utilize the frobnicator.\n"
         #expect(try await findings(checks, text).contains { $0.rule == "Mine.Plain" })
+        #expect(try await findings(checks, text).contains { $0.rule == "Mine.Older" })
         try checks.addToVocabulary("utilize", list: .accept)
-        #expect(try await !findings(checks, text).contains { $0.rule == "Mine.Plain" })
+        // Vale drops the finding of the older rule only.
+        #expect(try await findings(checks, text).contains { $0.rule == "Mine.Plain" })
+        #expect(try await !findings(checks, text).contains { $0.rule == "Mine.Older" })
         try checks.addToVocabulary("frobnicator", list: .reject)
         #expect(try await findings(checks, text).contains { $0.rule == "Vale.Avoid" && $0.match == "frobnicator" })
     }
