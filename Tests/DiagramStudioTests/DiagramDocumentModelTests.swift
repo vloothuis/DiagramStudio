@@ -593,7 +593,7 @@ struct DiagramDocumentModelTests {
         settings.set(DiagramTheme.softPastel.rawValue, forKey: DiagramTheme.key)
         let renderer = StubRenderer()
         let model = DiagramDocumentModel(document: DiagramDocument(text: "A"), registry: RendererRegistry(renderers: [renderer]), delays: Self.noDelays,
-                                         appearanceSetting: { .light }, themeSetting: { DiagramTheme.current(defaults: settings) }, settings: settings)
+                                         appearanceSetting: { .light }, themeSetting: { DiagramTheme.chosen(defaults: settings) }, settings: settings)
         model.renderDocument()
         await model.waitForRender()
         #expect(renderer.rendered == ["A"])
@@ -610,6 +610,51 @@ struct DiagramDocumentModelTests {
         }
         #expect(model.svgInput?.theme == .graphite)
         #expect(renderer.rendered == ["A", "A"])
+    }
+
+    /// A change of the system's Increase Contrast setting renders open
+    /// documents again, in the effective theme. The test posts the app's
+    /// notification on its own center and never reads the real setting.
+    @Test func rendersAgainWhenTheSystemContrastChanges() async throws {
+        let suiteName = "com.adaptiveconstant.diagramstudio.tests.\(UUID().uuidString)"
+        let settings = try #require(UserDefaults(suiteName: suiteName))
+        defer { settings.removePersistentDomain(forName: suiteName) }
+        settings.set(DiagramTheme.graphite.rawValue, forKey: DiagramTheme.key)
+        let notifications = NotificationCenter()
+        let renderer = StubRenderer()
+        var increased = false
+        let model = DiagramDocumentModel(document: DiagramDocument(text: "A"), registry: RendererRegistry(renderers: [renderer]), delays: Self.noDelays,
+                                         appearanceSetting: { .light }, themeSetting: { DiagramTheme.effective(defaults: settings, systemIncreasesContrast: increased) },
+                                         settings: settings, notifications: notifications)
+        model.renderDocument()
+        await model.waitForRender()
+        #expect(model.svgInput?.theme == .graphite)
+
+        func waitForTheme(_ theme: DiagramTheme) async throws {
+            // The model waits 400 ms after a change; a busy computer takes longer.
+            for _ in 0..<100 where model.svgInput?.theme != theme {
+                try await Task.sleep(for: .milliseconds(100))
+                await model.waitForRender()
+            }
+        }
+        increased = true
+        notifications.post(name: SystemContrast.didChangeNotification, object: nil)
+        try await waitForTheme(.increasedContrast)
+        #expect(model.svgInput?.theme == .increasedContrast)
+        #expect(settings.string(forKey: DiagramTheme.key) == DiagramTheme.graphite.rawValue, "The chosen theme stays.")
+
+        // Turning the Settings checkbox off brings the chosen theme back.
+        settings.set(false, forKey: DiagramTheme.followsIncreaseContrastKey)
+        try await waitForTheme(.graphite)
+        #expect(model.svgInput?.theme == .graphite)
+
+        settings.set(true, forKey: DiagramTheme.followsIncreaseContrastKey)
+        try await waitForTheme(.increasedContrast)
+        increased = false
+        notifications.post(name: SystemContrast.didChangeNotification, object: nil)
+        try await waitForTheme(.graphite)
+        #expect(model.svgInput?.theme == .graphite)
+        #expect(renderer.rendered == ["A", "A", "A", "A", "A"])
     }
 
     @Test func rendersEmbeddedDiagramsInTheAppearance() async throws {

@@ -1,3 +1,4 @@
+import AppKit
 import DiagramStudioCore
 import Foundation
 import QuickLookUI
@@ -24,9 +25,14 @@ final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
         return RenderCache(directory: RenderCache.directory(inCaches: caches, bundleIdentifier: appIdentifier), memoryLimit: 8 << 20)
     }()
 
-    /// The app's diagram theme. The extension may read the app's settings,
-    /// and uses the standard theme when it cannot.
-    static var theme: DiagramTheme { DiagramTheme.current(defaults: UserDefaults(suiteName: appIdentifier)) }
+    /// The app's effective diagram theme. The extension may read the app's
+    /// settings, and uses the standard theme when it cannot. It reads the
+    /// system's Increase Contrast setting for each preview, because the
+    /// extension's process can stay open across a change.
+    static var theme: DiagramTheme {
+        DiagramTheme.effective(defaults: UserDefaults(suiteName: appIdentifier),
+                               systemIncreasesContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
+    }
 
     func providePreview(for request: QLFilePreviewRequest) async throws -> QLPreviewReply {
         let url = request.fileURL

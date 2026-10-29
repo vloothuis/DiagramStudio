@@ -529,6 +529,18 @@ final class DebugControlServer {
             UserDefaults.standard.set(theme.rawValue, forKey: DiagramTheme.key)
             return ["theme": theme.rawValue]
         },
+        "increase-contrast": { arguments in
+            // Acts as if the system's Increase Contrast setting were on or
+            // off, for this process only, without changing the system's.
+            // Null follows the system again. Open documents render again.
+            switch arguments["increased"] {
+            case let value as Bool: SystemContrast.setOverride(value)
+            case is NSNull: SystemContrast.setOverride(nil)
+            default: throw DebugError("Give increased: true, false or null.")
+            }
+            return ["increased": SystemContrast.isIncreased, "theme": DiagramTheme.current().rawValue,
+                    "chosenTheme": DiagramTheme.chosen().rawValue]
+        },
         "settings-theme": { arguments in
             // Chooses the diagram theme with the Settings view's own picker,
             // in a window that is never shown.

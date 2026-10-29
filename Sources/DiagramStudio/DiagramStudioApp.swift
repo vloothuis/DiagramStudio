@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import DiagramStudioCore
 
 /// Creates an untitled Markdown document in a new window.
 private struct NewMarkdownDocumentButton: View {
@@ -191,6 +192,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The Services menu items; see DiagramServices. A service request
         // that launched the app arrives after this.
         NSApp.servicesProvider = DiagramServices()
+        // Reads the system's Increase Contrast setting on the main thread,
+        // before the first render, and follows its changes.
+        SystemContrast.start()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

@@ -88,7 +88,8 @@ final class DiagramDocumentModel: ObservableObject {
     private let delays: Delays
     /// The Diagram appearance choice in Settings.
     private let appearanceSetting: @MainActor () -> DiagramAppearanceSetting
-    /// The Diagram theme choice in Settings.
+    /// The theme that diagrams render in: the Diagram theme choice in
+    /// Settings, or Increased Contrast while the system increases contrast.
     private let themeSetting: @MainActor () -> DiagramTheme
     /// The window's appearance, which the view reports.
     private var systemAppearance = DiagramAppearance.light
@@ -109,7 +110,8 @@ final class DiagramDocumentModel: ObservableObject {
     private static var nextHistoryID = 1
 
     init(document: DiagramDocument = DiagramDocument(), registry: RendererRegistry = RendererRegistry(), delays: Delays = .standard, appearanceSetting: @escaping @MainActor () -> DiagramAppearanceSetting = { DiagramAppearanceSetting.current() },
-         themeSetting: @escaping @MainActor () -> DiagramTheme = { DiagramTheme.current() }, settings: UserDefaults = .standard) {
+         themeSetting: @escaping @MainActor () -> DiagramTheme = { DiagramTheme.current() }, settings: UserDefaults = .standard,
+         notifications: NotificationCenter = .default) {
         self.document = document
         openedData = document.data
         historyID = Self.nextHistoryID
@@ -123,9 +125,12 @@ final class DiagramDocumentModel: ObservableObject {
         lastTheme = themeSetting()
         // Settings changes the standard defaults. Key-value observing also
         // reports changes from other processes, such as a second copy of the
-        // app; didChangeNotification does not.
-        settingsObserver = Publishers.Merge(settings.publisher(for: \.diagramTheme, options: [.new]),
-                                            settings.publisher(for: \.diagramAppearance, options: [.new]))
+        // app; didChangeNotification does not. A change of the system's
+        // Increase Contrast setting can change the theme too.
+        settingsObserver = Publishers.Merge4(settings.publisher(for: \.diagramTheme, options: [.new]).map { _ in () },
+                                             settings.publisher(for: \.diagramAppearance, options: [.new]).map { _ in () },
+                                             settings.publisher(for: \.diagramThemeFollowsIncreaseContrast, options: [.new]).map { _ in () },
+                                             notifications.publisher(for: SystemContrast.didChangeNotification).map { _ in () })
             .debounce(for: .milliseconds(400), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
                 MainActor.assumeIsolated { self?.appearanceChanged() }
@@ -135,7 +140,8 @@ final class DiagramDocumentModel: ObservableObject {
     /// The appearance that the preview and the Markdown diagrams render in.
     var diagramAppearance: DiagramAppearance { appearanceSetting().resolved(system: systemAppearance) }
 
-    /// The theme that the diagrams render in.
+    /// The theme that the diagrams render in, which can differ from the
+    /// choice in Settings; see `DiagramTheme.effective`.
     var diagramTheme: DiagramTheme { themeSetting() }
 
     /// The folder that PlantUML may read included files from: the folder of
@@ -543,4 +549,5 @@ extension UserDefaults {
     /// of the setting.
     @objc dynamic var diagramTheme: String? { string(forKey: DiagramTheme.key) }
     @objc dynamic var diagramAppearance: String? { string(forKey: DiagramAppearanceSetting.key) }
+    @objc dynamic var diagramThemeFollowsIncreaseContrast: NSNumber? { object(forKey: DiagramTheme.followsIncreaseContrastKey) as? NSNumber }
 }
