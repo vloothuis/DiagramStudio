@@ -40,18 +40,32 @@ package enum PlantUMLDiagnostics {
         // PlantUML prepends marketing and welcome text to its error responses.
         // Prefer the actionable diagnostic and keep service metadata out of the UI.
         let detail = errorText.isEmpty ? text : errorText
-        if let range = detail.range(of: #"(?i)cannot include\s+(.+)$"#, options: .regularExpression) {
-            let file = String(detail[range]).replacingOccurrences(of: #"(?i)^cannot include\s+"#, with: "", options: .regularExpression)
-            if file.hasPrefix("<") {
-                return String(localized: "\(line)Could not include ‘\(file)’. Diagram Studio does not bundle this part of PlantUML's standard library.")
-            }
-            return String(localized: "\(line)Could not include ‘\(file)’. Only files in the document's folder or below it can be included, and only when the document is saved.")
-        }
+        if let message = includeMessage(detail, line: line) { return message }
         if !errorText.isEmpty { return "\(line)\(sentence(errorText))\(advice)" }
         if let match = text.range(of: #"(?i)(syntax error[^.]*)(?:\.|$)"#, options: .regularExpression) {
             return "\(line)\(sentence(String(text[match])))\(advice)"
         }
         return fallback
+    }
+
+    /// The summary of an error that PlantUML wrote as text, as the native
+    /// engine does: the message and the failing line of the diagram's
+    /// source, when PlantUML named one.
+    package static func summary(error message: String, line: Int?) -> String {
+        let message = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty else { return fallback }
+        let prefix = line.map(linePrefix(line:)) ?? ""
+        return includeMessage(message, line: prefix) ?? "\(prefix)\(sentence(message))\(advice)"
+    }
+
+    /// The message for an include that failed, or nil for another error.
+    private static func includeMessage(_ detail: String, line: String) -> String? {
+        guard let range = detail.range(of: #"(?i)cannot include\s+(.+)$"#, options: .regularExpression) else { return nil }
+        let file = String(detail[range]).replacingOccurrences(of: #"(?i)^cannot include\s+"#, with: "", options: .regularExpression)
+        if file.hasPrefix("<") {
+            return String(localized: "\(line)Could not include ‘\(file)’. Diagram Studio does not bundle this part of PlantUML's standard library.")
+        }
+        return String(localized: "\(line)Could not include ‘\(file)’. Only files in the document's folder or below it can be included, and only when the document is saved.")
     }
 
     /// The browser build of PlantUML reports a source error as an ordinary
