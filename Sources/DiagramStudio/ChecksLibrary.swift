@@ -37,6 +37,8 @@ enum Checker: Hashable {
 /// - `Checks.json` has the user's profiles and the default profile
 /// - `Configurations/vale-<profile>-<language>.ini` are the configurations,
 ///   which the app writes again when the settings change
+/// - `Packages.json` has the styles that Get Styles installed, with their
+///   source and version
 @MainActor
 final class ChecksLibrary: ObservableObject {
     static let shared = ChecksLibrary(root: ChecksLibrary.defaultRoot, defaults: .standard, isShared: true)
@@ -48,6 +50,8 @@ final class ChecksLibrary: ObservableObject {
     static let migratedKey = "checksMigrated"
 
     let root: URL?
+    /// Moves a file or folder to the Trash. Tests move it elsewhere.
+    var trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     private let defaults: UserDefaults
     private let isShared: Bool
 
@@ -58,6 +62,8 @@ final class ChecksLibrary: ObservableObject {
     @Published private(set) var builtInStyle: ValeStyle?
     @Published private(set) var userStyles: [ValeStyle] = []
     @Published private(set) var checkDocument: Bool
+    /// The styles that Get Styles installed, with their source.
+    @Published private(set) var packages: [InstalledPackage] = []
 
     /// Only the shared library tells the open documents about changes;
     /// tests make their own, with a folder and defaults of their own.
@@ -79,6 +85,7 @@ final class ChecksLibrary: ObservableObject {
             saveFile()
         }
         editedProfileID = defaultProfile.id
+        packages = Self.readPackages(root.map { $0.appendingPathComponent("Packages.json") }) // Not localised: file name
         reload()
     }
 
@@ -91,6 +98,7 @@ final class ChecksLibrary: ObservableObject {
 
     var stylesFolder: URL? { root?.appendingPathComponent("Styles", isDirectory: true) } // Not localised: folder name
     private var settingsFile: URL? { root?.appendingPathComponent("Checks.json") } // Not localised: file name
+    private var packagesFile: URL? { root?.appendingPathComponent("Packages.json") } // Not localised: file name
 
     /// The built-in style, then the user's.
     var allStyles: [ValeStyle] { (builtInStyle.map { [$0] } ?? []) + userStyles }
@@ -119,10 +127,14 @@ final class ChecksLibrary: ObservableObject {
         return vale + ScriptLibrary.shared.enabledCheckers.map(Checker.script)
     }
 
-    /// Reads the user's styles again.
+    /// Reads the user's styles again. A package whose style is gone, such
+    /// as after the user moved its folder to the Trash in Finder, is
+    /// forgotten.
     func reload() {
         let styles = stylesFolder.map(ValeStyle.styles(in:)) ?? []
         if styles != userStyles { userStyles = styles }
+        let kept = packages.filter { package in styles.contains { $0.name == package.style } }
+        if kept != packages { setPackages(kept) }
     }
 
     // MARK: Changes
@@ -379,7 +391,7 @@ final class ChecksLibrary: ObservableObject {
     /// Moves a user's rule to the Trash.
     func deleteRule(_ rule: ValeRule) throws {
         guard userStyles.contains(where: { $0.name == rule.style }) else { return }
-        try FileManager.default.trashItem(at: rule.file, resultingItemURL: nil)
+        try trash(rule.file)
         changeFile { file in
             for index in file.profiles.indices { file.profiles[index].settings.rules[rule.id] = nil }
         }
@@ -417,16 +429,10 @@ final class ChecksLibrary: ObservableObject {
     func importStyles(from url: URL, confirm: ([String]) -> Bool = { _ in true }) throws -> [String] {
         guard let stylesFolder else { throw CocoaError(.fileNoSuchFile) }
         let result = try ValeStyleImport.read(url)
-        let existing = result.styles.map(\.name).filter { name in userStyles.contains { $0.name == name } }
-        guard existing.isEmpty || confirm(existing) else { return [] }
-        for style in result.styles {
-            try ValeStyleImport.install(style, in: stylesFolder)
-            for file in style.skippedFiles {
-                Self.log.error("Import left out the rule file \(file, privacy: .public) of the style \(style.name, privacy: .public): a rule name has only letters, digits, - and _.") // Not localised: log
-            }
-        }
-        reload()
+        guard try writeStyles(result.styles, in: stylesFolder, confirm: confirm) else { return [] }
+        // An imported style is no longer the package of the same name.
         let names = Set(result.styles.map(\.name))
+        setPackages(packages.filter { !names.contains($0.style) })
         change { settings in
             for name in names { settings.setStyle(name, enabled: true) }
             guard let imported = result.settings else { return }
@@ -440,6 +446,56 @@ final class ChecksLibrary: ObservableObject {
         if let profiles = result.profiles { importProfiles(profiles) }
         notify()
         return result.styles.map(\.name)
+    }
+
+    /// Writes styles to the styles folder after `confirm` agreed to replace
+    /// styles of the same name. Returns false when it did not agree.
+    private func writeStyles(_ styles: [ValeStyleImport.Style], in stylesFolder: URL, confirm: ([String]) -> Bool) throws -> Bool {
+        let existing = styles.map(\.name).filter { name in userStyles.contains { $0.name == name } }
+        guard existing.isEmpty || confirm(existing) else { return false }
+        for style in styles {
+            try ValeStyleImport.install(style, in: stylesFolder)
+            for file in style.skippedFiles {
+                Self.log.error("Import left out the rule file \(file, privacy: .public) of the style \(style.name, privacy: .public): a rule name has only letters, digits, - and _.") // Not localised: log
+            }
+        }
+        reload()
+        return true
+    }
+
+    /// Get Styles: installs the styles of a checked download as Import does,
+    /// turns new ones on in the profile that the Checks window shows, and
+    /// records the package of each. An update keeps the style's settings.
+    @discardableResult
+    func installStyles(_ styles: [ValeStyleImport.Style], confirm: ([String]) -> Bool = { _ in true },
+                       record: (String) -> InstalledPackage) throws -> [String] {
+        guard let stylesFolder else { throw CocoaError(.fileNoSuchFile) }
+        let wasInstalled = Set(styles.map(\.name).filter { name in userStyles.contains { $0.name == name } })
+        guard try writeStyles(styles, in: stylesFolder, confirm: confirm) else { return [] }
+        let names = styles.map(\.name)
+        setPackages(packages.filter { !names.contains($0.style) } + names.map(record))
+        change { settings in
+            for name in names where !wasInstalled.contains(name) { settings.setStyle(name, enabled: true) }
+        }
+        notify()
+        return names
+    }
+
+    private func setPackages(_ list: [InstalledPackage]) {
+        packages = list.sorted { $0.style.localizedStandardCompare($1.style) == .orderedAscending }
+        guard let root, let packagesFile else { return }
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        try? encoder.encode(packages).write(to: packagesFile, options: .atomic)
+    }
+
+    private static func readPackages(_ url: URL?) -> [InstalledPackage] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let url, let data = try? Data(contentsOf: url), let list = try? decoder.decode([InstalledPackage].self, from: data) else { return [] }
+        return list.filter { ValeStyle.isValidName($0.style) }
     }
 
     /// Adds the profiles of an Export, by name.
@@ -466,8 +522,9 @@ final class ChecksLibrary: ObservableObject {
     /// Moves a user's style to the Trash.
     func remove(_ style: ValeStyle) throws {
         guard !style.isBuiltIn else { return }
-        try FileManager.default.trashItem(at: style.folder, resultingItemURL: nil)
+        try trash(style.folder)
         reload()
+        setPackages(packages.filter { $0.style != style.name })
         changeFile { file in
             for index in file.profiles.indices { file.profiles[index].settings.forgetStyle(style.name) }
         }

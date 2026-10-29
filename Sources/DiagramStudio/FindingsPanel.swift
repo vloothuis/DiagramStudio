@@ -26,6 +26,8 @@ struct PanelFinding: Identifiable, Equatable {
     var match: String?
     /// The line in the Markdown when the checker ran.
     var line: Int
+    /// The column in that line, from 1, in characters.
+    var column: Int = 1
     var fixes: [String]
 
     /// The rule or, for a script, the checker.
