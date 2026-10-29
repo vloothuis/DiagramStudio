@@ -1,0 +1,26 @@
+;; Sandbox profile for the bundled Vale, which checks the text of a
+;; document: it reads the text on stdin and writes findings to stdout.
+;; ValeChecker starts it with sandbox-exec. See ValeChecker.swift.
+;;
+;; Vale reads its configuration and styles, which can be anywhere: a
+;; .vale.ini above the document can name any StylesPath. So reading stays
+;; allowed. Vale needs nothing else, so the profile denies the network,
+;; writing files, and starting other programs. A configuration's
+;; NLPEndpoint and `vale sync` would use the network; neither can reach it.
+;; Rules of the type `script` run Tengo with only its text, fmt and math
+;; modules, and cannot start programs either.
+;;
+;; Parameters (sandbox-exec -D NAME=value):
+;;   BINARY  the vale executable, a resolved real path
+(version 1)
+(allow default)
+
+(deny network*)
+
+;; sandbox-exec applies the profile and then executes BINARY. Nothing else.
+(deny process-fork)
+(deny process-exec)
+(allow process-exec (literal (param "BINARY")))
+
+(deny file-write*)
+(allow file-write* (literal "/dev/null") (literal "/dev/dtracehelper"))

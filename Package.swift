@@ -7,7 +7,7 @@ let package = Package(
     products: [.executable(name: "DiagramStudio", targets: ["DiagramStudio"])],
     targets: [
         // Code and web assets that the app and the Quick Look extension share.
-        .target(name: "DiagramStudioCore", resources: [.copy("Resources/Milkdown"), .copy("Resources/Mermaid"), .copy("Resources/PlantUML"), .copy("Resources/Pandoc"), .copy("Resources/Document"), .copy("Resources/Preview"), .copy("Resources/Notices"), .copy("Resources/Themes"), .copy("Resources/Scripts"), .copy("Resources/PlantUMLNative")]),
+        .target(name: "DiagramStudioCore", resources: [.copy("Resources/Milkdown"), .copy("Resources/Mermaid"), .copy("Resources/PlantUML"), .copy("Resources/Pandoc"), .copy("Resources/Document"), .copy("Resources/Preview"), .copy("Resources/Notices"), .copy("Resources/Themes"), .copy("Resources/Scripts"), .copy("Resources/Vale"), .copy("Resources/PlantUMLNative")]),
         .executableTarget(name: "DiagramStudio", dependencies: ["DiagramStudioCore"]),
         // The Quick Look preview extension. Its entry point is NSExtensionMain;
         // build-app.sh packages it as an .appex in the app.

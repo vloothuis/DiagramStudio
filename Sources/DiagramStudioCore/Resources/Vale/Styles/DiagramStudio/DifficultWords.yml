@@ -1,0 +1,35 @@
+# Difficult Words: words and phrases with a plainer form, in English.
+# Each line is "difficult: plain"; separate several plain forms with "|".
+# The list is short on purpose; add your own.
+#
+# Language: en
+# Example: We utilize numerous tools in order to facilitate the work.
+extends: substitution
+message: "'%[2]s' is a difficult word. Try %[1]s."
+level: suggestion
+ignorecase: true
+capitalize: true
+# Vale gives the plain forms as suggestions with each finding.
+action:
+  name: replace
+swap:
+  additional: extra|more
+  approximately: about
+  assist: help
+  commence: start|begin
+  demonstrate: show
+  endeavour: try
+  facilitate: help|make possible
+  in order to: to
+  in the event that: if
+  numerous: many
+  obtain: get
+  prior to: before
+  purchase: buy
+  regarding: about
+  subsequently: later|then
+  sufficient: enough
+  terminate: end|stop
+  utilise: use
+  utilize: use
+  with regard to: about

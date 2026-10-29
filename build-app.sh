@@ -59,6 +59,14 @@ if ! $appStore && [[ "$(uname -m)" == arm64 ]]; then
   mkdir -p "$app/Contents/Helpers"
   cp "$dot" "$app/Contents/Helpers/dot"
 fi
+# Vale for Scripts > Checks. Scripts/build-vale.sh takes the pinned release
+# and checks its SHA-256. The App Store build runs no checkers, because they
+# need posix_spawn outside the App Sandbox, so it leaves Vale out.
+if ! $appStore; then
+  vale="$(Scripts/build-vale.sh)"
+  mkdir -p "$app/Contents/Helpers"
+  cp "$vale" "$app/Contents/Helpers/vale"
+fi
 
 # The Quick Look extension, with the resources it uses: the Mermaid and
 # PlantUML renderers and the Markdown renderer. The app's notices cover it.
@@ -70,7 +78,7 @@ cp $buildPath/$configuration/DiagramStudioQuickLook "$appex/Contents/MacOS/Diagr
 bundle="$appex/Contents/Resources/DiagramStudio_DiagramStudioCore.bundle"
 cp -R $buildPath/$configuration/DiagramStudio_DiagramStudioCore.bundle "$bundle"
 rm -rf "$bundle/Contents/Resources/Milkdown" "$bundle/Contents/Resources/Preview" "$bundle/Contents/Resources/Notices" \
-  "$bundle/Contents/Resources/Pandoc" "$bundle/Contents/Resources/Scripts"
+  "$bundle/Contents/Resources/Pandoc" "$bundle/Contents/Resources/Scripts" "$bundle/Contents/Resources/Vale"
 
 # The Spotlight import extension. It only reads text, so it needs none of
 # the resources.
@@ -256,9 +264,11 @@ if [[ -z "$identity" ]]; then
   echo "No signing identity found; signing ad hoc. Shortcuts actions will not run." >&2
 fi
 /usr/bin/xattr -cr "$app"
-if [[ -f "$app/Contents/Helpers/dot" ]]; then
-  codesign --force --sign "$identity" "$app/Contents/Helpers/dot"
-fi
+for helper in dot vale; do
+  if [[ -f "$app/Contents/Helpers/$helper" ]]; then
+    codesign --force --sign "$identity" "$app/Contents/Helpers/$helper"
+  fi
+done
 codesign --force --sign "$identity" "$bundle"
 codesign --force --sign "$identity" --entitlements "$entitlements" "$appex"
 codesign --force --sign "$identity" --entitlements Resources/Spotlight/Spotlight.entitlements "$spotlight"

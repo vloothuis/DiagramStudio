@@ -87,6 +87,22 @@ struct ThirdPartyNoticesTests {
         #expect(plantUML.licenseText.contains("GNU GENERAL PUBLIC LICENSE"))
     }
 
+    /// Vale shows only when the app contains it, with the licences of the
+    /// Go modules in it.
+    @Test func listsTheBundledVale() throws {
+        let contents = FileManager.default.temporaryDirectory.appendingPathComponent("contents-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: contents) }
+        #expect(try !ThirdPartyNotices.load(contents: contents).contains { $0.name == "Vale" })
+        try FileManager.default.createDirectory(at: contents.appendingPathComponent("Helpers"), withIntermediateDirectories: true)
+        try Data().write(to: contents.appendingPathComponent("Helpers/vale"))
+        let vale = try #require(try ThirdPartyNotices.load(contents: contents).first { $0.name == "Vale" })
+        #expect(vale.bundled && vale.license == "MIT" && vale.version == BuiltInVale.version && vale.group == "Vale")
+        #expect(vale.usedIn == ["Checks"])
+        #expect(vale.licenseText.contains("== github.com/jdkato/go-tree-sitter-julia v0.1.0 =="))
+        #expect(vale.licenseText.contains("== Go standard library and runtime =="))
+        #expect(vale.note?.contains("https://github.com/vale-cli/vale/tree/v\(BuiltInVale.version)") == true)
+    }
+
     @Test func searchMatchesNamesLicencesAndUses() {
         #expect(ThirdPartyNotices.filter(notices, query: "").count == notices.count)
         #expect(ThirdPartyNotices.filter(notices, query: "  GRAPHVIZ ").map(\.name) == ["Graphviz"])

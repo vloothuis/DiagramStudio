@@ -107,10 +107,6 @@ enum ScriptFolder {
     /// The folder of checkers in a scripts folder, which is not a submenu
     /// of text filters. See CheckerScripts.swift.
     static let checkersFolderName = "Checkers" // Not localised: folder name
-    /// The folder of example checkers in the built-in Checkers folder. The
-    /// examples are not built-in checkers; Copy Built-in Scripts to Folder
-    /// copies them.
-    static let examplesFolderName = "Examples" // Not localised: folder name
 
     /// The menu entries for the files and folders in `folder`, in menu
     /// order. Hidden files, empty folders and the folders named in
@@ -150,7 +146,7 @@ enum ScriptFolder {
     }
 }
 
-/// The titles of the built-in scripts and checkers in the user's language.
+/// The titles of the built-in scripts in the user's language.
 /// Their files have the English titles, which a copy in the scripts folder
 /// keeps.
 enum BuiltInScriptTitle {
@@ -159,11 +155,6 @@ enum BuiltInScriptTitle {
         case "Number Headings": String(localized: "Number Headings") // Not localised: the case is the file name
         case "Remove Heading Numbers": String(localized: "Remove Heading Numbers") // Not localised: the case is the file name
         case "Table of Contents": String(localized: "Table of Contents") // Not localised: the case is the file name
-        case "Long Sentences": String(localized: "Long Sentences") // Not localised: the case is the file name
-        case "Passive Voice": String(localized: "Passive Voice") // Not localised: the case is the file name
-        case "Em Dashes": String(localized: "Em Dashes") // Not localised: the case is the file name
-        case "Abbreviations": String(localized: "Abbreviations") // Not localised: the case is the file name
-        case "Difficult Words": String(localized: "Difficult Words") // Not localised: the case is the file name
         default: title
         }
     }

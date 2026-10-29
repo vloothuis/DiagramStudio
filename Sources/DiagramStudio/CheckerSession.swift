@@ -26,15 +26,15 @@ final class CheckerScheduler {
     var retries = 50
 
     /// The checkers that are on.
-    var checkers: @MainActor () -> [TextScript] = { [] }
+    var checkers: @MainActor () -> [Checker] = { [] }
     /// The editor's text, or nil while it has none.
     var read: @MainActor () async -> CheckerSnapshot? = { nil }
     /// Runs a checker and gives its findings, or nil when the run failed,
     /// took too long or was cancelled. It must stop the checker when its
     /// task is cancelled.
-    var run: @MainActor (TextScript, CheckerSnapshot) async -> [CheckerFinding]? = { _, _ in nil }
+    var run: @MainActor (Checker, CheckerSnapshot) async -> [CheckerFinding]? = { _, _ in nil }
     /// Gives the findings to the editor.
-    var deliver: @MainActor (TextScript, CheckerSnapshot, [CheckerFinding]) async -> Void = { _, _, _ in }
+    var deliver: @MainActor (Checker, CheckerSnapshot, [CheckerFinding]) async -> Void = { _, _, _ in }
 
     private var timer: Task<Void, Never>?
     private var runs: [String: Task<Void, Never>] = [:]
@@ -90,8 +90,8 @@ final class CheckerScheduler {
         for checker in checkers { start(checker, on: snapshot, generation: generation) }
     }
 
-    private func start(_ checker: TextScript, on snapshot: CheckerSnapshot, generation: Int) {
-        let id = checker.checkerID
+    private func start(_ checker: Checker, on snapshot: CheckerSnapshot, generation: Int) {
+        let id = checker.id
         let previous = runs[id]
         previous?.cancel()
         runs[id] = Task { [weak self] in
@@ -99,14 +99,15 @@ final class CheckerScheduler {
             guard !Task.isCancelled, let self, generation == self.generation else { return }
             let findings = await self.run(checker, snapshot)
             guard !Task.isCancelled, generation == self.generation, let findings,
-                  self.checkers().contains(where: { $0.checkerID == id }) else { return }
+                  self.checkers().contains(where: { $0.id == id }) else { return }
             await self.deliver(checker, snapshot, findings)
         }
     }
 }
 
-/// Runs the checkers of Scripts > Checkers on one window's document and
-/// shows their findings in its editor. See CheckerScripts.swift, and
+/// Runs Vale and the checker scripts of the Checks window on one window's
+/// document and shows their findings in its editor. See CheckerScripts.swift,
+/// ValeChecker.swift, ChecksLibrary.swift, and
 /// `checkText` and `setFindings` in WebEditor/src/main.js.
 @MainActor
 final class CheckerSession: ObservableObject {
@@ -133,7 +134,7 @@ final class CheckerSession: ObservableObject {
     init() {
         Self.sessions.removeAll { $0.session == nil }
         Self.sessions.append(WeakCheckerSession(session: self))
-        scheduler.checkers = { ScriptLibrary.shared.enabledCheckers }
+        scheduler.checkers = { ChecksLibrary.shared.enabledCheckers }
         scheduler.read = { [weak self] in await self?.readText() }
         scheduler.run = { [weak self] checker, snapshot in await self?.execute(checker, on: snapshot) }
         scheduler.deliver = { [weak self] checker, snapshot, findings in await self?.show(findings, of: checker, for: snapshot) }
@@ -149,10 +150,10 @@ final class CheckerSession: ObservableObject {
     func documentSaved() { scheduler.runSoon(after: Self.saveDelay) }
     func stop() { scheduler.stop() }
 
-    /// A checker was turned on or off: the findings of checkers that are
-    /// off go, and the checkers that are on run again.
+    /// A checker, style or rule was turned on or off: the findings of
+    /// checkers that are off go, and the checkers that are on run again.
     static func checkersChanged() {
-        let ids = ScriptLibrary.shared.enabledCheckers.map(\.checkerID)
+        let ids = ChecksLibrary.shared.enabledCheckers.map(\.id)
         for session in sessions.compactMap(\.session) {
             Task { [weak session] in
                 _ = try? await session?.editor?.callAsyncJavaScript("return window.diagramStudio?.keepFindings?.(ids) ?? null", arguments: ["ids": ids], contentWorld: .page)
@@ -189,7 +190,7 @@ final class CheckerSession: ObservableObject {
         return CheckerSnapshot(text: text, revision: revision)
     }
 
-    private func execute(_ checker: TextScript, on snapshot: CheckerSnapshot) async -> [CheckerFinding]? {
+    private func execute(_ checker: Checker, on snapshot: CheckerSnapshot) async -> [CheckerFinding]? {
         let (fileURL, kind) = document()
         let code: String
         if let language, language.snapshot == snapshot { code = language.code } else {
@@ -202,27 +203,52 @@ final class CheckerSession: ObservableObject {
         let context = ScriptContext(fileURL: fileURL, kind: kind, isSelection: false, firstLine: 1, lastLine: lines)
         var environment = context.environment()
         environment[DocumentLanguage.variable] = code
-        let run = await Self.run(checker, input: snapshot.text, environment: environment, directory: context.workingDirectory, timeout: Self.timeout)
+        let run: Run
+        switch checker {
+        case .script(let script):
+            run = await Self.run(script, input: snapshot.text, environment: environment, directory: context.workingDirectory, timeout: Self.timeout)
+        case .vale:
+            // Vale reads Markdown only. A diagram's source is not prose.
+            guard kind == .markdown else { return [] }
+            guard let invocation = valeInvocation(fileURL: fileURL, language: ValeLanguage(code: code), environment: environment) else { return [] }
+            run = await Self.run(invocation.executable, arguments: invocation.arguments, input: snapshot.text,
+                                 environment: invocation.environment, directory: invocation.directory, timeout: Self.timeout)
+        }
         switch run {
         case .finished(let result):
             let outcome = CheckerOutcome.evaluate(result.exit, output: result.output, error: result.error)
             if let message = outcome.logMessage {
-                Self.log.error("The checker \(checker.name, privacy: .public) failed: \(message, privacy: .public)") // Not localised: log
+                Self.log.error("The checker \(checker.title, privacy: .public) failed: \(message, privacy: .public)") // Not localised: log
             }
             return outcome.findings
         case .timedOut:
-            Self.log.info("The checker \(checker.name, privacy: .public) took longer than \(Self.timeout, privacy: .public), so it was stopped.") // Not localised: log
+            Self.log.info("The checker \(checker.title, privacy: .public) took longer than \(Self.timeout, privacy: .public), so it was stopped.") // Not localised: log
             return nil
         case .cancelled:
             return nil
         case .failed(let message):
-            Self.log.error("The checker \(checker.name, privacy: .public) could not run: \(message, privacy: .public)") // Not localised: log
+            Self.log.error("The checker \(checker.title, privacy: .public) could not run: \(message, privacy: .public)") // Not localised: log
             return nil
         }
     }
 
-    private func show(_ findings: [CheckerFinding], of checker: TextScript, for snapshot: CheckerSnapshot) async {
-        let payload: [String: Any] = ["checker": checker.checkerID, "name": checker.title, "revision": snapshot.revision, "findings": findings.map(\.json)]
+    /// The command that runs the bundled Vale on the document: with the
+    /// project's .vale.ini when the document's folder or one above it has
+    /// one, or else with the app's configuration for the language. Nil when
+    /// the app has no Vale or no style applies.
+    private func valeInvocation(fileURL: URL?, language: ValeLanguage, environment: [String: String]) -> ValeInvocation? {
+        guard let program = BuiltInVale.bundledProgram, let profile = BuiltInVale.profile, let template = BuiltInVale.outputTemplate else { return nil }
+        let folder = fileURL?.deletingLastPathComponent()
+        if let folder, let project = ValeProjectConfiguration.find(from: folder) {
+            return ValeInvocation(program: program, profile: profile, template: template, configuration: project, isProject: true, directory: folder, environment: environment)
+        }
+        guard let configuration = ChecksLibrary.shared.configuration(for: language) else { return nil }
+        return ValeInvocation(program: program, profile: profile, template: template, configuration: configuration, isProject: false,
+                              directory: folder ?? configuration.deletingLastPathComponent(), environment: environment)
+    }
+
+    private func show(_ findings: [CheckerFinding], of checker: Checker, for snapshot: CheckerSnapshot) async {
+        let payload: [String: Any] = ["checker": checker.id, "name": checker.title, "revision": snapshot.revision, "findings": findings.map(\.json)]
         _ = try? await editor?.callAsyncJavaScript("return window.diagramStudio?.setFindings?.(payload) ?? null", arguments: ["payload": payload], contentWorld: .page)
     }
 
@@ -234,9 +260,17 @@ final class CheckerSession: ObservableObject {
         case failed(String)
     }
 
-    /// Runs a checker's file with a time limit. Cancelling the task stops
-    /// the process, as the time limit does.
+    /// Runs a checker script with a time limit.
     nonisolated static func run(_ checker: TextScript, input: String, environment: [String: String], directory: URL?, timeout: Duration) async -> Run {
+        // Built-in scripts run with zsh, so they need not be executable in the app.
+        let executable = checker.isBuiltIn ? BuiltInScripts.shell : checker.url
+        let arguments = checker.isBuiltIn ? [checker.url.path] : []
+        return await run(executable, arguments: arguments, input: input, environment: environment, directory: directory, timeout: timeout)
+    }
+
+    /// Runs a checker's program with a time limit. Cancelling the task
+    /// stops the process, as the time limit does.
+    nonisolated static func run(_ executable: URL, arguments: [String], input: String, environment: [String: String], directory: URL?, timeout: Duration) async -> Run {
         guard !Task.isCancelled else { return .cancelled }
         let process = ScriptProcess()
         let timedOut = OSAllocatedUnfairLock(initialState: false)
@@ -247,9 +281,6 @@ final class CheckerSession: ObservableObject {
             process.stop()
         }
         defer { timer.cancel() }
-        // Built-in checkers run with zsh, so they need not be executable in the app.
-        let executable = checker.isBuiltIn ? BuiltInScripts.shell : checker.url
-        let arguments = checker.isBuiltIn ? [checker.url.path] : []
         do {
             let result = try await withTaskCancellationHandler {
                 try await process.run(executable, arguments: arguments, environment: environment, directory: directory, input: Data(input.utf8))

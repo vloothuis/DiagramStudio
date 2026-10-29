@@ -36,6 +36,10 @@ struct CheckerOutputTests {
             == CheckerFinding(line: 12, column: 1, severity: .error, message: "Bad: really"))
         let finding = parse("stdin.md:3:7:Vale.Spelling:Did you really mean 'teh'?")
         #expect(finding?.json["message"] as? String == "Did you really mean 'teh'? (Vale.Spelling)")
+        // The app's Vale template: a range, a severity, then the rule.
+        #expect(parse("7:12-22: suggestion: DiagramStudio.PassiveVoice: Passive voice. Say who does what.")
+            == CheckerFinding(line: 7, column: 12, endLine: 7, endColumn: 22, severity: .note, message: "Passive voice. Say who does what.", rule: "DiagramStudio.PassiveVoice"))
+        #expect(parse("1:1-3: error: Not.A rule: message")?.message == "Not.A rule: message")
     }
 
     @Test func ignoresLinesInOtherForms() {
@@ -96,7 +100,7 @@ struct CheckerOutputTests {
 
 @MainActor
 struct CheckerSchedulerTests {
-    private let checker = TextScript(url: URL(fileURLWithPath: "/x/Checkers/Test.zsh"), path: [], isBuiltIn: false)
+    private let checker = Checker.script(TextScript(url: URL(fileURLWithPath: "/x/Checkers/Test.zsh"), path: [], isBuiltIn: false))
 
     /// A scheduler with a short pause, whose runs take `duration` and are
     /// counted, and whose deliveries are kept.
@@ -256,185 +260,5 @@ struct CheckerProcessTests {
             guard case .cancelled = await task.value else { Issue.record("Expected a cancelled run"); return }
             #expect(ContinuousClock.now - start < .seconds(5))
         }
-    }
-}
-
-struct BuiltInCheckersTests {
-    private static let emDash = "\u{2014}"
-
-    private func checkers() throws -> [TextScript] {
-        let folder = try #require(BuiltInScripts.checkersFolder)
-        return ScriptFolder.entries(in: folder, isBuiltIn: true, excluding: [ScriptFolder.examplesFolderName]).flatMap(\.scripts)
-    }
-
-    private func run(_ title: String, _ input: String, language: String, kind: String = "markdown") async throws -> [CheckerFinding] {
-        let checker = try #require(try checkers().first { $0.title == title })
-        let result = try await ScriptProcess().run(BuiltInScripts.shell, arguments: [checker.url.path],
-                                                   environment: ["DIAGRAM_STUDIO_KIND": kind, DocumentLanguage.variable: language],
-                                                   directory: nil, input: Data(input.utf8))
-        #expect(result.exit == .exited(0))
-        #expect(result.error.isEmpty, "\(String(decoding: result.error, as: UTF8.self))")
-        let output = String(decoding: result.output, as: UTF8.self)
-        let findings = CheckerOutput.findings(in: output)
-        // Every line of the output is a finding.
-        #expect(findings.count == output.split(separator: "\n").count)
-        return findings
-    }
-
-    /// The text that a finding underlines.
-    private func text(of finding: CheckerFinding, in input: String) -> String {
-        let lines = input.split(separator: "\n", omittingEmptySubsequences: false).map { Array($0) }
-        let line = lines[finding.line - 1]
-        let endLine = finding.endLine ?? finding.line
-        let end = finding.endColumn ?? finding.column
-        if endLine == finding.line { return String(line[(finding.column - 1)..<min(end, line.count)]) }
-        return String(line[(finding.column - 1)...]) + "\n" + String(lines[endLine - 1][..<end])
-    }
-
-    private var english: String { """
-    ---
-    title: The CEFR test
-    ---
-
-    # Plain Language Check
-
-    The report was written by the team and it is based on the data that we collected over many months from numerous sources across the whole country and abroad in order to facilitate decisions.
-
-    We are interested in the results. The file is not used to store data. Data is stored in the cloud.
-
-    The API (Application Programming Interface) is fine, but the SDK is not explained. The SDK again.
-
-    Use `utilize the API was written` in code, and see [the docs](https://example.com/utilize-path) for more.
-
-    This tool \(Self.emDash) like others \(Self.emDash) is useful. Prices are approx. 5 euros, e.g. for J. Smith.
-
-    ```plantuml
-    Alice -> Bob : The data was written by Alice \(Self.emDash) utilize it
-    ```
-
-    * The change was approved.
-
-    | Column | Value |
-    |---|---|
-    | The table is updated | yes |
-
-    Ünïcode wörds \(Self.emDash) and then the TLA.
-    """ }
-
-    private var dutch: String { """
-    # Controle van eenvoudige taal
-
-    Het rapport wordt door de commissie geschreven. De gegevens worden verwerkt en opgeslagen. Het besluit is gisteren genomen.
-
-    Hij is gisteren naar huis gegaan. Wat is er gebeurd? Dat is twee jaar geleden. Er zijn twee gebieden.
-
-    Wij vinden dat het rapport geschreven wordt. Het is gezond. De wijziging is doorgevoerd.
-
-    Indien u vragen heeft, kunt u middels dit formulier contact opnemen met betrekking tot de aanvraag bij het UWV of de Belastingdienst (BD) en de BD.
-
-    Deze zin is erg lang omdat hij veel woorden bevat die allemaal achter elkaar staan zonder dat er een punt komt en dat maakt het lezen voor veel mensen echt moeilijk en vermoeiend.
-
-    Gebruik `indien` in code, bijv. in een voorbeeld, en zie [de pagina](https://example.com/indien).
-    """ }
-
-    @Test func listsTheBuiltInCheckers() throws {
-        #expect(try checkers().map(\.title) == ["Long Sentences", "Passive Voice", "Em Dashes", "Abbreviations", "Difficult Words"])
-        // The Vale example is not a built-in checker.
-        let examples = try #require(BuiltInScripts.checkersFolder).appendingPathComponent(ScriptFolder.examplesFolderName)
-        #expect(FileManager.default.fileExists(atPath: examples.appendingPathComponent("Vale.zsh").path))
-    }
-
-    @Test func shareTheSameProseCode() throws {
-        let blocks = try checkers().map { checker -> String in
-            let text = try String(contentsOf: checker.url, encoding: .utf8)
-            let start = try #require(text.range(of: "# --- Prose: the same in each built-in checker ---"))
-            let end = try #require(text.range(of: "# --- End of prose ---"))
-            return String(text[start.lowerBound..<end.upperBound])
-        }
-        #expect(Set(blocks).count == 1)
-    }
-
-    @Test func findsLongSentences() async throws {
-        let findings = try await run("Long Sentences", english, language: "en")
-        #expect(findings.map(\.line) == [7])
-        #expect(findings.first?.message.hasPrefix("This sentence has 34 words.") == true)
-        #expect(findings.first?.severity == .warning)
-        let dutchFindings = try await run("Long Sentences", dutch, language: "nl")
-        #expect(dutchFindings.map(\.line) == [9, 11])
-        #expect(dutchFindings.last?.message.hasPrefix("Deze zin heeft 33 woorden.") == true)
-        #expect(try await run("Long Sentences", english, language: "fr").isEmpty)
-    }
-
-    @Test func findsPassiveVoiceInEnglish() async throws {
-        let findings = try await run("Passive Voice", english, language: "en")
-        #expect(findings.map { text(of: $0, in: english) } == ["was written", "is stored", "is not explained", "was approved", "is updated"])
-        #expect(findings.allSatisfy { $0.severity == .note })
-    }
-
-    @Test func findsPassiveVoiceInDutch() async throws {
-        let findings = try await run("Passive Voice", dutch, language: "nl")
-        #expect(findings.map { text(of: $0, in: dutch) } == ["wordt door de commissie geschreven", "worden verwerkt", "is gisteren genomen", "geschreven wordt", "is doorgevoerd"])
-    }
-
-    @Test func findsEmDashesOutsideCode() async throws {
-        let findings = try await run("Em Dashes", english, language: "en")
-        #expect(findings.map(\.line) == [15, 15, 27])
-        #expect(findings.allSatisfy { text(of: $0, in: english) == Self.emDash })
-        // Columns count characters: the line starts with two letters that are two bytes each in UTF-8.
-        #expect(findings.last?.column == 15)
-        #expect(try await run("Em Dashes", "Een zin \(Self.emDash) met een streepje.", language: "nl").first?.message.hasPrefix("Lang streepje.") == true)
-    }
-
-    @Test func findsAbbreviationsThatAreNotWrittenOut() async throws {
-        let findings = try await run("Abbreviations", english, language: "en")
-        #expect(findings.map { text(of: $0, in: english) } == ["SDK", "TLA"])
-        let dutchFindings = try await run("Abbreviations", dutch, language: "nl")
-        #expect(dutchFindings.map { text(of: $0, in: dutch) } == ["UWV"])
-    }
-
-    @Test func findsDifficultWordsOutsideCodeAndLinks() async throws {
-        let findings = try await run("Difficult Words", english, language: "en")
-        #expect(Set(findings.map { text(of: $0, in: english) }) == ["facilitate", "in order to", "numerous"])
-        let dutchFindings = try await run("Difficult Words", dutch, language: "nl")
-        #expect(Set(dutchFindings.map { text(of: $0, in: dutch) }) == ["Indien", "middels", "met betrekking tot"])
-        #expect(dutchFindings.allSatisfy { $0.line == 9 })
-    }
-
-    @Test func checkOnlyMarkdown() async throws {
-        for checker in try checkers() {
-            #expect(try await run(checker.title, "Alice -> Bob : it was written \(Self.emDash) by numerous SDK users", language: "en", kind: "plantuml").isEmpty)
-        }
-    }
-
-    @Test func reportFindingsOverSeveralLines() async throws {
-        let words = { (count: Int) in Array(repeating: "word", count: count).joined(separator: " ") }
-        // Word 26 is on line 1, and the sentence ends on line 2.
-        let spanning = "\(words(27))\n\(words(5)) end.\n"
-        let findings = try await run("Long Sentences", spanning, language: "en")
-        #expect(findings == [CheckerFinding(line: 1, column: 126, endLine: 2, endColumn: 28, severity: .warning, message: findings.first?.message ?? "")])
-        #expect(findings.first?.message.hasPrefix("This sentence has 33 words.") == true)
-        // On one line, the end is a column of that line.
-        let single = try await run("Long Sentences", "\(words(26)) end.\n", language: "en")
-        #expect(single.first.map { [$0.line, $0.column, $0.endLine, $0.endColumn] } == [1, 126, 1, 133])
-    }
-}
-
-struct CheckerLibraryTests {
-    @Test func copiesTheCheckersAndTheExamples() async throws {
-        let source = try #require(BuiltInScripts.folder)
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("CheckerLibraryTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let copied = try ScriptLibrary.copyBuiltInScripts(from: source, to: folder)
-        #expect(copied.map { $0.deletingLastPathComponent().lastPathComponent + "/" + $0.lastPathComponent }.filter { $0.hasPrefix("Checkers/") } == [
-            "Checkers/10 Long Sentences.zsh", "Checkers/20 Passive Voice.zsh", "Checkers/30 Em Dashes.zsh",
-            "Checkers/40 Abbreviations.zsh", "Checkers/50 Difficult Words.zsh", "Checkers/Vale.zsh",
-        ])
-        #expect(copied.allSatisfy { FileManager.default.isExecutableFile(atPath: $0.path) })
-        #expect(try ScriptLibrary.copyBuiltInScripts(from: source, to: folder).isEmpty)
-        // The text filters do not list the Checkers folder; the checkers do.
-        #expect(ScriptFolder.entries(in: folder, excluding: [ScriptFolder.checkersFolderName]).flatMap(\.scripts).count == 3)
-        let checkers = ScriptFolder.entries(in: folder.appendingPathComponent(ScriptFolder.checkersFolderName)).flatMap(\.scripts)
-        #expect(checkers.map(\.title).contains("Vale"))
     }
 }

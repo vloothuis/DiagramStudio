@@ -1,0 +1,24 @@
+# Lange Zinnen (Long Sentences): sentences of more than 25 words, in
+# Dutch. It underlines the words after the 25th. Plain Dutch at level B1
+# keeps most sentences shorter. Change `limit` in the script to change
+# the number.
+#
+# Language: nl
+# Example: Deze zin is erg lang omdat hij veel woorden bevat die allemaal achter elkaar staan zonder dat er een punt komt, en dat maakt het lezen voor veel mensen echt moeilijk.
+extends: script
+message: "Deze zin heeft meer dan 25 woorden. Probeer hem te splitsen."
+level: warning
+scope: sentence
+script: |
+  text := import("text")
+  fmt := import("fmt")
+  limit := 25
+  matches := []
+  words := text.re_find(`[\p{L}\p{N}][\p{L}\p{N}'’-]*`, scope, -1)
+  if words != undefined && len(words) > limit {
+    matches = append(matches, {
+      begin: words[limit][0].begin,
+      end: words[len(words) - 1][0].end,
+      message: fmt.sprintf("Deze zin heeft %d woorden. Probeer hem te splitsen: zinnen tot %d woorden lezen makkelijker.", len(words), limit)
+    })
+  }

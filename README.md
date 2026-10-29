@@ -158,36 +158,59 @@ An app started from Finder or the Dock has the `PATH` `/usr/bin:/bin:/usr/sbin:/
 
 The menu also has three built-in scripts, in their own section: **Number Headings** numbers the headings as `1`, `1.1` and so on and renumbers existing numbers. It skips fenced code, diagram fences, front matter and the document's title, a single `#` heading at the top. **Remove Heading Numbers** takes the numbers away again. **Table of Contents** puts a list of links to the headings after the title, and replaces the list that it made before. They work on ATX headings (`#`), and a heading that starts with a number and a space, such as `2024 Review`, counts as numbered. They are zsh and awk scripts in `Sources/DiagramStudioCore/Resources/Scripts`. Scripts > Copy Built-in Scripts to Folder copies them to the scripts folder, as a start for your own.
 
-### Checkers
+### Checks
 
-A checker is a script that finds problems in the text and changes nothing. The editor underlines each finding with a wavy line: red for an error, orange for a warning and blue for a note. The message and the checker's name show when the pointer rests on the underline. Scripts > Next Finding (`⌘'`) and Previous Finding (`⇧⌘'`) select the next or previous finding, and VoiceOver reads its message.
+Checks find problems in the text and change nothing. Scripts > Check Document turns them on or off for all documents; it is off at first. Scripts > Checks… opens the Checks window, which chooses what checks the text. The editor underlines each finding with a wavy line: red for an error, orange for a warning and blue for a note or suggestion. The message and the check's name show when the pointer rests on the underline. Scripts > Next Finding (`⌘'`) and Previous Finding (`⇧⌘'`) select the next or previous finding, and VoiceOver reads its message.
 
-Put checkers in the `Checkers` folder of the scripts folder; Scripts > Checkers > Open Checkers Folder makes it. The Checkers submenu lists them, and the built-in checkers, with a checkmark. Each checker is off until you turn it on, and the setting holds for all documents. The checkers that are on run when a document opens, after a pause of 1 second in typing, and when the document is saved. Each checker runs once at a time per document; typing stops the run and starts a new one after the pause. A run that takes longer than 5 seconds is stopped and shows nothing. Findings for text that has changed since the checker read it are not shown.
+Checks run when a document opens, after a pause of 1 second in typing, and when the document is saved. Each check runs once at a time per document; typing stops the run and starts a new one after the pause. A run that takes longer than 5 seconds is stopped and shows nothing. Findings for text that has changed since the check read it are not shown. A check reads the whole document: Markdown as the editor writes it, with diagram fences as text, or a diagram file's source. In a Markdown document the editor maps the lines of its Markdown back to the text it shows; findings in a diagram fence, a heading's `#` or a link target do not show.
 
-A checker reads the whole document on standard input: Markdown as the editor writes it, with diagram fences as text, or a diagram file's source. It gets the same environment as a text filter, with `DIAGRAM_STUDIO_INPUT` set to `document`, and `DIAGRAM_STUDIO_LANGUAGE`: the language of the text, such as `en` or `nl`, or `und` when it is not clear. It prints one finding per line, in one of these forms:
+#### Vale and the built-in style
+
+The app bundles [Vale](https://vale.sh) 3.25.1 (MIT License) as `Contents/Helpers/vale`, and checks Markdown documents with it. `Scripts/build-vale.sh` downloads the official release archive for macOS, checks its SHA-256 digest, and checks the version and the libraries that the program links: only system libraries. `build-app.sh` copies the program and signs it with the app's identity. The program is about 55 MB. The release binary was chosen over a build from source: it is the artefact that Vale's maintainers publish, a digest pins it, and it needs no Go toolchain or C compiler for its tree-sitter parsers. The App Store build does not contain Vale.
+
+The app runs Vale with the document on standard input, `--ext=.md`, `--no-exit` and its own output template, `Resources/Vale/findings.tmpl`, which writes `line:column-end: severity: Style.Rule: message`. Vale runs under `sandbox-exec` with `vale.sb`, which denies the network, writing files and starting other programs. So Vale cannot download packages, and `vale sync` cannot run; the app never calls it.
+
+The built-in style `DiagramStudio`, in `Sources/DiagramStudioCore/Resources/Vale/Styles/DiagramStudio`, has rules in YAML for English and Dutch. The Checks window calls it Plain Language:
+
+| English | Dutch | What it marks |
+|---|---|---|
+| `LongSentences` | `LangeZinnen` | Sentences of more than 25 words, from word 26 on. Plain Dutch at level B1 keeps sentences short too |
+| `PassiveVoice` | `LijdendeVorm` | Forms such as "was written" and "wordt geschreven" |
+| `EmDashes` | `LangStreepje` | Em dashes. `EmDashes` also checks text in other languages |
+| `Abbreviations` | `Afkortingen` | The first use of an abbreviation, such as `SDK`, that the document never writes out as `Term (SDK)` or `SDK (Term)`. Common ones, such as `PDF` and `EU`, are known |
+| `DifficultWords` | `MoeilijkeWoorden` | Words and phrases with a plainer form, such as "facilitate" and "indien", with a suggestion (`substitution` rules) |
+
+A comment at the top of each rule gives its languages (`# Language: en`), a summary and an example, which the Checks window shows. Vale leaves out code, code blocks and front matter (`IgnoredScopes = code, tt, frontmatter`), and the rules leave out link targets and URLs.
+
+#### Configuration
+
+When the document's folder, or a folder above it, has a Vale configuration (`.vale`, `_vale`, `vale.ini`, `.vale.ini` or `.config/vale.ini`, as Vale looks for them), the app runs Vale with that file, and the Checks window's settings do not apply to the document. Otherwise the app writes its own configuration for the document's language to `~/Library/Application Support/<bundle id>/Vale/vale-en.ini`, `vale-nl.ini` or `vale-other.ini`, and runs Vale with `--no-global` and without `VALE_*` variables, so `~/.vale.ini` and `VALE_STYLES_PATH` do not apply either. The configuration has two `StylesPath` lines, the app's styles and the user's styles folder (`Vale/Styles` in the same folder), the styles that are on for the language in `BasedOnStyles`, and a line for each rule that is off or has another severity. The rules of the built-in style for other languages are off. The settings are in `Vale/Checks.json`. The app writes only style and rule names that have ASCII letters, digits, `-` and `_`, so a name cannot add lines to the file. It leaves out rules with other names, and the Checks window lists them.
+
+#### The Checks window
+
+The sidebar lists the sources of checks, each with a switch: the built-in style, the user's Vale styles and the checker scripts. Each style shows its languages, its number of rules and its version where `meta.json` gives one. A style's detail shows its rules in a table, with a switch, a severity (suggestion, warning or error), the languages, an example and the rule's `link`, if it has one. A user's style has a Languages menu: the documents that it checks, from its `meta.json` or all languages. The + menu below the sidebar has New Script, Import Style… and Open Checkers Folder; − moves the selected user style to the Trash, after asking. The toolbar has Check Document, Import…, Export… and Help, which opens the Help page about checks.
+
+**Import** takes a style folder or a zip file, such as a Vale package or a style's release. It finds the folders with rule files (YAML with an `extends` of a Vale rule type); rules at the top take the name of the zip or folder. It copies only rule files, `.json`, `.txt` and `.md` files and licence files, without execute permission, into the user's styles folder, and replaces a style of the same name after asking. It runs nothing. It refuses links, paths outside the archive, encrypted files and zip64, and archives of more than 10 MB per file or 50 MB in all. Style names must be ASCII letters, digits, `-` and `_`, and not `Vale`, `config` or `DiagramStudio`. **Export** writes a zip with the user's styles, the built-in style, `Checks.json` and a `.vale.ini` that uses them, so the zip works as a project configuration too. Importing an Export also takes its settings. The code is in `ValeStyleImport.swift` and `ZipArchive.swift`.
+
+The first start with the Checks window moves the settings of the old Scripts > Checkers submenu. Check Document is on when any checker was on. The built-in style is on when any of the old built-in checkers was on, without the rules of those that were off. Checker scripts keep their setting.
+
+#### Checker scripts
+
+A checker script is an executable file in the `Checkers` folder of the scripts folder. New Script in the Checks window copies a template there, `New Checker.zsh`, and shows it in Finder. Each script is off until you turn it on. A checker script reads the document on standard input. It gets the same environment as a text filter, with `DIAGRAM_STUDIO_INPUT` set to `document`, and `DIAGRAM_STUDIO_LANGUAGE`: the language of the text, such as `en` or `nl`, or `und` when it is not clear. It prints one finding per line, in one of these forms:
 
 ```
 12:5: The message
 12:5: warning: The message
 12:5-9: note: The message
 12:5-14:3: error: The message
+12:5-9: warning: Style.Rule: The message
 file.md:12:5: warning: The message
 stdin.md:12:5:Vale.Spelling:The message
 ```
 
-Lines and columns count from 1, and columns count characters. The severity is `error`, `warning` or `note`; without one, a finding is a warning. An end after `-` is the last column of the finding, or the last line and column; without one, the editor underlines the word at the column. The last form is what `vale --output=line` writes. Lines in other forms are ignored, and so is the exit status. When a checker prints no findings and writes to standard error, the message goes to the system log (subsystem `com.adaptiveconstant.diagramstudio`, category `Checkers`), not to an alert. In a Markdown document the editor maps the lines of its Markdown back to the text it shows; findings in a diagram fence, a heading's `#` or a link target do not show.
+Lines and columns count from 1, and columns count characters. The severity is `error`, `warning` or `note`, or `suggestion` and other names that tools use; without one, a finding is a warning. An end after `-` is the last column of the finding, or the last line and column; without one, the editor underlines the word at the column. The last form is what `vale --output=line` writes. Lines in other forms are ignored, and so is the exit status. When a checker prints no findings and writes to standard error, the message goes to the system log (subsystem `com.adaptiveconstant.diagramstudio`, category `Checkers`), not to an alert.
 
-The built-in checkers check English and Dutch prose, chosen by `DIAGRAM_STUDIO_LANGUAGE`, and skip front matter, fenced code, diagram fences, inline code, link targets, URLs and HTML:
-
-- **Long Sentences** marks sentences of more than 25 words, from word 26 on. Plain Dutch at level B1 keeps sentences short too.
-- **Passive Voice** marks forms such as "was written" and "wordt geschreven".
-- **Em Dashes** marks em dashes, in any language.
-- **Abbreviations** marks the first use of an abbreviation, such as `SDK`, that the document never writes out as `Term (SDK)` or `SDK (Term)`. Common ones, such as `PDF` and `EU`, are known.
-- **Difficult Words** marks words and phrases that have a plainer form, such as "facilitate" and "indien". The lists are at the top of the script.
-
-They are zsh and awk scripts in `Sources/DiagramStudioCore/Resources/Scripts/Checkers`, with the same code for finding the prose in each. Scripts > Copy Built-in Scripts to Folder copies them to the Checkers folder, so you can change the lists, with an example for [Vale](https://vale.sh). The Vale example finds `vale` in `/opt/homebrew/bin` or `/usr/local/bin`, and uses the first `.vale.ini` in the document's folder or a folder above it, then `~/.vale.ini`, or else Vale's own spelling rules for English.
-
-`Scripts/check-checkers.sh` checks checkers in the debug build. The code is in `Sources/DiagramStudio/CheckerScripts.swift` and `CheckerSession.swift`, and in `WebEditor/src/findings.js` for the editors.
+`Scripts/check-checkers.sh` checks the checks in the debug build, and `ValeTests.swift` checks the style's rules on English and Dutch samples with the pinned Vale; those tests are skipped when `Scripts/build-vale.sh` has not run. The code is in `Sources/DiagramStudio/ValeChecker.swift`, `ChecksLibrary.swift`, `ChecksWindow.swift`, `CheckerScripts.swift` and `CheckerSession.swift`, and in `WebEditor/src/findings.js` for the editors.
 
 ### How scripts run
 
@@ -237,6 +260,19 @@ The app stays in the background while a script drives it, so you can keep typing
 | `stop-script` | `window` | Stops the window's script, as Stop in the progress sheet does. Replies with `stopped`, the script's name or null |
 | `service` | `name`, `text`, `pasteboard` | Calls a Services menu item as AppKit does, with `text` as the selection on the named pasteboard. `name` is `render`, `copy` or `new`. Copy writes to the pasteboard named `<pasteboard>.clipboard`, not to the clipboard, and new does not bring the app to the front. Replies with `message`, `error` (null on success), and for render and copy the result's `types` and the sizes of its `png`, `pdf` and `tiff`; new replies with the new `window` |
 | `pandoc` | | `bundled`, whether the app contains pandoc, `loaded`, whether the pandoc page is open, `pid`, the process ID of its web content process, and `timings`: for each conversion `to`, `start`, the milliseconds it waited for pandoc to load, and `conversion`, the milliseconds it took |
+| `checkers` | | `checkDocument`, `enabled` (the checks that run) and `checkers`: the checker scripts with `name` and `enabled` |
+| `set-checker` | `name`, `enabled` | Turns a checker script on or off |
+| `set-check-document` | `enabled` | Scripts > Check Document |
+| `styles` | | The Vale styles with their rules and settings |
+| `set-style` | `name`, `enabled`, `languages` | A style's switch and languages in the Checks window |
+| `set-rule` | `rule` (`Style.Rule`), `enabled`, `level` | A rule's switch and severity |
+| `vale-config` | `language` | The app's Vale configuration for `en`, `nl` or `other` |
+| `import-style`, `export-checks` | `path` | Import and Export in the Checks window, without the panels |
+| `remove-style` | `name` | Moves a user's style to the Trash |
+| `checks-window` | `style` or `script` | Opens Scripts > Checks… and selects a style by name or a script by path |
+| `new-checker-script` | | New Script, without showing Finder |
+| `findings` | `window` | The findings that the window's editor underlines |
+| `reveal-finding` | `window`, `direction` | Next Finding (1) or Previous Finding (-1) |
 | `accessibility-audit` | `window`, `tree` | Checks the window for problems that VoiceOver users would meet, as Accessibility Inspector's audit does. It walks the window's accessibility tree and reports elements without a role, controls without a label and images without a description. A script checks each web page for images without a text alternative, controls and editors without a name, controls inside other controls, focusable elements that VoiceOver cannot see, positive `tabindex` values, unknown roles and ARIA references to missing elements. Replies with `elements`, the number of elements walked, `problems`, `web` (for each page `editor`, `title`, `controls`, `images` and `problems`) and `problemCount`, the total. With `tree` set to true it adds `tree`, one line per element. See below |
 | `toolbar` | `window`, `remove`, `insert`, `index`, `displayMode`, `endCustomization` | The window's toolbar: `identifier`, `visible`, `customizable`, `autosaves`, `displayMode`, `customizing` (whether the palette is open), `sheet` (the class and `id` of the window's sheet, or null) and `items`, each with `identifier`, `label`, `paletteLabel`, `enabled` and `overflow` (whether it is in the overflow menu). It changes the toolbar first, as the palette does: `remove` removes the item at an index, `insert` adds the item with an identifier at `index` (default: the end), and `displayMode` is `default`, `iconAndLabel`, `iconOnly` or `labelOnly`. `endCustomization` closes the sheet of View > Customize Toolbar, as Done does |
 | `announcements` | | `announcements`: the last 50 messages that the app asked VoiceOver to announce, oldest first |

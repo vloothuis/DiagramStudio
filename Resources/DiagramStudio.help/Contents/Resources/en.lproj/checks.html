@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Check your writing</title>
+<meta name="description" content="Check documents for long sentences, passive voice and difficult words in English and Dutch, choose the rules in the Checks window, add Vale styles and write checker scripts.">
+<meta name="keywords" content="checks, checkers, findings, plain language, Vale, style, rules, long sentences, passive voice, em dashes, abbreviations, difficult words, Dutch, Nederlands, import, export, LanguageTool, checker script">
+<meta name="robots" content="anchors">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<a name="checks"></a>
+<nav><a href="index.html">Diagram Studio Help</a></nav>
+<h1>Check your writing</h1>
+<p class="summary">Checks look for problems in the text of a document, such as long sentences and difficult words. They change nothing; they mark what they find.</p>
+
+<h2><a name="turn-on"></a>Turn checks on</h2>
+<p>Choose <span class="menu">Scripts &gt; Check Document</span>. A checkmark shows that checks are on. They check every document when it opens, when you stop typing for a moment and when you save. Choose it again to turn checks off.</p>
+<p>A wavy line marks each finding: red for an error, orange for a warning and blue for a suggestion. Hold the pointer over the line to see the message and the name of the check.</p>
+<p>To go to a finding, choose <span class="menu">Scripts &gt; Next Finding</span> (<kbd>⌘'</kbd>) or <span class="menu">Previous Finding</span> (<kbd>⇧⌘'</kbd>). The text of the finding is selected, and VoiceOver reads the message.</p>
+
+<h2><a name="plain-language"></a>The Plain Language rules</h2>
+<p>Diagram Studio comes with rules for plain language in English and Dutch. They check the text, and skip code, diagrams, link addresses and front matter.</p>
+<ul>
+<li><span class="menu">Long Sentences</span> and <span class="menu">Lange Zinnen</span> mark sentences of more than 25 words, from the 26th word on.</li>
+<li><span class="menu">Passive Voice</span> and <span class="menu">Lijdende Vorm</span> mark forms such as "was written" or "wordt geschreven". Saying who does what is often clearer.</li>
+<li><span class="menu">Em Dashes</span> and <span class="menu">Lang Streepje</span> mark long dashes. A comma, a colon, brackets or a new sentence are often clearer.</li>
+<li><span class="menu">Abbreviations</span> and <span class="menu">Afkortingen</span> mark an abbreviation that the document never writes out in full, such as "SDK" without "Software Development Kit (SDK)". Common ones, such as PDF and EU, are not marked.</li>
+<li><span class="menu">Difficult Words</span> and <span class="menu">Moeilijke Woorden</span> mark words that have a plainer form, such as "facilitate" or "indien", and suggest one.</li>
+</ul>
+<p>The app finds the language of each document. English rules check English text and Dutch rules check Dutch text. The rules run with Vale, a writing checker that is part of the app.</p>
+
+<h2><a name="checks-window"></a>Choose the rules</h2>
+<p>Choose <span class="menu">Scripts &gt; Checks</span>. The Checks window opens.</p>
+<ul>
+<li>The sidebar lists the sources of checks: the built-in Plain Language rules, the Vale styles that you added, and your checker scripts. Each has a switch to turn it on or off.</li>
+<li>Select a style to see its rules. Each rule has a switch, a severity (Suggestion, Warning or Error), the languages it checks and an example of what it marks. Click <span class="menu">ⓘ</span> to read more about a rule, if the rule has a page.</li>
+<li>Select a style that you added, and choose the languages of the documents that it checks from its <span class="menu">Languages</span> menu.</li>
+<li>The switch in the toolbar is the same as <span class="menu">Scripts &gt; Check Document</span>.</li>
+</ul>
+<p>Your choices hold for all documents.</p>
+<p>If a document's folder, or a folder above it, has a Vale configuration file named <code>.vale.ini</code>, that file decides which rules check the document. The choices in the Checks window then do not apply to it. Teams can use this to share one set of rules.</p>
+
+<h2><a name="add-style"></a>Add a style</h2>
+<p>A Vale style is a folder of rules: text files in YAML. Many organisations publish one for their own writing guide, for example on GitHub. To add one:</p>
+<ol>
+<li>Download the style as a zip file, or as a folder.</li>
+<li>In the Checks window, click <span class="menu">Import</span> in the toolbar, or click <span class="menu">+</span> below the sidebar and choose <span class="menu">Import Style</span>.</li>
+<li>Choose the zip file or the folder.</li>
+</ol>
+<p>The style appears in the sidebar and is on. Diagram Studio copies only the rules and their word lists. It does not run anything in the style, and it refuses a zip file with links or with files outside its own folder.</p>
+<p>Select the style and choose the languages it is for from its <span class="menu">Languages</span> menu. A Dutch style should check only Dutch documents.</p>
+<p>To remove a style, select it and click <span class="menu">−</span> below the sidebar. The style goes to the Trash.</p>
+
+<h3><a name="dutch-style"></a>Example: a Dutch style</h3>
+<p>The built-in Dutch rules are short. To check Dutch text with more rules:</p>
+<ol>
+<li>Go to the page of a Dutch Vale style, such as <a href="https://github.com/geensnor/geensnor-stijl-vale">geensnor-stijl-vale</a>, and download its zip file from the Releases section.</li>
+<li>In the Checks window, click <span class="menu">Import</span> and choose the zip file.</li>
+<li>Select the style in the sidebar, and choose <span class="menu">Dutch</span> from its <span class="menu">Languages</span> menu.</li>
+</ol>
+<p>Read the licence of a style before you share it or use it for work. Some styles have none, or limit how you may use their word lists.</p>
+<p>A style is the simplest way to add rules. A grammar checker such as LanguageTool can also check Dutch. It runs as a separate program on your Mac, and a <a href="#checker-scripts">checker script</a> can send it the text and print what it finds.</p>
+
+<h2><a name="export"></a>Export your checks</h2>
+<p>Click <span class="menu">Export</span> in the toolbar of the Checks window. Diagram Studio saves your styles and your choices in a zip file. Import the zip file on another Mac to get the same checks. The zip file also has a <code>.vale.ini</code> file, so you can put it in a project folder to share the rules with others.</p>
+
+<h2><a name="checker-scripts"></a>Write a checker script</h2>
+<p>A checker script is a program that reads the text and prints its findings. Use one to check things that a Vale style cannot.</p>
+<ol>
+<li>In the Checks window, click <span class="menu">+</span> below the sidebar and choose <span class="menu">New Script</span>. Finder shows the new script, which is a working example.</li>
+<li>Open the script in a text editor and change it.</li>
+<li>Turn the script on with its switch in the Checks window.</li>
+</ol>
+<p>Scripts run with your rights. Turn on only scripts that you trust.</p>
+<p>A checker reads the whole document on standard input and writes one finding per line, such as <code>12:5: warning: The message</code>: the line, the column, then <code>error</code>, <code>warning</code> or <code>note</code>, and the message. Lines and columns count from 1. Lines in other forms are ignored. A checker gets the same environment variables as <a href="scripts.html#own-scripts">other scripts</a>, and <code>DIAGRAM_STUDIO_LANGUAGE</code> with the language of the text, such as <code>en</code> or <code>nl</code>. A checker that takes longer than 5 seconds is stopped.</p>
+<p>Checker scripts are in the <code>Checkers</code> folder of the scripts folder. To open it, click <span class="menu">+</span> below the sidebar and choose <span class="menu">Open Checkers Folder</span>.</p>
+</body>
+</html>

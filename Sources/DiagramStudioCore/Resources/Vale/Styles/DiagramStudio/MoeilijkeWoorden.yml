@@ -1,0 +1,35 @@
+# Moeilijke Woorden (Difficult Words): words and phrases with a plainer
+# form, in Dutch. Each line is "difficult: plain". The list is short on
+# purpose; add your own.
+#
+# Language: nl
+# Example: Indien u vragen heeft, kunt u middels dit formulier contact opnemen.
+extends: substitution
+message: "'%[2]s' is een moeilijk woord. Probeer %[1]s."
+level: suggestion
+ignorecase: true
+capitalize: true
+# Vale gives the plain form as a suggestion with each finding.
+action:
+  name: replace
+swap:
+  aangaande: over
+  alsmede: en
+  betreffende: over
+  derhalve: daarom
+  dientengevolge: daardoor
+  doch: maar
+  hetgeen: wat
+  indien: als
+  inzake: over
+  met betrekking tot: over
+  middels: met
+  omtrent: over
+  onverwijld: meteen
+  reeds: al
+  teneinde: om
+  ten behoeve van: voor
+  thans: nu
+  trachten: proberen
+  verstrekken: geven
+  woonachtig: wonen

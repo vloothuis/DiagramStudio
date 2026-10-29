@@ -1,0 +1,19 @@
+# Passive Voice: a form of "to be" with a past participle up to three
+# words later, in English, such as "is written" or "was not checked".
+# It underlines the verbs. Adjectives such as "based" and "interested",
+# and "used to", do not count. Change the lists below to change what
+# counts: the forms of "to be", the words that may come between, the
+# adjectives, and the irregular participles.
+#
+# Language: en
+# Example: The report was written by the team.
+extends: existence
+message: "Passive voice. Say who does what, if you can."
+level: suggestion
+ignorecase: true
+scope: sentence
+raw:
+  - '\b(?:am|is|are|was|were|be|been|being)'
+  - '(?:\s+(?:not|also|often|always|never|usually|already|still|just|now|then|all|both|easily|fully|being|been)){0,2}'
+  - '\s+(?!(?:advanced|aged|based|beloved|bored|complicated|concerned|crowded|dedicated|detailed|disappointed|excited|experienced|hundred|interested|involved|limited|located|married|naked|pleased|qualified|related|sacred|satisfied|scared|skilled|sophisticated|supposed|surprised|talented|tired|wicked|worried)\b)(?!used\s+to\b)'
+  - '(?:[a-z]{2,}[a-df-z]ed|begun|beaten|bitten|broken|brought|built|bought|caught|chosen|dealt|done|drawn|driven|eaten|fallen|felt|fed|forgotten|forgiven|found|frozen|given|grown|heard|held|hidden|hung|kept|known|laid|led|left|lost|made|meant|met|paid|rewritten|said|seen|sent|shaken|shown|sold|spent|spoken|stolen|struck|sung|sworn|taken|taught|thought|thrown|told|torn|understood|undertaken|withdrawn|won|worn|written)\b'

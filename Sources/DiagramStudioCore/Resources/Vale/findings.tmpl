@@ -1,0 +1,10 @@
+{{- /*
+  The output of Vale for Diagram Studio: one finding per line, as
+  "line:column-endColumn: severity: Rule: message", which the app's checker
+  output reader takes. Vale's own line format leaves out the severity and
+  the end of the finding. The end column belongs to the finding. A message
+  is kept on one line.
+*/ -}}
+{{- range .Files}}{{- range .Alerts -}}
+{{.Line}}:{{index .Span 0}}-{{index .Span 1}}: {{.Severity}}: {{.Check}}: {{.Message | replace "\n" " " | replace "\r" " "}}
+{{end -}}{{end -}}

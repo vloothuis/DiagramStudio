@@ -19,6 +19,17 @@
    "note": "Graphviz is included in object code form: Viz.js compiles it to WebAssembly in viz-global.js. Its source code is available from {sourceURL}, https://gitlab.com/graphviz/graphviz/-/tree/14.1.1 and https://graphviz.org/download/source/. Any provisions of the license of Diagram Studio that differ from the Eclipse Public License are offered by Diagram Studio alone and not by the Graphviz contributors."
   },
   {
+   "name": "Vale",
+   "version": "3.25.1",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2016 Joseph Kato",
+   "url": "https://vale.sh",
+   "licenseFile": "vale.txt",
+   "program": "Helpers/vale",
+   "use": "Vale",
+   "note": "The vale program is included in object code form, in Contents/Helpers of the app. It is the unchanged official release of Vale 3.25.1 for macOS, which Scripts/build-vale.sh takes from https://github.com/vale-cli/vale/releases and checks by its SHA-256. The app runs it to check the text of documents. Vale contains the Go standard library and Go modules under the MIT, BSD-2-Clause, BSD-3-Clause and Apache-2.0 licences; their licence texts follow Vale's own. Its source code is available from https://github.com/vale-cli/vale/tree/v3.25.1."
+  },
+  {
    "name": "Graphviz dot",
    "version": "16.1.0",
    "license": "EPL-1.0",
@@ -141,6 +152,13 @@
    "main": "pandoc",
    "summary": "pandoc converts documents to Word and OpenDocument. The App Store version does not include it.",
    "folders": ["Pandoc"]
+  },
+  {
+   "name": "Vale",
+   "main": "Vale",
+   "summary": "Vale checks the text of documents, with the built-in style of Diagram Studio and the styles that you add.",
+   "packages": ["Vale"],
+   "folders": ["Vale"]
   },
   {
    "name": "DOMPurify",

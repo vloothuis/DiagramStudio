@@ -18,6 +18,7 @@ topics=(
   "source-editor.html source-editor"
   "find.html find"
   "scripts.html scripts"
+  "checks.html checks"
   "renderers.html renderers"
   "export.html export"
   "copy-drag.html copy-drag"
