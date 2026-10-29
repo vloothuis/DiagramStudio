@@ -401,6 +401,8 @@ Known limits. The built-in checkers use rules and word lists, so they miss cases
 
 #### Step 1c: the Checks window
 
+Changed on 2026-10-29: the Checks window became the Checks tab of Settings, and its commands moved from the Scripts menu to Edit > Writing Checks, after Spelling and Grammar and the other text items, as macOS groups text checking: Check Document, Show Findings (`⌥⌘'`), Next Finding (`⌘'`), Previous Finding (`⇧⌘'`) and Checks Settings…. Settings has tabs with SF Symbols, as in Safari, Mail and Xcode: General, Diagrams and Checks. It remembers the last tab. The Scripts menu has only scripts: the text filters, Open Scripts Folder and Copy Built-in Scripts to Folder. The findings panel's Checks Settings… button and the debug server's `settings` command open the Checks tab, and the command can select a style, a script or a rule. The toolbar of the window became a bar at the top of the tab. The text below describes the steps as they were built.
+
 Decided on 2026-10-29: the app bundles Vale, and the built-in checks become a Vale style. Checker scripts stay as the way to add other tools, such as LanguageTool.
 
 Done on 2026-10-29, the first part:
@@ -424,7 +426,7 @@ Known limits of the second part:
 - Fix needs the found text from Vale's JSON, so checker scripts get no Fix. Fix All fixes only findings with one suggestion.
 - Rejected words need Vale's own `Vale` style for `Vale.Avoid`; its spelling, terms and repetition rules stay off.
 - A readability limit for Dutch is an estimate, because Vale counts syllables with English rules.
-- Scripts > Show Findings needs a key window, so the end-to-end check opens the panel with the toolbar button.
+- Edit > Writing Checks > Show Findings needs a key window, so the end-to-end check opens the panel with the toolbar button.
 - The rule form reads only the YAML it can write; other rules open in a text editor.
 
 Done on 2026-10-29, the third part, which completes Step 1c (details in the README under Checks):
@@ -443,12 +445,12 @@ Known limits of the third part:
 - Syllables are counted by rules of thumb, so the levels are approximate; the language levels for Dutch are a rule of thumb on the Flesch-Douma score, not a CEFR assessment.
 - The end-to-end check cannot always read the inspector in the accessibility tree of a background window, so it reads the readability summary through the debug server.
 
-Known limits. The Checks window cannot be captured in a screenshot by the debug server while the app is in the background: SwiftUI's lists and tables draw nothing through `cacheDisplay` or `CALayer.render`, and a window server capture needs screen recording permission. `Scripts/check-checkers.sh` reads the window's accessibility tree instead.
+Known limits. The Checks tab of Settings cannot be captured in a screenshot by the debug server while the app is in the background: SwiftUI's lists and tables draw nothing through `cacheDisplay` or `CALayer.render`, and a window server capture needs screen recording permission. `Scripts/check-checkers.sh` reads the window's accessibility tree instead.
 
 - **Vale in the app.** Vale is MIT licensed and is one program. `build-app.sh` adds a pinned version, checked by SHA-256, like the bundled `dot`. The app runs it like a checker script: the text on standard input, findings in Vale's line format.
 - **Built-in style.** The awk checks become a Vale style, `DiagramStudio`, with English and Dutch rules: long sentences, passive voice, em dashes, undefined abbreviations and difficult words with simpler alternatives. The rules are YAML that users can read and copy.
 - **Configuration.** A `.vale.ini` in the document's folder or above it wins. Without one, the app uses its own configuration from the Checks window.
-- **The Checks window** (Scripts > Checks…, its own window):
+- **The Checks window** (Scripts > Checks…, its own window; now the Checks tab of Settings):
   - A sidebar with the sources: the built-in style, installed Vale styles and packages, the user's own styles, and checker scripts. Each has a switch, its languages, its version, and links to its help and source.
   - A rule list for the selected style: a switch and severity (error, warning, suggestion) per rule, an example, and a link to the rule's explanation.
   - New Style and New Rule, for Vale's rule types: words to flag, words to replace, a phrase that occurs too often, consistent spelling, capitalisation, and a readability limit. A form writes the YAML; a sample text shows the result as you type. New Script starts a checker script from a template.
