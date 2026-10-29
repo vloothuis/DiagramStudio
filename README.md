@@ -158,6 +158,39 @@ An app started from Finder or the Dock has the `PATH` `/usr/bin:/bin:/usr/sbin:/
 
 The menu also has three built-in scripts, in their own section: **Number Headings** numbers the headings as `1`, `1.1` and so on and renumbers existing numbers. It skips fenced code, diagram fences, front matter and the document's title, a single `#` heading at the top. **Remove Heading Numbers** takes the numbers away again. **Table of Contents** puts a list of links to the headings after the title, and replaces the list that it made before. They work on ATX headings (`#`), and a heading that starts with a number and a space, such as `2024 Review`, counts as numbered. They are zsh and awk scripts in `Sources/DiagramStudioCore/Resources/Scripts`. Scripts > Copy Built-in Scripts to Folder copies them to the scripts folder, as a start for your own.
 
+### Checkers
+
+A checker is a script that finds problems in the text and changes nothing. The editor underlines each finding with a wavy line: red for an error, orange for a warning and blue for a note. The message and the checker's name show when the pointer rests on the underline. Scripts > Next Finding (`⌘'`) and Previous Finding (`⇧⌘'`) select the next or previous finding, and VoiceOver reads its message.
+
+Put checkers in the `Checkers` folder of the scripts folder; Scripts > Checkers > Open Checkers Folder makes it. The Checkers submenu lists them, and the built-in checkers, with a checkmark. Each checker is off until you turn it on, and the setting holds for all documents. The checkers that are on run when a document opens, after a pause of 1 second in typing, and when the document is saved. Each checker runs once at a time per document; typing stops the run and starts a new one after the pause. A run that takes longer than 5 seconds is stopped and shows nothing. Findings for text that has changed since the checker read it are not shown.
+
+A checker reads the whole document on standard input: Markdown as the editor writes it, with diagram fences as text, or a diagram file's source. It gets the same environment as a text filter, with `DIAGRAM_STUDIO_INPUT` set to `document`, and `DIAGRAM_STUDIO_LANGUAGE`: the language of the text, such as `en` or `nl`, or `und` when it is not clear. It prints one finding per line, in one of these forms:
+
+```
+12:5: The message
+12:5: warning: The message
+12:5-9: note: The message
+12:5-14:3: error: The message
+file.md:12:5: warning: The message
+stdin.md:12:5:Vale.Spelling:The message
+```
+
+Lines and columns count from 1, and columns count characters. The severity is `error`, `warning` or `note`; without one, a finding is a warning. An end after `-` is the last column of the finding, or the last line and column; without one, the editor underlines the word at the column. The last form is what `vale --output=line` writes. Lines in other forms are ignored, and so is the exit status. When a checker prints no findings and writes to standard error, the message goes to the system log (subsystem `com.adaptiveconstant.diagramstudio`, category `Checkers`), not to an alert. In a Markdown document the editor maps the lines of its Markdown back to the text it shows; findings in a diagram fence, a heading's `#` or a link target do not show.
+
+The built-in checkers check English and Dutch prose, chosen by `DIAGRAM_STUDIO_LANGUAGE`, and skip front matter, fenced code, diagram fences, inline code, link targets, URLs and HTML:
+
+- **Long Sentences** marks sentences of more than 25 words, from word 26 on. Plain Dutch at level B1 keeps sentences short too.
+- **Passive Voice** marks forms such as "was written" and "wordt geschreven".
+- **Em Dashes** marks em dashes, in any language.
+- **Abbreviations** marks the first use of an abbreviation, such as `SDK`, that the document never writes out as `Term (SDK)` or `SDK (Term)`. Common ones, such as `PDF` and `EU`, are known.
+- **Difficult Words** marks words and phrases that have a plainer form, such as "facilitate" and "indien". The lists are at the top of the script.
+
+They are zsh and awk scripts in `Sources/DiagramStudioCore/Resources/Scripts/Checkers`, with the same code for finding the prose in each. Scripts > Copy Built-in Scripts to Folder copies them to the Checkers folder, so you can change the lists, with an example for [Vale](https://vale.sh). The Vale example finds `vale` in `/opt/homebrew/bin` or `/usr/local/bin`, and uses the first `.vale.ini` in the document's folder or a folder above it, then `~/.vale.ini`, or else Vale's own spelling rules for English.
+
+`Scripts/check-checkers.sh` checks checkers in the debug build. The code is in `Sources/DiagramStudio/CheckerScripts.swift` and `CheckerSession.swift`, and in `WebEditor/src/findings.js` for the editors.
+
+### How scripts run
+
 The app runs scripts with `posix_spawn` in their own process group, not with `NSUserUnixTask`. `NSUserUnixTask` runs a script through a system service that passes no environment variables and gives no process to stop. A sandboxed build would have to use it. The code is in `Sources/DiagramStudio/TextScripts.swift`, `ScriptProcess.swift`, `ScriptSession.swift` and `ScriptsMenu.swift`, and in `WebEditor/src/script-text.js` for the editors.
 
 ## Debugging
