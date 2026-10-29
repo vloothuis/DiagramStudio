@@ -125,8 +125,9 @@ struct ValeStyle: Identifiable, Equatable {
         }
         let rules = ruleFiles.filter { isValidName($0.deletingPathExtension().lastPathComponent) }
             .compactMap { ValeRuleFile.rule(at: $0, style: name) }
-        guard !rules.isEmpty else { return nil }
         let meta = ValeStyleMeta.read(folder.appendingPathComponent("meta.json"))
+        // A style that New Style made has a meta.json and no rules yet.
+        guard !rules.isEmpty || (!isBuiltIn && meta != nil) else { return nil }
         var languages = meta?.languages ?? []
         if isBuiltIn {
             // The built-in style lists the languages of its rules.
@@ -326,8 +327,14 @@ struct ChecksSettings: Codable, Equatable {
     }
 
     var builtInStyleEnabled = true
+    /// Whether the user's styles are on unless `disabledStyles` names them.
+    /// When false, only the styles in `enabledStyles` are on, as in the
+    /// profiles that come with the app.
+    var newStylesEnabled = true
     /// The user's styles that are off. A style that is added is on.
     var disabledStyles: [String] = []
+    /// The user's styles that are on when `newStylesEnabled` is false.
+    var enabledStyles: [String] = []
     /// The rules that differ from their file, by `Style.Rule`.
     var rules: [String: RuleSetting] = [:]
     /// The languages of the user's styles, by name, instead of those of
@@ -339,13 +346,35 @@ struct ChecksSettings: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         builtInStyleEnabled = try container.decodeIfPresent(Bool.self, forKey: .builtInStyleEnabled) ?? true
+        newStylesEnabled = try container.decodeIfPresent(Bool.self, forKey: .newStylesEnabled) ?? true
         disabledStyles = try container.decodeIfPresent([String].self, forKey: .disabledStyles) ?? []
+        enabledStyles = try container.decodeIfPresent([String].self, forKey: .enabledStyles) ?? []
         rules = try container.decodeIfPresent([String: RuleSetting].self, forKey: .rules) ?? [:]
         styleLanguages = try container.decodeIfPresent([String: [String]].self, forKey: .styleLanguages) ?? [:]
     }
 
     func isEnabled(_ style: ValeStyle) -> Bool {
-        style.isBuiltIn ? builtInStyleEnabled : !disabledStyles.contains(style.name)
+        if style.isBuiltIn { return builtInStyleEnabled }
+        return newStylesEnabled ? !disabledStyles.contains(style.name) : enabledStyles.contains(style.name)
+    }
+
+    /// Turns a user's style on or off.
+    mutating func setStyle(_ name: String, enabled on: Bool) {
+        if newStylesEnabled {
+            disabledStyles.removeAll { $0 == name }
+            if !on { disabledStyles = (disabledStyles + [name]).sorted() }
+        } else {
+            enabledStyles.removeAll { $0 == name }
+            if on { enabledStyles = (enabledStyles + [name]).sorted() }
+        }
+    }
+
+    /// Forgets a user's style that is gone.
+    mutating func forgetStyle(_ name: String) {
+        disabledStyles.removeAll { $0 == name }
+        enabledStyles.removeAll { $0 == name }
+        styleLanguages[name] = nil
+        rules = rules.filter { !$0.key.hasPrefix(name + ".") }
     }
 
     func isEnabled(_ rule: ValeRule) -> Bool { rules[rule.id]?.enabled != false }
@@ -382,7 +411,16 @@ enum ValeConfiguration {
     /// The configuration for documents in `language`, or nil when no style
     /// applies. `stylesPaths` are the folders that hold the styles: the
     /// app's folder with the built-in style first, then the user's.
-    static func text(for language: ValeLanguage, styles: [ValeStyle], settings: ChecksSettings, stylesPaths: [String]) -> String? {
+    /// A Vale vocabulary in the styles folder: `config/vocabularies/<name>`
+    /// with `accept.txt` and `reject.txt`. See ValeVocabulary.
+    struct Vocabulary: Equatable {
+        var name: String
+        /// Whether it rejects words, which Vale's own rule `Vale.Avoid` flags.
+        var rejects: Bool
+    }
+
+    static func text(for language: ValeLanguage, styles: [ValeStyle], settings: ChecksSettings, stylesPaths: [String],
+                     vocabulary: Vocabulary? = nil) -> String? {
         // A value with a line break, `=` or a bracket could add lines or
         // sections to the file. ValeStyle leaves such names out already;
         // this keeps them out of the file in any case.
@@ -394,16 +432,26 @@ enum ValeConfiguration {
             return languages.isEmpty || languages.contains(language.rawValue)
         }
         guard !included.isEmpty else { return nil }
+        let vocabulary = vocabulary.flatMap { ValeStyle.isValidName($0.name) ? $0 : nil }
         var lines = [
             "# Written by Diagram Studio from its Checks window, for text in \(language.rawValue).", // Not localised: file for Vale
             "# The app writes it again when the settings change.", // Not localised: file for Vale
         ]
         lines += stylesPaths.map { "StylesPath = \($0)" }
-        lines += ["MinAlertLevel = suggestion", "IgnoredScopes = \(ignoredScopes)", "", "[*]",
-                  "BasedOnStyles = " + included.map(\.name).joined(separator: ", ")]
+        lines += ["MinAlertLevel = suggestion"]
+        // Accepted words become exceptions of the rules; rejected words are
+        // flagged by Vale.Avoid. Vale's other rules stay off: its spelling
+        // check knows English only.
+        if let vocabulary { lines.append("Vocab = \(vocabulary.name)") }
+        lines += ["IgnoredScopes = \(ignoredScopes)", "", "[*]",
+                  "BasedOnStyles = " + ((vocabulary?.rejects == true ? ["Vale"] : []) + included.map(\.name)).joined(separator: ", ")]
+        if vocabulary?.rejects == true {
+            lines += ["Vale.Spelling = NO", "Vale.Terms = NO", "Vale.Repetition = NO"]
+        }
         for style in included {
             for rule in style.rules where isSafe(rule.id) {
-                if style.isBuiltIn, !rule.applies(to: language) || !settings.isEnabled(rule) {
+                // A rule with a `# Language:` comment runs on text in its languages only.
+                if !rule.applies(to: language) || !settings.isEnabled(rule) {
                     lines.append("\(rule.id) = NO")
                 } else if !settings.isEnabled(rule) {
                     lines.append("\(rule.id) = NO")
@@ -454,8 +502,8 @@ enum ValeProjectConfiguration {
 }
 
 /// The command that runs Vale on a document: `sandbox-exec` with the
-/// profile, then Vale with a configuration and the output template, the
-/// text on standard input as Markdown.
+/// profile, then Vale with a configuration and JSON output (see
+/// ValeOutput), the text on standard input as Markdown.
 struct ValeInvocation: Equatable {
     static let sandbox = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
 
@@ -471,11 +519,11 @@ struct ValeInvocation: Equatable {
     /// line, with the user's global configuration. The app's own leaves the
     /// global configuration and Vale's variables out, so the Checks window
     /// decides.
-    init(program: URL, profile: URL, template: URL, configuration: URL, isProject: Bool, directory: URL, environment: [String: String]) {
+    init(program: URL, profile: URL, configuration: URL, isProject: Bool, directory: URL, environment: [String: String]) {
         let program = program.resolvingSymlinksInPath()
         executable = Self.sandbox
         arguments = ["-f", profile.path, "-D", "BINARY=\(program.path)", program.path,
-                     "--config=\(configuration.path)", "--output=\(template.path)", "--ext=.md", "--no-exit"]
+                     "--config=\(configuration.path)", "--output=JSON", "--ext=.md", "--no-exit"]
         if !isProject { arguments.append("--no-global") }
         self.environment = isProject ? environment : environment.filter { !$0.key.hasPrefix("VALE_") }
         self.directory = directory

@@ -58,16 +58,15 @@ struct BuiltInStyleTests {
                                                 stylesPaths: [try #require(BuiltInVale.stylesFolder).path]) else { return [] }
         try text.write(to: configuration, atomically: true, encoding: .utf8)
         let invocation = ValeInvocation(program: try #require(ValeTestSupport.program), profile: try #require(BuiltInVale.profile),
-                                        template: try #require(BuiltInVale.outputTemplate), configuration: configuration,
-                                        isProject: false, directory: folder, environment: ["HOME": folder.path])
+                                        configuration: configuration, isProject: false, directory: folder, environment: ["HOME": folder.path])
         let run = await CheckerSession.run(invocation.executable, arguments: invocation.arguments, input: input,
                                            environment: invocation.environment, directory: invocation.directory, timeout: .seconds(30))
         guard case .finished(let result) = run else { Issue.record("Vale did not finish: \(run)"); return [] }
         #expect(result.error.isEmpty, "\(String(decoding: result.error, as: UTF8.self))")
-        let output = String(decoding: result.output, as: UTF8.self)
-        let findings = CheckerOutput.findings(in: output)
-        // Every line of the output is a finding.
-        #expect(findings.count == output.split(separator: "\n").count, "\(output)")
+        guard case .findings(let findings) = ValeOutput.read(result.output) else {
+            Issue.record("Vale's output is not its JSON: \(String(decoding: result.output, as: UTF8.self))")
+            return []
+        }
         return findings
     }
 
@@ -434,16 +433,16 @@ struct ValeConfigurationTests {
 
     @Test func runsValeInTheSandboxWithoutTheNetwork() throws {
         let program = URL(fileURLWithPath: "/app/Contents/Helpers/vale")
-        let app = ValeInvocation(program: program, profile: URL(fileURLWithPath: "/r/vale.sb"), template: URL(fileURLWithPath: "/r/findings.tmpl"),
+        let app = ValeInvocation(program: program, profile: URL(fileURLWithPath: "/r/vale.sb"),
                                  configuration: URL(fileURLWithPath: "/s/vale-en.ini"), isProject: false, directory: URL(fileURLWithPath: "/d"),
                                  environment: ["VALE_STYLES_PATH": "/x", "VALE_CONFIG_PATH": "/y", "HOME": "/h", "DIAGRAM_STUDIO_LANGUAGE": "en"])
         #expect(app.executable.path == "/usr/bin/sandbox-exec")
         #expect(app.arguments == ["-f", "/r/vale.sb", "-D", "BINARY=/app/Contents/Helpers/vale", "/app/Contents/Helpers/vale",
-                                  "--config=/s/vale-en.ini", "--output=/r/findings.tmpl", "--ext=.md", "--no-exit", "--no-global"])
+                                  "--config=/s/vale-en.ini", "--output=JSON", "--ext=.md", "--no-exit", "--no-global"])
         #expect(!app.arguments.contains("sync"))
         #expect(app.environment == ["HOME": "/h", "DIAGRAM_STUDIO_LANGUAGE": "en"])
         // A project's configuration is read as on the command line, with the global one.
-        let project = ValeInvocation(program: program, profile: URL(fileURLWithPath: "/r/vale.sb"), template: URL(fileURLWithPath: "/r/findings.tmpl"),
+        let project = ValeInvocation(program: program, profile: URL(fileURLWithPath: "/r/vale.sb"),
                                      configuration: URL(fileURLWithPath: "/p/.vale.ini"), isProject: true, directory: URL(fileURLWithPath: "/p"),
                                      environment: ["VALE_STYLES_PATH": "/x"])
         #expect(!project.arguments.contains("--no-global"))

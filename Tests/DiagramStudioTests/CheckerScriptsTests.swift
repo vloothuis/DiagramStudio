@@ -35,7 +35,7 @@ struct CheckerOutputTests {
         #expect(parse("/tmp/a b/file.md:12:1: error: Bad: really")
             == CheckerFinding(line: 12, column: 1, severity: .error, message: "Bad: really"))
         let finding = parse("stdin.md:3:7:Vale.Spelling:Did you really mean 'teh'?")
-        #expect(finding?.json["message"] as? String == "Did you really mean 'teh'? (Vale.Spelling)")
+        #expect(finding?.json()["message"] as? String == "Did you really mean 'teh'? (Vale.Spelling)")
         // The app's Vale template: a range, a severity, then the rule.
         #expect(parse("7:12-22: suggestion: DiagramStudio.PassiveVoice: Passive voice. Say who does what.")
             == CheckerFinding(line: 7, column: 12, endLine: 7, endColumn: 22, severity: .note, message: "Passive voice. Say who does what.", rule: "DiagramStudio.PassiveVoice"))

@@ -1,0 +1,441 @@
+import AppKit
+import SwiftUI
+
+/// What the app knows of a finding that the editor shows. See CheckerSession.
+struct DeliveredFinding {
+    var checkerID: String
+    /// The checker's name, such as Vale.
+    var checker: String
+    var finding: CheckerFinding
+    /// The key that Ignore Once and Ignore in This Document keep.
+    var key: IgnoredFinding
+}
+
+/// A row of the findings panel.
+struct PanelFinding: Identifiable, Equatable {
+    /// The id that the editor's decoration has.
+    var id: String
+    var checker: String
+    /// The Vale rule, such as `DiagramStudio.LongSentences`, or nil for a script.
+    var rule: String?
+    var severity: FindingSeverity
+    var message: String
+    /// The text that the editor underlines.
+    var text: String
+    /// The text that the checker reported, which a fix replaces.
+    var match: String?
+    /// The line in the Markdown when the checker ran.
+    var line: Int
+    var fixes: [String]
+
+    /// The rule or, for a script, the checker.
+    var source: String { rule ?? checker }
+
+    /// The fixes as they replace this finding's text, with its capitals.
+    var replacements: [String] { fixes.map { FindingFix.replacement($0, for: match ?? text) } }
+
+    func matches(_ search: String) -> Bool {
+        let search = search.trimmingCharacters(in: .whitespaces)
+        guard !search.isEmpty else { return true }
+        return [message, text, source].contains { $0.localizedCaseInsensitiveContains(search) }
+    }
+
+    /// What VoiceOver reads for the row.
+    var accessibilityLabel: String {
+        let words = text.isEmpty ? "" : String(localized: "Text: \(text).")
+        return String(localized: "\(severity.title): \(message) \(words) Line \(line). \(source).")
+    }
+}
+
+extension FindingSeverity {
+    var title: String {
+        switch self {
+        case .error: String(localized: "Error")
+        case .warning: String(localized: "Warning")
+        case .note: String(localized: "Suggestion")
+        }
+    }
+
+    /// A symbol with its own shape, so the severity does not depend on colour.
+    var symbol: String {
+        switch self {
+        case .error: "xmark.octagon.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .note: "lightbulb.fill"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .error: .red
+        case .warning: .orange
+        case .note: .blue
+        }
+    }
+
+    var order: Int {
+        switch self {
+        case .error: 0
+        case .warning: 1
+        case .note: 2
+        }
+    }
+}
+
+/// Which configuration checks a document with Vale.
+enum ChecksStatus: Equatable {
+    enum Source: Equatable {
+        case appDefault
+        case frontMatter
+        /// The front matter names a profile that does not exist.
+        case unknown(String)
+    }
+
+    /// Vale has not run yet.
+    case waiting
+    /// Vale reads Markdown only.
+    case notMarkdown
+    case project(URL)
+    case profile(String, name: String, source: Source)
+
+    var text: String? {
+        switch self {
+        case .waiting: nil
+        case .notMarkdown: String(localized: "Vale checks Markdown documents only. Checker scripts still run.")
+        case .project(let url): String(localized: "Using project configuration at \((url.path as NSString).abbreviatingWithTildeInPath)")
+        case .profile(_, let name, .appDefault): String(localized: "Profile: \(name), the default")
+        case .profile(_, let name, .frontMatter): String(localized: "Profile: \(name), from the front matter")
+        case .profile(_, let name, .unknown(let unknown)): String(localized: "No profile is named “\(unknown)”, so the default profile \(name) checks this document.")
+        }
+    }
+}
+
+/// The tabs of a Markdown document's inspector.
+enum InspectorTab: String, CaseIterable, Identifiable {
+    case diagram, findings
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .diagram: String(localized: "Diagram")
+        case .findings: String(localized: "Findings")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .diagram: "point.3.connected.trianglepath.dotted"
+        case .findings: DocumentToolbarItem.findings.symbol
+        }
+    }
+}
+
+/// How the findings panel groups its rows.
+enum FindingsGrouping: String, CaseIterable, Identifiable {
+    case rule, severity
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .rule: String(localized: "Rule")
+        case .severity: String(localized: "Severity")
+        }
+    }
+}
+
+/// The findings of a document's checks in the inspector: grouped by rule
+/// or by severity, with a filter and the count. A click selects the finding
+/// in the editor; a double-click also moves the keyboard focus there. The
+/// context menu and VoiceOver's actions fix and ignore findings.
+struct FindingsPanel: View {
+    @ObservedObject var session: CheckerSession
+    @ObservedObject private var checks = ChecksLibrary.shared
+    @AppStorage("findingsGrouping") private var grouping = FindingsGrouping.rule
+    @State private var search = ""
+    @State private var selection: PanelFinding.ID?
+    @State private var failure: String?
+    @Environment(\.openWindow) private var openWindow
+
+    private var shown: [PanelFinding] { session.panelFindings.filter { $0.matches(search) } }
+
+    private struct Group: Identifiable {
+        var id: String
+        var title: String
+        var findings: [PanelFinding]
+        /// The rule that Fix All fixes, or nil.
+        var fixAllRule: String?
+    }
+
+    private var groups: [Group] {
+        let findings = shown
+        switch grouping {
+        case .rule:
+            var order: [String] = []
+            var byRule: [String: [PanelFinding]] = [:]
+            for finding in findings {
+                if byRule[finding.source] == nil { order.append(finding.source) }
+                byRule[finding.source, default: []].append(finding)
+            }
+            return order.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { source in
+                let list = byRule[source] ?? []
+                let fixable = list.filter { $0.fixes.count == 1 }.count
+                return Group(id: source, title: source, findings: list, fixAllRule: fixable > 1 ? list.first?.rule : nil)
+            }
+        case .severity:
+            return [FindingSeverity.error, .warning, .note].compactMap { severity in
+                let list = findings.filter { $0.severity == severity }
+                return list.isEmpty ? nil : Group(id: severity.rawValue, title: severity.title, findings: list, fixAllRule: nil)
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            Divider()
+            if !checks.checkDocument {
+                ContentUnavailableView {
+                    Label("Check Document Is Off", systemImage: "text.badge.checkmark")
+                } description: {
+                    Text("Turn it on to check documents with Vale and checker scripts.")
+                } actions: {
+                    Button("Turn On") { checks.setCheckDocument(true) }
+                }
+            } else if session.panelFindings.isEmpty {
+                ContentUnavailableView("No Findings", systemImage: "checkmark.circle", description: Text("The checks found nothing in this document."))
+            } else if shown.isEmpty {
+                ContentUnavailableView.search(text: search)
+            } else {
+                list
+            }
+            footer
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Findings")
+        .onChange(of: selection) { _, id in
+            guard let id, let finding = session.panelFindings.first(where: { $0.id == id }) else { return }
+            Task { await session.reveal(finding) }
+        }
+        .alert("Findings", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK") { failure = nil }
+        } message: { Text(failure ?? "") }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Findings: \(session.panelFindings.count)")
+                    .font(.headline)
+                Spacer()
+                Picker("Group By", selection: $grouping) {
+                    ForEach(FindingsGrouping.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .fixedSize()
+                .help("Group the findings by rule or by severity")
+            }
+            TextField("Filter", text: $search, prompt: Text("Filter"))
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Filter findings")
+            if let text = session.status.text {
+                Label(text, systemImage: statusSymbol)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let failure = session.valeFailure {
+                Label(String(localized: "Vale could not check the document: \(failure)"), systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+    }
+
+    private var statusSymbol: String {
+        switch session.status {
+        case .project: "folder"
+        case .profile(_, _, .unknown): "questionmark.circle"
+        default: "slider.horizontal.3"
+        }
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        let ignored = session.ignoredInDocument.count
+        Divider()
+        HStack {
+            if ignored > 0 {
+                Text("Ignored in this document: \(ignored)")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Show Again") { session.clearIgnores() }
+                    .controlSize(.small)
+                    .help("Show the findings that Ignore in This Document hid")
+            }
+            Spacer()
+            Button("Checks\u{2026}") { openWindow(id: ChecksWindow.id) }
+                .controlSize(.small)
+                .help("Open the Checks window")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+    }
+
+    private var list: some View {
+        List(selection: $selection) {
+            ForEach(groups) { group in
+                Section {
+                    ForEach(group.findings) { finding in
+                        FindingRow(finding: finding, fix: { fix in perform { await session.fix(finding, with: fix) } })
+                            .tag(finding.id)
+                            .accessibilityActions { actions(for: finding) }
+                    }
+                } header: {
+                    HStack {
+                        Text(group.title)
+                        Text("\(group.findings.count)").foregroundStyle(.secondary)
+                        Spacer()
+                        if let rule = group.fixAllRule {
+                            Button("Fix All") { perform { await session.fixAll(rule: rule) > 0 } }
+                                .buttonStyle(.borderless)
+                                .controlSize(.small)
+                                .help(String(localized: "Fix each finding of \(rule) as one step"))
+                                .accessibilityLabel(String(localized: "Fix All for \(rule)"))
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .contextMenu(forSelectionType: PanelFinding.ID.self) { ids in
+            if let id = ids.first, let finding = session.panelFindings.first(where: { $0.id == id }) { actions(for: finding) }
+        } primaryAction: { ids in
+            guard let id = ids.first, let finding = session.panelFindings.first(where: { $0.id == id }) else { return }
+            Task { await session.reveal(finding, focus: true) }
+        }
+    }
+
+    /// The commands for a finding, in its context menu and as VoiceOver actions.
+    @ViewBuilder
+    private func actions(for finding: PanelFinding) -> some View {
+        ForEach(Array(finding.replacements.enumerated()), id: \.offset) { index, replacement in
+            Button(replacement.isEmpty ? String(localized: "Fix: Remove “\(finding.text)”") : String(localized: "Fix: Replace with “\(replacement)”")) {
+                perform { await session.fix(finding, with: finding.fixes[index]) }
+            }
+        }
+        if let rule = finding.rule, session.panelFindings.filter({ $0.rule == rule && $0.fixes.count == 1 }).count > 1 {
+            Button(String(localized: "Fix All for \(rule)")) { perform { await session.fixAll(rule: rule) > 0 } }
+        }
+        if !finding.fixes.isEmpty { Divider() }
+        Button("Ignore Once") { Task { await session.ignoreOnce(finding) } }
+        Button("Ignore in This Document") { Task { await session.ignoreInDocument(finding) } }
+        if let rule = finding.rule {
+            Button(String(localized: "Turn Off \(rule)")) { session.turnOff(rule: rule) }
+                .disabled(!session.canTurnOffRules)
+            let word = finding.match ?? finding.text
+            if ValeVocabulary.isValidWord(word) {
+                Divider()
+                Button(String(localized: "Add “\(word)” to Accepted Words")) { addToVocabulary(word, .accept) }
+                Button(String(localized: "Add “\(word)” to Rejected Words")) { addToVocabulary(word, .reject) }
+            }
+        }
+        Divider()
+        Button("Copy Message") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(finding.message, forType: .string)
+        }
+    }
+
+    /// Runs a fix; a fix that the editor refused says why.
+    private func perform(_ action: @escaping @MainActor () async -> Bool) {
+        Task {
+            if !(await action()) {
+                failure = String(localized: "The text changed since the check, so it was not fixed. The checks run again after a pause in typing.")
+            }
+        }
+    }
+
+    /// Adds a word to the app's vocabulary, or, after asking, to the
+    /// vocabulary of the project configuration that checks the document.
+    private func addToVocabulary(_ word: String, _ list: ValeVocabulary.List) {
+        let (vocabulary, isProject) = session.vocabulary
+        do {
+            if isProject {
+                guard let vocabulary else {
+                    failure = String(localized: "The project configuration has no Vocab setting, so Diagram Studio cannot add words to it. Add a Vocab to the project’s .vale.ini, or remove the project configuration to use the app’s vocabulary.")
+                    return
+                }
+                guard vocabulary.isWritable else {
+                    failure = ValeVocabulary.Failure.notWritable(vocabulary.folder.path).localizedDescription
+                    return
+                }
+                let alert = NSAlert()
+                alert.messageText = list == .accept ? String(localized: "Add “\(word)” to the project’s accepted words?") : String(localized: "Add “\(word)” to the project’s rejected words?")
+                alert.informativeText = String(localized: "Diagram Studio will change a file in the project: \((vocabulary.folder.appendingPathComponent(list.fileName).path as NSString).abbreviatingWithTildeInPath)")
+                alert.addButton(withTitle: String(localized: "Add"))
+                alert.addButton(withTitle: String(localized: "Cancel"))
+                guard alert.runModal() == .alertFirstButtonReturn else { return }
+                try vocabulary.add(word, to: list)
+                CheckerSession.checkersChanged()
+            } else {
+                try checks.addToVocabulary(word, list: list)
+            }
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+}
+
+/// A row: the severity, the message, the text and the line, and Fix when
+/// the rule gives one.
+private struct FindingRow: View {
+    let finding: PanelFinding
+    let fix: (String) -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: finding.severity.symbol)
+                .foregroundStyle(finding.severity.color)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(finding.message)
+                    .lineLimit(3)
+                HStack(spacing: 4) {
+                    if !finding.text.isEmpty { Text("“\(finding.text)”").lineLimit(1).truncationMode(.middle) }
+                    Text("Line \(finding.line)")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            fixButton
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(finding.accessibilityLabel)
+        .help(finding.rule.map { "\(finding.message) (\($0))" } ?? finding.message)
+    }
+
+    @ViewBuilder
+    private var fixButton: some View {
+        let replacements = finding.replacements
+        if replacements.count == 1 {
+            Button("Fix") { fix(finding.fixes[0]) }
+                .controlSize(.small)
+                .help(replacements[0].isEmpty ? String(localized: "Remove “\(finding.text)”") : String(localized: "Replace with “\(replacements[0])”"))
+        } else if replacements.count > 1 {
+            Menu("Fix") {
+                ForEach(Array(replacements.enumerated()), id: \.offset) { index, replacement in
+                    Button(replacement.isEmpty ? String(localized: "Remove") : replacement) { fix(finding.fixes[index]) }
+                }
+            }
+            .controlSize(.small)
+            .fixedSize()
+            .help("Choose a replacement")
+        }
+    }
+}

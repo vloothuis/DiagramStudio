@@ -22,8 +22,7 @@ package enum BuiltInScripts {
 }
 
 /// The files that the app uses to run Vale, in the `Vale` resource folder:
-/// the built-in style in `Styles/DiagramStudio`, the template for Vale's
-/// output and the sandbox profile. The program itself is in the app's
+/// the built-in style in `Styles/DiagramStudio` and the sandbox profile. The program itself is in the app's
 /// Contents/Helpers. See ValeChecker.swift in the app.
 package enum BuiltInVale {
     /// The Vale release that `Scripts/build-vale.sh` gets for the app bundle.
@@ -45,12 +44,6 @@ package enum BuiltInVale {
     /// The folder of the built-in style.
     package static var styleFolder: URL? {
         stylesFolder?.appendingPathComponent(styleName, isDirectory: true)
-    }
-
-    /// The Go template that makes Vale print one finding per line, in the
-    /// form that the checker output reader takes.
-    package static var outputTemplate: URL? {
-        folder?.appendingPathComponent("findings.tmpl")
     }
 
     /// The sandbox profile that Vale runs under.
