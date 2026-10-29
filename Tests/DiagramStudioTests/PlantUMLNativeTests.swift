@@ -171,6 +171,57 @@ struct PlantUMLNativeTests {
         }
     }
 
+    /// A fake PlantUML that answers each diagram twice. The process is out
+    /// of step, so the render fails and the next render gets a new process,
+    /// instead of the second reply going to the next diagram.
+    @Test func secondReplyStopsTheProcess() async throws {
+        let folder = Folder()
+        // The sandbox starts no interpreter, so the fake is a C program.
+        let code = """
+        #include <stdio.h>
+        #include <string.h>
+        int main(int argc, char **argv) {
+            const char *marker = "";
+            for (int i = 1; i + 1 < argc; i++) if (strcmp(argv[i], "-pipedelimitor") == 0) marker = argv[i + 1];
+            char line[4096];
+            int n = 0;
+            while (fgets(line, sizeof line, stdin)) {
+                if (strncmp(line, "@end", 4) == 0) {
+                    n++;
+                    printf("<svg><text>first%d</text></svg>\\n%s\\n<svg><text>second%d</text></svg>\\n%s\\n", n, marker, n, marker);
+                    fflush(stdout);
+                }
+            }
+            return 0;
+        }
+        """
+        let source = folder.url.appendingPathComponent("fake.c")
+        try Data(code.utf8).write(to: source)
+        let binary = folder.url.appendingPathComponent(PlantUMLNativeRelease.version, isDirectory: true)
+        try FileManager.default.createDirectory(at: binary, withIntermediateDirectories: true)
+        let cc = Process()
+        cc.executableURL = URL(fileURLWithPath: "/usr/bin/cc")
+        cc.arguments = ["-o", binary.appendingPathComponent("plantuml").path, source.path]
+        try cc.run()
+        cc.waitUntilExit()
+        try #require(cc.terminationStatus == 0)
+        let programs = PlantUMLNativeEngine.Programs(plantUML: folder.url.appendingPathComponent("\(PlantUMLNativeRelease.version)/plantuml"), dot: nil, profile: try #require(PlantUMLNativeEngine.profile))
+        let engine = PlantUMLNativeEngine { programs }
+        defer { engine.stopAll() }
+        var results: [String] = []
+        for _ in 0..<2 {
+            do {
+                results.append(try await engine.svg(for: "A -> B", appearance: .light))
+            } catch let error as PlantUMLNativeEngine.Unavailable {
+                results.append("unavailable: \(error.message)")
+            }
+        }
+        // Never "second1" for the second render.
+        #expect(!results.contains { $0.contains("second") }, "\(results)")
+        #expect(results.allSatisfy { $0.contains("first1") || $0.contains("out of step") }, "\(results)")
+        #expect(engine.processStarts == 2)
+    }
+
     // MARK: Requests
 
     @Test func requestsAreOneBlock() {
@@ -178,6 +229,47 @@ struct PlantUMLNativeTests {
         #expect(PlantUMLNativeEngine.frame("@startuml\nA -> B") == .init(text: "@startuml\nA -> B\n@enduml\n", startLine: 1))
         #expect(PlantUMLNativeEngine.frame("' note\n@startmindmap\n* A\n@endmindmap\n@startuml\nB\n@enduml").text == "@startmindmap\n* A\n@endmindmap\n")
         #expect(PlantUMLNativeEngine.frame("' note\n@startmindmap\n* A\n@endmindmap").startLine == 2)
+    }
+
+    /// Each request has exactly one line that PlantUML's pipe mode reads as
+    /// a start, its first, and one that it reads as an end, its last. The
+    /// pipe splits lines at `\n`, `\r\n` and a lone `\r`, and needs `@start`
+    /// and `@end` in column 1 and in lower case.
+    @Test(arguments: [
+        "@startuml\r\nA -> B\r\n@enduml\r\n",
+        "@startuml\rA -> B\r@enduml\r@startuml\rC -> D\r@enduml",
+        "@startuml\nA -> B\r@enduml\r@startuml\nC -> D\n@enduml\n",
+        "@startuml\nA -> B\n   \t@enduml\n@startuml\nC -> D\n@enduml\n",
+        "@startuml\nA -> B\n@ENDUML\nC -> D\n@enduml\n",
+        "@startuml\nA -> B\n\u{0B}@enduml\n\u{01}@startuml\nC -> D\n@enduml\n",
+        "@startuml\nA -> B\n@enduml\n@startuml\nC -> D\n@enduml\n@startmindmap\n* E\n@endmindmap\n",
+        "@startuml\nA -> B\n@startmindmap\n* C\n@endmindmap\n",
+        "  @startuml\nA -> B\n  @enduml\n",
+        "@STARTUML\nA -> B\n@ENDUML\n",
+        "@startuml\nA -> B\u{2028}@enduml\n",
+    ])
+    func requestsHaveOneStartAndOneEnd(source: String) {
+        let request = PlantUMLNativeEngine.frame(source)
+        #expect(!request.text.contains("\r"))
+        let lines = request.text.components(separatedBy: "\n").dropLast()
+        let kind = "uml"
+        #expect(lines.first == "@start\(kind)")
+        #expect(lines.last == "@end\(kind)")
+        #expect(lines.filter { $0.hasPrefix("@start") }.count == 1)
+        #expect(lines.filter { $0.hasPrefix("@end") }.count == 1)
+        #expect(lines.dropFirst().dropLast().allSatisfy { line in
+            let trimmed = line.unicodeScalars.drop { $0.value <= 0x20 || $0.properties.isWhitespace }
+            let head = String(String.UnicodeScalarView(trimmed)).lowercased()
+            return !head.hasPrefix("@end") && !head.hasPrefix("@start")
+        })
+        #expect(request.text.contains("A -> B"))
+        #expect(!request.text.contains("C -> D"))
+    }
+
+    @Test func requestsKeepTheLinesOfTheSource() {
+        #expect(PlantUMLNativeEngine.frame("@startuml\r\nA -> B\r\n@enduml\r\n") == .init(text: "@startuml\nA -> B\n@enduml\n", startLine: 1))
+        #expect(PlantUMLNativeEngine.frame("' a\r' b\r  @startuml diagram.svg\rA -> B\r@enduml") == .init(text: "@startuml diagram.svg\nA -> B\n@enduml\n", startLine: 3))
+        #expect(PlantUMLNativeEngine.normalizedLineBreaks("a\r\nb\rc\nd") == "a\nb\nc\nd")
     }
 
     @Test func replyIsTheSVG() throws {
@@ -300,6 +392,44 @@ struct PlantUMLNativeTests {
         }
         // The process still renders after an error.
         #expect(try await engine.svg(for: "A -> B", appearance: .light).contains("<svg"))
+    }
+
+    /// Sources with odd line breaks, end lines and several blocks, each
+    /// followed by a plain diagram: every reply belongs to its own diagram,
+    /// and the process stays in step.
+    @Test(.enabled(if: realPrograms != nil)) func realEngineRepliesStayInStep() async throws {
+        let programs = Self.realPrograms
+        let engine = PlantUMLNativeEngine(timeout: .seconds(20)) { programs }
+        defer { engine.stopAll() }
+        let sources = [
+            "@startuml\r\nAlpha1 -> Beta1\r\n@enduml\r\n",
+            "@startuml\rAlpha2 -> Beta2\r@enduml\r@startuml\rGamma -> Delta\r@enduml",
+            "@startuml\nAlpha3 -> Beta3\r@enduml\r@startuml\nGamma -> Delta\n@enduml\n",
+            "@startuml\nAlpha4 -> Beta4\n   \t@enduml\n@startuml\nGamma -> Delta\n@enduml\n",
+            "@startuml\nAlpha5 -> Beta5\n@ENDUML\nGamma -> Delta\n@enduml\n",
+            "@startuml\nAlpha6 -> Beta6\n@enduml\n@startuml\nGamma -> Delta\n@enduml\n",
+            "@startuml\nAlpha7 -> Beta7\n@startmindmap\n* Gamma\n@endmindmap\n",
+            "  @startuml\nAlpha8 -> Beta8\n  @enduml\n",
+            "@startuml\nAlpha9 -> Beta9 : label\u{2028}@enduml\n",
+        ]
+        for (index, source) in sources.enumerated() {
+            let svg: String
+            do {
+                svg = try await engine.svg(for: source, appearance: .light)
+            } catch RendererError.renderFailed where source.contains("\u{2028}") {
+                // PlantUML's parser rejects U+2028, but its pipe does not
+                // split lines there, so the next reply is still in step.
+                svg = "Alpha\(index + 1)"
+            } catch {
+                Issue.record("source \(index + 1): \(error)")
+                continue
+            }
+            #expect(svg.contains("Alpha\(index + 1)"), "source \(index + 1)")
+            #expect(!svg.contains("Gamma"), "source \(index + 1)")
+            let plain = try await engine.svg(for: "@startuml\nPlain\(index) -> Other\(index)\n@enduml", appearance: .light)
+            #expect(plain.contains("Plain\(index)"), "after source \(index + 1)")
+        }
+        #expect(engine.processStarts == 1)
     }
 
     @Test(.enabled(if: realPrograms?.dot != nil)) func realEngineUsesTheBundledDot() async throws {

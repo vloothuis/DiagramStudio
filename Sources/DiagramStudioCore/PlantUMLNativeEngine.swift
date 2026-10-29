@@ -99,7 +99,8 @@ package final class PlantUMLNativeEngine {
     /// does not finish in time throws `RendererError.engineUnavailable`. A
     /// process that cannot start or stops throws `Unavailable`.
     package func svg(for source: String, appearance: DiagramAppearance, theme: DiagramTheme = .classic) async throws -> String {
-        let themed = theme.applied(toPlantUML: source)
+        // Line breaks first, so the theme's line numbers match PlantUML's.
+        let themed = theme.applied(toPlantUML: Self.normalizedLineBreaks(source))
         let request = Self.frame(themed.text)
         return try await serially {
             let process = try self.process(for: appearance)
@@ -190,28 +191,59 @@ package final class PlantUMLNativeEngine {
     }
 
     /// PlantUML reads diagrams, not requests, so each request must be
-    /// exactly one `@start` to `@end` block: a second block would give a
-    /// second reply, and a block without its end gives no reply. A source
-    /// without a `@start` line is wrapped in `@startuml` and `@enduml`. Of a
-    /// source with several blocks, the first renders, as in the browser
-    /// engine. A missing `@end` line is added.
+    /// exactly one `@start` to `@end` block. A second block would give a
+    /// second reply, and a block without its end gives no reply; either way
+    /// a later reply would go to the wrong render.
+    ///
+    /// In `-pipe` mode PlantUML splits lines at `\n`, `\r\n` and a lone
+    /// `\r`, but not at U+2028 or U+0085. A block starts at a line that
+    /// begins with `@start` and ends at a line that begins with `@end` and
+    /// the same kind, both in column 1 and in lower case. So the request
+    /// has line breaks of `\n` only, its first line is the source's
+    /// `@start` line without its indent, and the block stops before any
+    /// other line that could look like a start or an end, even with
+    /// leading spaces, control characters or capitals. The request then
+    /// ends with its own `@end` line. The diagram's own end line goes, as
+    /// does anything after it, which PlantUML ignores anyway. A source
+    /// without a `@start` line is wrapped in `@startuml` and `@enduml`. Of
+    /// a source with several blocks, the first renders, as in the browser
+    /// engine.
     package nonisolated static func frame(_ text: String) -> Request {
-        let lines = text.components(separatedBy: "\n")
-        guard let start = lines.firstIndex(where: { DiagramTheme.startKind(of: $0) != nil }),
-              let kind = DiagramTheme.startKind(of: lines[start]) else {
-            return Request(text: "@startuml\n\(text)\n@enduml\n", startLine: 0)
+        let lines = normalizedLineBreaks(text).components(separatedBy: "\n")
+        let start = lines.firstIndex { DiagramTheme.startKind(of: $0) != nil }
+        let kind = start.flatMap { DiagramTheme.startKind(of: lines[$0]) } ?? "uml"
+        var block = ["@start\(kind)"]
+        var body = lines[...]
+        if let start {
+            let rest = lines[start].drop { $0 == " " || $0 == "\t" }.dropFirst(6 + kind.count)
+            block[0] += rest
+            body = lines[(start + 1)...]
         }
-        var block = [lines[start]]
-        for line in lines[(start + 1)...] {
+        for line in body {
+            if mayDelimit(line) { break }
             block.append(line)
-            if isEndLine(line) { return Request(text: block.joined(separator: "\n") + "\n", startLine: start + 1) }
         }
         block.append("@end\(kind)")
-        return Request(text: block.joined(separator: "\n") + "\n", startLine: start + 1)
+        return Request(text: block.joined(separator: "\n") + "\n", startLine: start.map { $0 + 1 } ?? 0)
     }
 
-    private nonisolated static func isEndLine(_ line: String) -> Bool {
-        line.drop { $0 == " " || $0 == "\t" }.prefix(4).lowercased() == "@end"
+    /// The text with `\r\n` and lone `\r` line breaks turned into `\n`, so
+    /// the engine and PlantUML count the same lines.
+    package nonisolated static func normalizedLineBreaks(_ text: String) -> String {
+        // Bytes, because a String holds "\r\n" as one Character, which is
+        // not "\r".
+        guard text.utf8.contains(0x0d) else { return text }
+        return text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+    }
+
+    /// Whether a line could start or end a block, with any leading spaces
+    /// or control characters and in any case.
+    private nonisolated static func mayDelimit(_ line: String) -> Bool {
+        let scalars = line.unicodeScalars.drop {
+            $0.value <= 0x20 || $0.properties.isWhitespace || [.control, .format].contains($0.properties.generalCategory)
+        }
+        let head = String(String.UnicodeScalarView(scalars.prefix(6))).lowercased()
+        return head.hasPrefix("@end") || head.hasPrefix("@start")
     }
 
     /// The SVG of a reply, or the error it reports. With `-pipenostderr`
@@ -319,6 +351,16 @@ final class PlantUMLNativeProcess: @unchecked Sendable {
                 continuation.resume(throwing: Failure.ended(endReason))
                 return
             }
+            // Output before a request belongs to no render, so the process
+            // is out of step. Only the line break after a delimiter may
+            // remain.
+            if buffer.contains(where: { !Self.isSpace($0) }) {
+                lock.unlock()
+                outOfStep()
+                continuation.resume(throwing: Failure.ended(Self.outOfStepReason))
+                return
+            }
+            buffer.removeAll()
             request += 1
             id = request
             waiter = { continuation.resume(with: $0.mapError { $0 as any Error }) }
@@ -369,16 +411,34 @@ final class PlantUMLNativeProcess: @unchecked Sendable {
         waiter?(.failure(.ended(reason)))
     }
 
-    /// Hands a complete reply to the waiting render.
+    /// Hands a complete reply to the waiting render. Each request has one
+    /// reply. A reply without a waiting render, or a second reply for one
+    /// request, means that the process is out of step: it is stopped, and
+    /// the render fails rather than get another diagram's result.
     private func deliver() {
         lock.lock()
-        guard waiter != nil, let range = buffer.range(of: delimiter) else { lock.unlock(); return }
+        guard let range = buffer.range(of: delimiter) else { lock.unlock(); return }
+        guard let waiter = self.waiter, buffer[range.upperBound...].range(of: delimiter) == nil else {
+            lock.unlock()
+            outOfStep()
+            return
+        }
         let reply = String(decoding: buffer[buffer.startIndex..<range.lowerBound], as: UTF8.self)
         buffer.removeSubrange(buffer.startIndex..<range.upperBound)
-        let waiter = self.waiter
         self.waiter = nil
         lock.unlock()
-        waiter?(.success(reply))
+        waiter(.success(reply))
+    }
+
+    static let outOfStepReason = "its replies were out of step with the diagrams"
+
+    private func outOfStep() {
+        end(Self.outOfStepReason)
+        killGroup()
+    }
+
+    private static func isSpace(_ byte: UInt8) -> Bool {
+        byte == 0x20 || byte == 0x0a || byte == 0x0d || byte == 0x09
     }
 
     /// Reads standard output until the process closes it, then waits for the
