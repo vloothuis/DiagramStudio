@@ -96,7 +96,7 @@ func run() async throws {
     var report = ""
     func log(_ line: String) { print(line); fflush(stdout); report += line + "\n" }
 
-    log("engine: PlantUMLEngine (app defaults: timeout 20 s, new worker after 50 renders, page closes after 90 s idle)")
+    log("engine: PlantUMLEngine (app defaults: timeout 20 s, new worker after 50 renders once idle for 2 s, or after 100 renders, page closes after 90 s idle)")
     // Cold: a new engine, page load and worker start to the first SVG.
     for i in 1...3 {
         let engine = PlantUMLEngine()
