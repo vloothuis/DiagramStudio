@@ -192,7 +192,7 @@ final class DebugControlServer {
             for view in webViews(in: window) where editor == "all" || editorName(view) == editor {
                 do {
                     let value = try await view.callAsyncJavaScript(script, contentWorld: .page)
-                    results.append(["editor": editorName(view), "value": jsonValue(value)])
+                    results.append(["editor": editorName(view), "value": jsonValue(value), "writingTools": writingToolsBehavior(view)])
                 } catch {
                     results.append(["editor": editorName(view), "error": "\(error)"])
                 }
@@ -1176,6 +1176,18 @@ final class DebugControlServer {
         case is SourceEditorWebView: "source"
         case is EditorWebView: "markdown"
         default: "preview"
+        }
+    }
+
+    /// The web view's Writing Tools behaviour: `none`, `default`, `limited`
+    /// or `complete`, or null before macOS 15.
+    private static func writingToolsBehavior(_ view: WKWebView) -> Any {
+        guard #available(macOS 15.0, *) else { return NSNull() }
+        switch view.configuration.writingToolsBehavior {
+        case .none: return "none"
+        case .limited: return "limited"
+        case .complete: return "complete"
+        default: return "default"
         }
     }
 

@@ -81,7 +81,7 @@ In September 2026, Simmons argued that stock macOS UI is no longer automatically
 
 These come from reading `DiagramStudioApp.swift`, `Info.plist` and the source tree, not from a full manual audit.
 
-1. **Web-view editors.** CodeMirror and Milkdown run in WebKit. They probably ignore the system's text key bindings, text replacements, smart quotes and the system spelling checker. VoiceOver support is unknown. Critics notice this first.
+1. **Web-view editors.** CodeMirror and Milkdown run in WebKit. Critics notice this first. Phase 2 task 4 checked the system's text services: the key bindings, spelling in Dutch and English, substitutions, transformations, speech and Services work in the Markdown editor, and the source editors leave spelling and substitutions off on purpose. Still open: Writing Tools and Look Up need a check by hand on a Mac with Apple Intelligence, and Check Document Now also stops at words in code.
 2. **Undo.** The web editors keep their own undo history. Undo across editor switches and after Revert needs testing.
 3. **State restoration.** There is no explicit restoration of scroll position, selection, outline state or zoom.
 4. **System integration.** The app has no App Intents, Services, Spotlight importer, AppleScript support or drag-out of rendered diagrams. Share appears only in a few places.
@@ -118,12 +118,33 @@ Each task is small enough for one branch. The order puts quick wins and foundati
    - [ ] (auto, S, M) Code gets straight quotes: the source editor, a code block and inline code.
    - [ ] (auto, M) Check Spelling While Typing is on in a new installation.
    - [ ] (M) A misspelt word gets a red underline. Right-click it for suggestions. Edit > Spelling and Grammar > Show Spelling and Grammar opens the spelling panel. Code and the source editor get no underlines.
+   - [x] (auto, M) Check Document Now finds a misspelt Dutch word and a misspelt English word in one document, and passes the correct words of both. The spelling language is found for each sentence.
+   - [x] (auto, S, M) The Edit menu's spelling, substitution, transformation and speech items are enabled in the Markdown editor, the source editor and the inspector. Make Upper Case changes the text in both kinds of editor.
+   - [x] (auto, S, M) Services get the selected text in both editors.
+   - [ ] (S, M) Look Up: force click, ⌃⌘D and the context menu item show the dictionary popover.
+   - [ ] (M) Writing Tools, on a Mac with Apple Intelligence. See the checks under Text services below.
    - [ ] (M) Edit > Substitutions shows the system settings for Smart Quotes, Smart Dashes and Text Replacement. Turning one off stops it in the editor, and the choice stays after a relaunch.
    - [ ] (M) A text replacement from System Settings > Keyboard > Text Replacements, such as "omw", is replaced as you type.
    - [ ] (S, M) ⌘Z undoes ⌃K, ⌃Y and ⌃T.
    - [ ] (S) Edit > Find (⌘F), Find Next (⌘G) and Find Previous (⇧⌘G) work in the source editor. ⌘B and ⌘I still format text in the Markdown editor. (Since task 7, ⌘E is Use Selection for Find.)
    - [ ] (auto, M) ⌘B and ⌘I with no selection set the style of the text typed next, not of the word at the cursor, and ⌘B again turns it off. The toolbar shows the style. A selection change to the same cursor, as WebKit reports in a window in front, keeps the style (`WebEditor/src/typing-style.js`, tested by `npm test`).
    - [ ] (auto, S, M) ⌘E puts the selection in the find field and on the find pasteboard.
+
+   Text services. The rule. The Markdown editor offers all of the system's text services; the source editor and the inspector offer those that do not change code by themselves. `EditorTextServices` sets Writing Tools to `.complete` for the Markdown editor's web view and `.none` for the source editors, on macOS 15 and later; WebKit's default is `.limited`, which shows results in a panel with a Replace button. A rewrite or a proofread of diagram source changes keywords and arrows and breaks the diagram, for the same reason that CodeMirror turns off spelling and autocorrect. The Markdown text has `spellcheck="true"` and `lang=""`. WebKit does not pass `lang` to `NSSpellChecker`, and with its automatic language the checker finds the language of each sentence; with `lang="en"`, VoiceOver read Dutch text with an English voice. Smart Dashes follows the user's setting, although the app's own text has no em dashes. The checks' findings are wavy lines in the colour of their severity; spelling marks are red dots that WebKit draws, and both show on the same word.
+
+   Before this task the Markdown editor already checked spelling and followed the substitution settings, and the source editors had them off. The task added the Writing Tools behaviours, the explicit `spellcheck` and the unknown `lang`, and the checks. Writing Tools could not be tried: Apple Intelligence is not available on the Mac where this was built (`NSWritingToolsCoordinator.isWritingToolsAvailable` is false), and the Edit menu then has no Writing Tools item.
+
+   `Scripts/check-text-services.sh` checks the attributes, the behaviours, the menu items, Check Document Now and Make Upper Case through the debug server, in all three editors. The server validates the menu for the window it names, so this works in the background. `swift Scripts/check-text-bindings.swift` checks Services and Check Spelling While Typing, and `swift test` (`EditorTextServicesTests`) the configuration, the attributes of the page and the menu items.
+
+   Check by hand, with Apple Intelligence on:
+   - Edit > Writing Tools and the context menu's Writing Tools show in the Markdown editor, and not in the source editor or the inspector.
+   - Proofread a paragraph with a mistake. The fix shows in place, and the document is edited: the window shows the edited dot and the outline follows. ⌘Z undoes the change and ⌘⇧Z redoes it.
+   - Rewrite a selection over two paragraphs, a list and a heading. The structure stays Markdown, and saving gives the expected text.
+   - Rewrite a selection that contains a diagram. If the diagram is lost or its source changes, undo restores it; if not, set the Markdown editor to `.limited` in `EditorTextServices`.
+   - Writing Tools' own Revert or Show Original puts the text back, and ⌘Z afterwards does not corrupt the document.
+   - Look Up with force click and ⌃⌘D in both editors, and the spelling context menu with suggestions, Learn Spelling and Ignore Spelling. Learning a word changes the user's dictionary for all apps.
+
+   Known limits of the text services. Check Document Now and the spelling panel also stop at misspelt words in inline code and code blocks, because WebKit checks the `spellcheck` of the editor, not of the word; the underlines while typing skip code. Grammar marks depend on the languages that macOS supports. The source editors cannot turn spelling on: Edit > Spelling and Grammar acts on the Markdown editor.
 
    Known limits. The editors keep their own kill ring, so ⌃K in an editor and ⌃Y in a text field, or the reverse, do not share text. In the source editor ⌥↑ and ⌥↓ move the line, as in other code editors, instead of moving to the paragraph ends. Custom bindings in `DefaultKeyBinding.dict` work in the Markdown editor where WebKit supports the command. In the source editor they work only for keys that CodeMirror does not handle.
 
@@ -312,7 +333,7 @@ Backlog, in priority order. The model suggests and the writer decides: results s
 0. **Foundation.**
    - A small provider layer: Apple's on-device Foundation Models for short jobs, and Claude with the user's own API key for the rest. The key is kept in the Keychain.
    - Show what is sent where, and send nothing by default.
-   - Check first whether macOS Writing Tools already work in both editors.
+   - [x] Check first whether macOS Writing Tools already work in both editors. Done in Phase 2 task 4: the Markdown editor offers Writing Tools in full (`.complete`) and the source editors do not (`.none`). Apple Intelligence was not available on the build Mac, so the checks by hand listed there are still to do.
 1. **Fix a diagram.** A diagram that fails to render shows a Fix button next to the error. The model gets the source, the error and the engine, and its fix shows as a diff to accept. The fix is rendered before it is offered.
 2. **Convert a diagram** between Mermaid and PlantUML. The result is rendered next to the original to compare.
 3. **Text to diagram.** Select text and choose Insert Diagram, or insert an empty diagram with a prompt. A few short questions set the diagram: kind (sequence, flow, class, C4, state), engine, and level of detail. The model may suggest the kind from the text. The diagram goes below the text, or replaces it.
@@ -321,7 +342,7 @@ Backlog, in priority order. The model suggests and the writer decides: results s
    - Review modes with their own instructions: clarity and plain language, structure, technical accuracy, consistency between text and diagrams, and a reader such as a new engineer or a decision maker. Users can add their own modes.
    - Comments stay outside the Markdown file until accepted. This prepares for the review surface under Publishing to other services.
 
-Checks while typing need no model. Spelling, grammar, long sentences, passive voice, jargon, undefined abbreviations and house rules can be checked with rules, on the Mac and at once. They come as checker scripts: a third kind of script under [Scripts](#scripts), which prints findings as `line:column: message`; the app shows them as underlines. A prose linter such as Vale works this way without new code, and the built-in plain language checks use the same mechanism. The checks cover English and Dutch; plain Dutch usually means level B1. Before any of this, check that the macOS spelling and grammar check and Writing Tools work in both editors.
+Checks while typing need no model. Spelling, grammar, long sentences, passive voice, jargon, undefined abbreviations and house rules can be checked with rules, on the Mac and at once. They come as checker scripts: a third kind of script under [Scripts](#scripts), which prints findings as `line:column: message`; the app shows them as underlines. A prose linter such as Vale works this way without new code, and the built-in plain language checks use the same mechanism. The checks cover English and Dutch; plain Dutch usually means level B1. The macOS spelling and grammar check works in the Markdown editor, in Dutch and English, and stays off in the source editors; see Phase 2 task 4.
 
 Not planned: agents that edit through the app. Agents can edit the Markdown file directly, and the app reloads it.
 

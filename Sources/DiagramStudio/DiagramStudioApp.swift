@@ -231,11 +231,7 @@ struct DiagramStudioApp: App {
     init() {
         // A development build from `swift run` has no bundle identifier.
         if Bundle.main.bundleIdentifier != nil { LegacyIdentifier.migrate() }
-        // WebKit checks spelling as you type in the Markdown editor until the
-        // user turns it off in Edit > Spelling and Grammar. Smart quotes, smart
-        // dashes and text replacement follow the system settings until the user
-        // changes them in Edit > Substitutions.
-        UserDefaults.standard.register(defaults: ["WebContinuousSpellCheckingEnabled": true])
+        EditorTextServices.registerDefaults()
         // The debug build shares Application Support with an installed
         // release, which can be an earlier version that still uses the engines.
         #if !DEBUG
