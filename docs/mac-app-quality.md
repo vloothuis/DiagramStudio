@@ -376,6 +376,25 @@ A checker is a third kind of script. It reads the text and prints findings; the 
 
 Known limits. The built-in checkers use rules and word lists, so they miss cases and mark a few that are fine; they favour fewer false findings. Passive Voice in English knows the regular `-ed` forms and a list of irregular ones, and leaves out adjectives such as "interested" and "based"; in Dutch it needs a form of "worden" or "zijn" near a past participle, and leaves out verbs that take "zijn" in the perfect, such as "gegaan" and "gebeurd". Abbreviations counts a term as written out only in the forms `Term (ABC)` and `ABC (Term)`. A sentence that runs over a list item or a table cell is cut there. A checker cannot underline a diagram's code in a Markdown document. Findings show with the first text after a pause, not while the user types. Checkers do not run in a sandboxed build, for the same reason as text filters. There is no findings panel yet, and Writing Tools and the system spelling checker were not checked as part of this step.
 
+#### Step 1c: the Checks window
+
+Decided on 2026-10-29: the app bundles Vale, and the built-in checks become a Vale style. Checker scripts stay as the way to add other tools, such as LanguageTool.
+
+- **Vale in the app.** Vale is MIT licensed and is one program. `build-app.sh` adds a pinned version, checked by SHA-256, like the bundled `dot`. The app runs it like a checker script: the text on standard input, findings in Vale's line format.
+- **Built-in style.** The awk checks become a Vale style, `DiagramStudio`, with English and Dutch rules: long sentences, passive voice, em dashes, undefined abbreviations and difficult words with simpler alternatives. The rules are YAML that users can read and copy.
+- **Configuration.** A `.vale.ini` in the document's folder or above it wins. Without one, the app uses its own configuration from the Checks window.
+- **The Checks window** (Scripts > Checks…, its own window):
+  - A sidebar with the sources: the built-in style, installed Vale styles and packages, the user's own styles, and checker scripts. Each has a switch, its languages, its version, and links to its help and source.
+  - A rule list for the selected style: a switch and severity (error, warning, suggestion) per rule, an example, and a link to the rule's explanation.
+  - New Style and New Rule, for Vale's rule types: words to flag, words to replace, a phrase that occurs too often, consistent spelling, capitalisation, and a readability limit. A form writes the YAML; a sample text shows the result as you type. New Script starts a checker script from a template.
+  - Import a style folder or zip; export the user's styles and configuration as a zip.
+  - A Help button that opens the Checks page of the Help book.
+- **Findings panel.** Findings grouped by rule or severity, with a filter. Click to jump to one. Fix a finding that has a suggestion, or fix all findings of one rule as one undo step. Ignore a finding once, in this document, or the whole rule. Add a word to the accepted or rejected vocabulary.
+- **Profiles.** Named sets of styles and rules, such as Technical writing, Plain English, Eenvoudig Nederlands (B1) and Editorial. A profile applies to the app, a folder (through `.vale.ini`) or a document (through front matter).
+- **Later.** Browse and download Vale packages (Microsoft, Google, Red Hat, proselint, write-good, alex, Readability) with checksums, and offer updates without installing them silently. A readability summary: reading level, an estimate of B1 for Dutch, sentence lengths, and the share of passive sentences. Export the findings as Markdown or CSV. A rule type that asks a language model, opt-in, through the provider layer.
+
+Order: first Vale in the app, the built-in style, and the Checks window with sources, rules, New Script, import, export and Help. Then New Rule with the live sample, the findings panel and profiles. Then downloads, the readability summary and reports.
+
 #### Step 2: JavaScript scripts
 
 These run in an isolated JavaScriptCore context, with no file or network access. They get an API instead of plain text, which makes some scripts easier and safer to write. This needs a design of its own before any code. Open questions:
