@@ -5,6 +5,9 @@
 // never shows a window and never becomes the active app.
 //
 // Usage: worker-bench <cases.txt> <examples.md> <outdir>
+//        worker-bench --render <cases.txt> <outdir> [theme]
+// --render renders each case once, light, with a DiagramTheme raw value
+// (default classic), into <outdir>/<name>.svg or <name>.txt with the error.
 import AppKit
 import WebKit
 
@@ -87,8 +90,24 @@ func render(_ engine: PlantUMLEngine, _ source: String) async -> (String, String
 }
 
 @MainActor
+func renderOnce(_ args: [String]) async throws {
+    let out = URL(fileURLWithPath: args[3])
+    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    let theme = args.count > 4 ? DiagramTheme(rawValue: args[4]) ?? .classic : .classic
+    let engine = PlantUMLEngine()
+    for (name, source) in parseCases(try String(contentsOfFile: args[2], encoding: .utf8)) {
+        let start = ContinuousClock.now
+        var kind = "svg", text: String
+        do { text = try await engine.svg(for: source, appearance: .light, theme: theme, folder: nil) } catch { kind = "txt"; text = "\(error)" }
+        try text.write(to: out.appendingPathComponent("\(name).\(kind)"), atomically: true, encoding: .utf8)
+        print(String(format: "%@: %@ %.0f ms", name, kind == "svg" ? "svg" : "error", ms(since: start))); fflush(stdout)
+    }
+}
+
+@MainActor
 func run() async throws {
     let args = CommandLine.arguments
+    if args[1] == "--render" { try await renderOnce(args); return }
     let out = URL(fileURLWithPath: args[3])
     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
     var cases = markdownFences(try String(contentsOfFile: args[2], encoding: .utf8), prefix: "getting-started")
