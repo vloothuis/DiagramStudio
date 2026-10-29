@@ -308,6 +308,8 @@ Backlog, in priority order. The model suggests and the writer decides: results s
    - Review modes with their own instructions: clarity and plain language, structure, technical accuracy, consistency between text and diagrams, and a reader such as a new engineer or a decision maker. Users can add their own modes.
    - Comments stay outside the Markdown file until accepted. This prepares for the review surface under Publishing to other services.
 
+Checks while typing need no model. Spelling, grammar, long sentences, passive voice, jargon, undefined abbreviations and house rules can be checked with rules, on the Mac and at once. They come as checker scripts: a third kind of script under [Scripts](#scripts), which prints findings as `line:column: message`; the app shows them as underlines. A prose linter such as Vale works this way without new code, and the built-in plain language checks use the same mechanism. The checks cover English and Dutch; plain Dutch usually means level B1. Before any of this, check that the macOS spelling and grammar check and Writing Tools work in both editors.
+
 Not planned: agents that edit through the app. Agents can edit the Markdown file directly, and the app reloads it.
 
 ### Scripts
