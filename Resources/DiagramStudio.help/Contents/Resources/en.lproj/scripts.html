@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Change text with scripts</title>
-<meta name="description" content="Run scripts from the Scripts menu on the selection or the whole document, number headings, add a table of contents, check your writing with checkers and write your own scripts.">
-<meta name="keywords" content="scripts, text filters, Scripts menu, number headings, remove heading numbers, table of contents, checkers, findings, long sentences, passive voice, plain language, Vale, shell script, Application Scripts, environment variables">
+<meta name="description" content="Run scripts from the Scripts menu on the selection or the whole document, number headings, add a table of contents, and write your own scripts.">
+<meta name="keywords" content="scripts, text filters, Scripts menu, number headings, remove heading numbers, table of contents, checks, shell script, Application Scripts, environment variables">
 <meta name="robots" content="anchors">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="help.css">
@@ -54,30 +54,7 @@
 </table>
 <p>Scripts find only the tools in <code>/usr/bin</code> and <code>/bin</code>. Give other tools, such as those from Homebrew, with their full path.</p>
 <h2><a name="checkers"></a>Check your writing</h2>
-<p>Checkers are scripts that look for problems in the text and change nothing. A wavy line marks each finding: red for an error, orange for a warning and blue for a note. Hold the pointer over the line to see the message and the checker's name.</p>
-<ol>
-<li>Choose <span class="menu">Scripts &gt; Checkers</span>.</li>
-<li>Choose a checker to turn it on. A checkmark shows that it is on. Choose it again to turn it off.</li>
-</ol>
-<p>Checkers are off until you turn them on. A checker that is on checks every document when it opens, when you stop typing for a moment and when you save.</p>
-<p>To go to a finding, choose <span class="menu">Scripts &gt; Next Finding</span> (<kbd>⌘'</kbd>) or <span class="menu">Previous Finding</span> (<kbd>⇧⌘'</kbd>). The text of the finding is selected, and VoiceOver reads the message.</p>
-<p>The built-in checkers check English and Dutch text. They skip code, diagrams and link addresses.</p>
-<ul>
-<li><span class="menu">Long Sentences</span> marks sentences of more than 25 words.</li>
-<li><span class="menu">Passive Voice</span> marks forms such as "was written" or "wordt geschreven". Saying who does what is often clearer.</li>
-<li><span class="menu">Em Dashes</span> marks long dashes. A comma, a colon, brackets or a new sentence are often clearer.</li>
-<li><span class="menu">Abbreviations</span> marks an abbreviation that the document never writes out in full, such as "SDK" without "Software Development Kit (SDK)".</li>
-<li><span class="menu">Difficult Words</span> marks words that have a plainer form, such as "facilitate" or "indien", and suggests one.</li>
-</ul>
-
-<h2><a name="own-checkers"></a>Add your own checkers</h2>
-<ol>
-<li>Choose <span class="menu">Scripts &gt; Checkers &gt; Open Checkers Folder</span>. Finder shows the folder.</li>
-<li>Put an executable script in the folder, as for <a href="#own-scripts">your own scripts</a>.</li>
-<li>Turn it on in <span class="menu">Scripts &gt; Checkers</span>.</li>
-</ol>
-<p>A checker reads the whole document on standard input and writes one finding per line, such as <code>12:5: warning: The message</code>: the line, the column, then <code>error</code>, <code>warning</code> or <code>note</code>, and the message. Lines and columns count from 1. Lines in other forms are ignored. A checker gets the same environment variables as other scripts, and <code>DIAGRAM_STUDIO_LANGUAGE</code> with the language of the text, such as <code>en</code> or <code>nl</code>. A checker that takes longer than 5 seconds is stopped.</p>
-<p><span class="menu">Scripts &gt; Copy Built-in Scripts to Folder</span> also copies the built-in checkers, so you can change their word lists, and an example for the Vale writing checker. To use it, install Vale with Homebrew and turn on <span class="menu">Vale</span> in <span class="menu">Scripts &gt; Checkers</span>. It uses the <code>.vale.ini</code> file in the document's folder or a folder above it.</p>
+<p>Checks look for problems in the text, such as long sentences, and change nothing. To turn them on, choose <span class="menu">Scripts &gt; Check Document</span>. To choose the rules, add a Vale style or write a checker script, choose <span class="menu">Scripts &gt; Checks</span>. See <a href="checks.html">Check your writing</a>.</p>
 
 <h2><a name="scripts-in-shortcuts"></a>Run scripts from Shortcuts</h2>
 <p>You can also run a script with the Run Script action in the Shortcuts app. See <a href="automation.html#shortcuts-actions">Shortcuts and Services</a>.</p>
