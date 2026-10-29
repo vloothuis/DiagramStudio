@@ -182,11 +182,16 @@ expect none "the progress sheet stayed" sheet
 [[ "$(text "$doc")" == "$before" ]] || fail "the stopped script changed the document"
 echo "A slow script shows the progress sheet, and Stop ends it"
 
-# The Shortcuts action runs a script on the frontmost document.
+# The Shortcuts action runs a script on the selection of the frontmost
+# document. The step before left "TEXT" selected, which Upper does not
+# change, so the action gets the lowercase "here" instead.
 client close "{\"window\": $diagram, \"discard\": true}" >/dev/null
+client focus "{\"window\": $doc, \"editor\": \"markdown\"}" >/dev/null
+js "$doc" markdown "const node = [...document.querySelectorAll('.ProseMirror p')].find(p => p.textContent.startsWith('Intro')).firstChild; getSelection().setBaseAndExtent(node, 11, node, 15); return true" >/dev/null
+expect true "the selection did not reach the editor" js "$doc" markdown "const state = window.diagramStudio.viewState(); return state.head - state.anchor === 4"
 reply="$(client intent "{\"name\": \"script\", \"script\": \"$folder_name/Upper\"}")"
 [[ "$(field changed <<<"$reply")" == true ]] || fail "the Run Script action did not change the document: $reply"
-expect "$(tr a-z A-Z <<<"$before")" "the Run Script action gave the wrong text" text "$doc"
+expect "$(sed 's/Intro TEXT here/Intro TEXT HERE/' <<<"$before")" "the Run Script action gave the wrong text" text "$doc"
 client intent '{"name": "script", "script": "No Such Script"}' >"$work/missing" 2>&1 && fail "the Run Script action found a missing script"
 grep -q "no script named" "$work/missing" || fail "the Run Script action gave the wrong error: $(cat "$work/missing")"
 echo "The Run Script action runs a script by name"
