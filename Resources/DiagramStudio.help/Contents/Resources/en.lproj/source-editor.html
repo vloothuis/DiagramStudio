@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Edit a diagram file</title>
 <meta name="description" content="Write PlantUML and Mermaid source, see the preview, use completion and templates, fix errors and zoom.">
-<meta name="keywords" content="source editor, preview, PlantUML, Mermaid, completion, templates, Control-Space, error, line number, zoom, fit, actual size, expand diagram">
+<meta name="keywords" content="source editor, preview, PlantUML, Mermaid, completion, templates, Control-Space, error, line number, zoom, fit, actual size, pinch, smart zoom, scroll, pan, move, hand, expand diagram">
 <meta name="robots" content="anchors">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="help.css">
@@ -46,7 +46,22 @@
 <tr><td>View &gt; Zoom In</td><td><kbd>⌘+</kbd> or <kbd>⌘=</kbd></td></tr>
 <tr><td>View &gt; Zoom Out</td><td><kbd>⌘-</kbd></td></tr>
 </table>
-<p>Zoom In and Zoom Out go in steps of 10%. You can also hold <kbd>⌘</kbd> and scroll to zoom, and scroll with the trackpad to move around. Each window keeps its own zoom.</p>
+<p>The preview header shows the zoom as a percentage. Zoom In and Zoom Out go in steps from 5% to 800%, such as 75%, 100%, 125% and 150%. VoiceOver reads the new zoom.</p>
+<p>On a trackpad you can also zoom in other ways:</p>
+<ul>
+<li>Pinch with two fingers to zoom around the pointer.</li>
+<li>Double-tap with two fingers to switch between Zoom to Fit and actual size at the pointer.</li>
+<li>Hold <kbd>⌘</kbd> and scroll to zoom around the pointer. This also works with a mouse.</li>
+</ul>
+<p>When the diagram is larger than the preview, you can move around it:</p>
+<ul>
+<li>Scroll, or use the scroll bars.</li>
+<li>Drag the empty space around the diagram. The pointer shows an open hand.</li>
+<li>Hold <kbd>Space</kbd> and drag anywhere on the diagram.</li>
+<li>Click the preview, then use the arrow keys, <kbd>Page Up</kbd> and <kbd>Page Down</kbd>.</li>
+</ul>
+<p>A drag on the diagram without <kbd>Space</kbd> still drags the diagram to another app. A diagram smaller than the preview is centred.</p>
+<p>The diagram is drawn again at each zoom, so it stays sharp. Each window keeps its own zoom. When you edit the source, the preview keeps its zoom and scroll position. Zoom In and Zoom Out glide for a moment, unless Reduce Motion is on in System Settings.</p>
 <p>To give the preview the whole window, click the Expand Diagram button in the preview header or choose <span class="menu">View &gt; Expand Diagram</span> (<kbd>⌥⌘E</kbd>). The source editor is hidden, and your text and undo history stay. To show the source again, press <kbd>Escape</kbd>, click the Collapse Diagram button or choose <span class="menu">View &gt; Collapse Diagram</span>.</p>
 
 <h2><a name="choose-renderer"></a>Choose the renderer</h2>
