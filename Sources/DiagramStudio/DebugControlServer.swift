@@ -209,6 +209,13 @@ final class DebugControlServer {
                 let hasPreview = !model.isMarkdownDocument || expanded != nil
                 state["previewZoom"] = hasPreview ? entry.previewZoom() : NSNull()
                 state["previewFitScale"] = hasPreview ? entry.previewFitScale() : NSNull()
+                state["previewPercent"] = hasPreview ? PreviewZoom.percent(entry.previewZoom(), fitScale: entry.previewFitScale()) : NSNull()
+                // What the preview page shows: its scale and scroll position.
+                if hasPreview, let preview = webViews(in: window).first(where: { $0 is PreviewWebView }) {
+                    state["preview"] = jsonValue(try? await preview.callAsyncJavaScript("return window.previewState?.() ?? null", contentWorld: .page))
+                } else {
+                    state["preview"] = NSNull()
+                }
                 state["expandedDiagram"] = expanded ?? NSNull()
                 state["expandTarget"] = entry.expansion.target() ?? NSNull()
                 state["inspectedDiagram"] = model.focusedDiagramID ?? NSNull()
@@ -232,6 +239,23 @@ final class DebugControlServer {
                 throw DebugError("Give a zoom, such as 1.5, or 0 for Fit, or a step, such as 1 or -1.")
             }
             return ["previewZoom": entry.previewZoom(), "previewFitScale": entry.previewFitScale()]
+        },
+        "magnify": { arguments in
+            // A trackpad pinch or smart zoom, as `PreviewWebView` sends it.
+            let window = try targetWindow(arguments)
+            guard let preview = webViews(in: window).first(where: { $0 is PreviewWebView }) else { throw DebugError("The window has no preview.") }
+            let size = preview.bounds.size
+            let point = CGPoint(x: arguments["x"] as? Double ?? size.width / 2, y: arguments["y"] as? Double ?? size.height / 2)
+            let script: String
+            if arguments["smart"] as? Bool == true {
+                script = PreviewWebView.smartZoomScript(at: point)
+            } else if let magnification = arguments["magnification"] as? Double {
+                script = PreviewWebView.pinchScript(magnification: magnification, at: point)
+            } else {
+                throw DebugError("Give a magnification, such as 0.5 or -0.2, or smart set to true.")
+            }
+            _ = try await preview.callAsyncJavaScript(script, contentWorld: .page)
+            return ["preview": jsonValue(try? await preview.callAsyncJavaScript("return window.previewState()", contentWorld: .page))]
         },
         "expand": { arguments in
             let window = try targetWindow(arguments)
