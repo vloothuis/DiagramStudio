@@ -1067,10 +1067,15 @@ async function initialize() {
   crepe.editor.use(nodeView)
   // YAML or TOML front matter at the start of the file; see front-matter.js.
   crepe.editor.use(frontMatter)
-  // VoiceOver reads the editor as a text area with this name.
+  // VoiceOver reads the editor as a text area with this name. WebKit checks
+  // spelling as you type and makes substitutions in the text; code turns
+  // both off below. The page's `lang` is that of the app's own text, such as
+  // the find bar. A document can be in any language, often Dutch and English
+  // in one file, so its language is unknown: the spelling checker detects
+  // the language of each sentence, and VoiceOver uses the system's voice.
   crepe.editor.config(ctx => ctx.update(editorViewOptionsCtx, options => ({
     ...options,
-    attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Markdown document' },
+    attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Markdown document', spellcheck: 'true', lang: '' },
   })))
   // Like code blocks, inline code gets no spelling checks or substitutions.
   crepe.editor.config(ctx => ctx.set(inlineCodeAttr.key, () => ({ spellcheck: 'false' })))

@@ -63,6 +63,7 @@ struct MilkdownEditorView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
+        EditorTextServices.configure(configuration, for: .prose)
         let imageHandler = PlantUMLImageSchemeHandler(render: renderDiagram)
         context.coordinator.imageHandler = imageHandler
         configuration.setURLSchemeHandler(imageHandler, forURLScheme: "diagramstudio")

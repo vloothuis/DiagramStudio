@@ -49,6 +49,7 @@ struct SourceCodeEditor: NSViewRepresentable {
 
     func makeNSView(context: Context) -> SourceEditorWebView {
         let configuration = WKWebViewConfiguration()
+        EditorTextServices.configure(configuration, for: .code)
         configuration.userContentController.add(context.coordinator, name: "diagramSourceChanged")
         configuration.userContentController.add(context.coordinator, name: "milkdownReady")
         configuration.userContentController.add(context.coordinator, name: "undoState")
