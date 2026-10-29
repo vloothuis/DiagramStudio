@@ -16,6 +16,10 @@ struct ContentView: View {
     @SceneStorage("previewZoom") private var previewZoom: Double = PreviewZoom.fit
     /// The scale that the preview page fitted the diagram to, for zooming from Fit.
     @State private var previewFitScale: CGFloat = PreviewZoom.actualSize
+    /// The preview's scroll position, for a new preview pane after an error.
+    @State private var previewScroll: CGPoint?
+    /// False until the first zoom of the window, which is not announced.
+    @State private var announcesZoom = false
     /// The editor's scroll position and selection. See `EditorViewState`.
     @SceneStorage("editorViewState") private var editorViewState = ""
     /// The Markdown diagram that the inspector shows, or -1.
@@ -162,7 +166,7 @@ struct ContentView: View {
                     .accessibilityHidden(expandedDiagram != nil)
                     .overlay {
                         if let expandedDiagram {
-                            ExpandedDiagramView(model: model, index: expandedDiagram, zoom: Binding(get: { CGFloat(previewZoom) }, set: { previewZoom = $0 }), fitScale: $previewFitScale,
+                            ExpandedDiagramView(model: model, index: expandedDiagram, zoom: previewZoomBinding, fitScale: $previewFitScale,
                                                 onCopy: { copyDiagram($0, as: $1) }, onCollapse: { collapseDiagram() })
                         }
                     }
@@ -194,7 +198,7 @@ struct ContentView: View {
                     if let error = model.error {
                         ContentUnavailableView("Preview unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
                     } else if !model.svg.isEmpty {
-                        SVGPreview(svg: model.svg, description: model.previewDescription?.text ?? String(localized: "Diagram"), zoom: Binding(get: { CGFloat(previewZoom) }, set: { previewZoom = $0 }), fitScale: $previewFitScale, makeDrag: { [model] current in
+                        SVGPreview(svg: model.svg, description: model.previewDescription?.text ?? String(localized: "Diagram"), zoom: previewZoomBinding, fitScale: $previewFitScale, scroll: $previewScroll, makeDrag: { [model] current in
                             let diagram = model.copyableDiagram
                             return DiagramDrag.make(diagram, fileName: diagram.map { DiagramDragName.forFile($0, fileURL: model.fileURL) } ?? "", registry: model.registry, reusing: current)
                         }, onCopy: { format in copyDiagram(model.copyableDiagram, as: format) }, focusRequest: previewFocusRequest, onEscape: isPreviewExpanded ? { collapseDiagram() } : nil)
@@ -466,6 +470,19 @@ struct ContentView: View {
                 checkerSession.stop()
             }
             .onChange(of: model.source) { checkerSession.textChanged() }
+            // VoiceOver reads the new zoom once a pinch or a run of Zoom In
+            // presses has paused. A new value cancels the wait.
+            .task(id: previewZoom) {
+                guard announcesZoom else { return announcesZoom = true }
+                try? await Task.sleep(for: .milliseconds(400))
+                guard !Task.isCancelled, showsPreview || expandedDiagram != nil else { return }
+                announce(PreviewZoom.announcement(CGFloat(previewZoom), fitScale: previewFitScale), about: "zoom")
+            }
+    }
+
+    /// The zoom of the preview and of an expanded diagram.
+    private var previewZoomBinding: Binding<CGFloat> {
+        Binding(get: { CGFloat(previewZoom) }, set: { previewZoom = Double($0) })
     }
 
     @ViewBuilder
@@ -789,14 +806,7 @@ struct ContentView: View {
             .accessibilityLabel(model.error == nil ? "Preview, Live" : "Preview, Error")
             .accessibilityAddTraits(.isHeader)
             Spacer()
-            Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: -1, fitScale: previewFitScale) } label: { Image(systemName: "minus.magnifyingglass") }
-                .help("Zoom out").accessibilityLabel("Zoom Out").disabled(model.svg.isEmpty || !PreviewZoom.canZoomOut(previewZoom, fitScale: previewFitScale))
-            Text(previewZoom <= 0 ? "Fit" : "\(Int(previewZoom * 100))%")
-                .font(.system(size: 10, design: .monospaced)).frame(minWidth: 38)
-                .accessibilityLabel("Zoom")
-                .accessibilityValue(previewZoom <= 0 ? "Fit" : "\(Int(previewZoom * 100)) percent")
-            Button { previewZoom = PreviewZoom.zoomed(previewZoom, by: 1, fitScale: previewFitScale) } label: { Image(systemName: "plus.magnifyingglass") }
-                .help("Zoom in").accessibilityLabel("Zoom In").disabled(model.svg.isEmpty || !PreviewZoom.canZoomIn(previewZoom, fitScale: previewFitScale))
+            PreviewZoomControls(zoom: previewZoomBinding, fitScale: previewFitScale, isEnabled: showsPreview)
             Button("Fit") { previewZoom = PreviewZoom.fit }.help("Fit diagram to preview pane").disabled(model.svg.isEmpty)
             Button("100%") { previewZoom = PreviewZoom.actualSize }.help("Show diagram at actual size").disabled(model.svg.isEmpty)
             Button { toggleDiagramExpansion() } label: { Image(systemName: DiagramExpansion.symbol(isExpanded: isPreviewExpanded)) }
@@ -854,6 +864,9 @@ struct SVGPreview: NSViewRepresentable {
     @Binding var zoom: CGFloat
     /// The scale that the page fitted the diagram to, which it reports.
     @Binding var fitScale: CGFloat
+    /// The scroll position, which the page reports. A new pane starts there,
+    /// as when the diagram renders again after an error.
+    var scroll: Binding<CGPoint?> = .constant(nil)
     /// Prepares a drag of the diagram when the user presses it. It gets the
     /// current drag, to reuse it.
     var makeDrag: (DiagramDrag?) -> DiagramDrag? = { _ in nil }
@@ -871,9 +884,10 @@ struct SVGPreview: NSViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(context.coordinator, name: "zoom")
         configuration.userContentController.add(context.coordinator, name: "fitScale")
+        configuration.userContentController.add(context.coordinator, name: "scroll")
         configuration.userContentController.add(context.coordinator, name: "diagramPress")
         configuration.userContentController.add(context.coordinator, name: "escape")
-        let view = DiagramMenuWebView(frame: .zero, configuration: configuration)
+        let view = PreviewWebView(frame: .zero, configuration: configuration)
         view.copyAction = { [weak coordinator = context.coordinator] in coordinator?.onCopy }
         view.navigationDelegate = context.coordinator
         view.setValue(false, forKey: "drawsBackground")
@@ -889,6 +903,7 @@ struct SVGPreview: NSViewRepresentable {
     func updateNSView(_ view: WKWebView, context: Context) {
         context.coordinator.zoomBinding = $zoom
         context.coordinator.fitScaleBinding = $fitScale
+        context.coordinator.scrollBinding = scroll
         context.coordinator.onCopy = onCopy
         context.coordinator.makeDrag = makeDrag
         context.coordinator.onEscape = onEscape
@@ -901,6 +916,7 @@ struct SVGPreview: NSViewRepresentable {
         var page: URL?
         var zoomBinding: Binding<CGFloat>?
         var fitScaleBinding: Binding<CGFloat>?
+        var scrollBinding: Binding<CGPoint?>?
         var onCopy: ((DiagramClipboard.Format) -> Void)?
         weak var previewView: DiagramMenuWebView?
         var makeDrag: (DiagramDrag?) -> DiagramDrag? = { _ in nil }
@@ -927,7 +943,9 @@ struct SVGPreview: NSViewRepresentable {
             desired = (svg, zoom, description)
             guard isLoaded, let webView else { return }
             if shown?.svg != svg || shown?.description != description {
-                webView.callAsyncJavaScript("showDiagram(svg, zoom, description)", arguments: ["svg": svg, "zoom": Double(zoom), "description": description], in: nil, in: .page)
+                // The first diagram of a new pane starts at the kept scroll position.
+                let scroll: Any = shown == nil ? scrollBinding?.wrappedValue.map { ["x": Double($0.x), "y": Double($0.y)] } ?? NSNull() : NSNull()
+                webView.callAsyncJavaScript("showDiagram(svg, zoom, description, scroll)", arguments: ["svg": svg, "zoom": Double(zoom), "description": description, "scroll": scroll], in: nil, in: .page)
             } else if shown?.zoom != zoom {
                 webView.evaluateJavaScript("window.setZoom(\(Double(zoom)))")
             }
@@ -944,8 +962,19 @@ struct SVGPreview: NSViewRepresentable {
                 onEscape?()
                 return
             }
+            if message.name == "scroll", let point = message.body as? [NSNumber], point.count == 2 {
+                scrollBinding?.wrappedValue = CGPoint(x: point[0].doubleValue, y: point[1].doubleValue)
+                return
+            }
             guard let number = message.body as? NSNumber else { return }
-            if message.name == "zoom" { zoomBinding?.wrappedValue = CGFloat(number.doubleValue) }
+            if message.name == "zoom" {
+                // The page already shows a zoom that it reports, so it is
+                // not sent back.
+                let zoom = CGFloat(number.doubleValue)
+                if shown != nil { shown?.zoom = zoom }
+                desired.zoom = zoom
+                zoomBinding?.wrappedValue = zoom
+            }
             if message.name == "fitScale", fitScaleBinding?.wrappedValue != CGFloat(number.doubleValue) {
                 fitScaleBinding?.wrappedValue = CGFloat(number.doubleValue)
             }

@@ -8,9 +8,14 @@
     <style>
       html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
       #viewport { width: 100%; height: 100%; overflow: auto; box-sizing: border-box; }
+      #viewport.fitted { overflow: hidden; }
       #viewport:focus-visible { outline: var(--system-focus-ring, -webkit-focus-ring-color) auto 3px; outline-offset: -3px; }
       #stage { display: grid; place-items: center; min-width: 100%; min-height: 100%; width: max-content; height: max-content; padding: 12px; box-sizing: border-box; }
       #diagram { display: block; max-width: none; max-height: none; }
+      /* A zoomed diagram moves with a drag on the empty space around it, or anywhere with Space held. */
+      #viewport.can-pan, #viewport.can-pan.space #diagram { cursor: grab; }
+      #viewport.can-pan #diagram { cursor: default; }
+      #viewport.panning, #viewport.panning #diagram { cursor: grabbing; }
     </style>
   </head>
   <body>
