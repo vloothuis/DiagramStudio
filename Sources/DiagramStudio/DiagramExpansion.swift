@@ -84,6 +84,8 @@ struct ExpandedDiagramView: View {
     @State private var error: String?
     @State private var description = ""
     @State private var shown: Request?
+    /// The scroll position, for a new pane after an error.
+    @State private var scroll: CGPoint?
 
     var body: some View {
         let diagram = model.markdownDiagram(index)
@@ -93,7 +95,7 @@ struct ExpandedDiagramView: View {
                 if let error {
                     ContentUnavailableView("Preview unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
                 } else if !svg.isEmpty {
-                    SVGPreview(svg: svg, description: description.isEmpty ? String(localized: "Diagram") : description, zoom: $zoom, fitScale: $fitScale, makeDrag: { [model] current in
+                    SVGPreview(svg: svg, description: description.isEmpty ? String(localized: "Diagram") : description, zoom: $zoom, fitScale: $fitScale, scroll: $scroll, makeDrag: { [model] current in
                         guard let diagram = model.markdownDiagram(index) else { return nil }
                         let name = DiagramDragName.forMarkdownDiagram(diagram, index: index, fileURL: model.fileURL)
                         return DiagramDrag.make(diagram, fileName: name, registry: model.registry, reusing: current)
@@ -106,8 +108,19 @@ struct ExpandedDiagramView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            DiagramExpansionButton(isExpanded: true, action: onCollapse)
-                .padding(10)
+            HStack(spacing: 8) {
+                // The zoom, as the preview header of a diagram file shows it.
+                HStack(spacing: 4) {
+                    PreviewZoomControls(zoom: $zoom, fitScale: fitScale, isEnabled: error == nil && !svg.isEmpty)
+                }
+                .buttonStyle(.borderless)
+                .padding(.horizontal, 6)
+                .frame(height: 26)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.separator, lineWidth: 0.5))
+                DiagramExpansionButton(isExpanded: true, action: onCollapse)
+            }
+            .padding(10)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Expanded Diagram"))

@@ -192,9 +192,6 @@
         }
       }
     },
-    "%lld%%": {
-      "shouldTranslate": false
-    },
     ", ": {
       "comment": "Separates the names in a list"
     },
@@ -370,6 +367,7 @@
     },
     "Exports a Markdown document with its diagrams as PDF, HTML, Word or OpenDocument. A diagram file exports as a document with just that diagram.": {},
     "Fit": {},
+    "Fit, %lld percent": {},
     "Fit diagram to preview pane": {},
     "Fit to Page": {},
     "Format": {},
@@ -652,12 +650,14 @@
     "YAML diagram": {},
     "Your chosen theme comes back when Increase Contrast is off.": {},
     "Zoom": {},
+    "Zoom %lld%%": {},
     "Zoom In": {},
     "Zoom Out": {},
     "Zoom in": {},
     "Zoom out": {},
     "Zoom the preview out or in": {},
     "Zoom to Fit": {},
+    "Zoom to Fit, %lld%%": {},
     "activity diagram": {},
     "architecture diagram": {},
     "block diagram": {},
