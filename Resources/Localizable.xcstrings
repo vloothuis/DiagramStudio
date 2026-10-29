@@ -7,6 +7,7 @@
     },
     "%@ (Default)": {},
     "%@ Copy": {},
+    "%@ Findings.md": {},
     "%@ From %@.": {
       "localizations": {
         "en": {
@@ -41,6 +42,7 @@
         }
       }
     },
+    "%@ words": {},
     "%@, %@": {
       "localizations": {
         "en": {
@@ -203,6 +205,16 @@
       }
     },
     "%lld more": {},
+    "%lld of %lld sentences (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$lld of %2$lld sentences (%3$@)"
+          }
+        }
+      }
+    },
     "%lld percent": {},
     "%lld rules": {
       "localizations": {
@@ -226,6 +238,18 @@
         }
       }
     },
+    "%lld sentences": {},
+    "%lld to %lld words": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$lld to %2$lld words"
+          }
+        }
+      }
+    },
+    "%lld words": {},
     "%lld × %lld": {
       "comment": "A table size: columns by rows",
       "localizations": {
@@ -237,6 +261,7 @@
         }
       }
     },
+    "(remove)": {},
     ", ": {
       "comment": "Separates the names in a list"
     },
@@ -267,10 +292,13 @@
     "Add a style, a rule, a checker script or a Vale style from a file.": {},
     "Add at least one pair, one per line, as “word: other word”.": {},
     "Add at least one word.": {},
+    "Add from URL": {},
+    "Add from URL…": {},
     "Add “%@” to Accepted Words": {},
     "Add “%@” to Rejected Words": {},
     "Add “%@” to the project’s accepted words?": {},
     "Add “%@” to the project’s rejected words?": {},
+    "Added from URL": {},
     "Align Centre": {},
     "Align Left": {},
     "Align Right": {},
@@ -278,12 +306,16 @@
     "All Languages": {},
     "All languages": {},
     "Another script is running in this window.": {},
+    "Apache License 2.0": {},
     "Applies to the Markdown editor and the source editors.": {},
     "Applies to the preview and to diagrams in Markdown documents. Exports are always light.": {},
     "Applies to the preview, diagrams in Markdown documents, exports, copies and Quick Look. A diagram's own theme and styles still apply. Classic keeps the look of PlantUML and Mermaid.": {},
     "At most %lld times": {},
     "Average Sentence Length": {},
+    "Average sentence": {},
+    "Average sentence length": {},
     "Avoid “%s”.": {},
+    "BSD 3-Clause License": {},
     "Block Quote": {},
     "Block quote": {},
     "Bold": {},
@@ -292,15 +324,20 @@
     "Bulleted List": {},
     "Bulleted list": {},
     "C4 diagram": {},
+    "CSV (spreadsheet)": {},
     "Cancel": {},
     "Capitalisation": {},
     "Capitals": {},
+    "Catalogue": {},
     "Check": {},
     "Check Document": {},
     "Check Document Is Off": {},
     "Check Document is off, so no checks run.": {},
+    "Check for Updates": {},
+    "Check for style updates weekly": {},
     "Check the highlighted diagram source.": {},
     "Check the text of documents as you type. The same as Scripts > Check Document.": {},
+    "Checked: the download matches the SHA-256 checksum that GitHub publishes.": {},
     "Checker Scripts": {},
     "Checking…": {},
     "Checks": {},
@@ -317,7 +354,10 @@
     "Code": {},
     "Code Block": {},
     "Collapse Diagram": {},
+    "Column": {},
     "Components": {},
+    "Configuration": {},
+    "Configuration: %@": {},
     "Consistent Spelling": {},
     "Copied diagram as PNG": {},
     "Copied diagram as SVG": {},
@@ -362,6 +402,8 @@
     "Count": {},
     "Creates a PlantUML or Mermaid diagram, or a Markdown document, with the text, and opens it in Diagram Studio. Without text, a diagram starts from a small example.": {},
     "Dark": {},
+    "Date": {},
+    "Date: %@": {},
     "Default": {},
     "Delete": {},
     "Delete Column": {},
@@ -405,6 +447,8 @@
     "Diagram File": {},
     "Diagram Size": {},
     "Diagram Source": {},
+    "Diagram Studio asks GitHub for new releases of your installed styles once a week, when it starts. It installs nothing without you.": {},
+    "Diagram Studio copies the rules into your styles folder and runs nothing in them.": {},
     "Diagram Studio could not render the diagram now.": {},
     "Diagram Studio opens UTF-8 text only. Save the file as UTF-8 in another editor, then open it again.": {},
     "Diagram Studio will change a file in the project: %@": {},
@@ -423,10 +467,24 @@
     "Document Kind": {},
     "Document as PDF…": {},
     "Document as Word…": {},
+    "Document: %@": {},
     "Documents that name it in their front matter use the default profile instead.": {},
     "Document…": {},
+    "Done": {},
     "Download": {},
+    "Download Vale styles that others publish, such as Microsoft, Google and Red Hat.": {},
     "Download progress": {},
+    "Downloaded %@ from %@ on %@. %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Downloaded %1$@ from %2$@ on %3$@. %4$@."
+          }
+        }
+      }
+    },
+    "Downloading %@": {},
     "Downloading: %@.": {},
     "Downloading…": {},
     "Duplicate": {},
@@ -448,6 +506,7 @@
     "Edit in Text Editor": {},
     "Editor text size:": {},
     "English": {},
+    "Enter the address of a GitHub repository, such as https://github.com/vale-cli/Microsoft, or of a zip file.": {},
     "Enter the link address.": {},
     "Error": {},
     "Error on line %lld.": {},
@@ -463,6 +522,8 @@
     },
     "Export Checks": {},
     "Export Document": {},
+    "Export Findings Report": {},
+    "Export Report…": {},
     "Export the diagram or the document": {},
     "Exports a Markdown document with its diagrams as PDF or HTML. A diagram file exports as a document with just that diagram.": {
       "comment": "The description of the Export Document action in the App Store build.",
@@ -473,7 +534,9 @@
     "Filter": {},
     "Filter findings": {},
     "Findings": {},
+    "Findings Report…": {},
     "Findings in the sample": {},
+    "Findings report: %@": {},
     "Findings: %lld": {},
     "Fit": {},
     "Fit diagram to preview pane": {},
@@ -486,15 +549,44 @@
     "Fix: Remove “%@”": {},
     "Fix: Replace with “%@”": {},
     "Flesch Reading Ease": {},
+    "Flesch-Douma %@. An estimate: the formula counts only the length of words and sentences, and the level also depends on which words readers know.": {},
     "Flesch-Douma (Dutch, estimate)": {},
     "Flesch-Kincaid Grade Level": {},
+    "Flesch-Kincaid grade %@, Flesch reading ease %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Flesch-Kincaid grade %1$@, Flesch reading ease %2$@"
+          }
+        }
+      }
+    },
     "For example: AvoidJargon": {},
     "Format": {},
+    "Format:": {},
     "Formula": {},
     "Front Matter": {},
     "Gantt chart": {},
+    "Get Styles": {},
+    "Get Styles…": {},
     "Git graph": {},
+    "GitHub allows only a few requests per hour without an account. Try again later.": {},
+    "GitHub has no release for this repository.": {},
+    "GitHub publishes no SHA-256 checksum for %@, so Diagram Studio cannot check that the download is the file that was published. It does not install it from the catalogue. You can still add it with Add from URL, which warns you first.": {},
+    "GitHub repository or zip file address": {},
+    "GitHub’s answer could not be read.": {},
     "Glass": {},
+    "Grade %lld (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Grade %1$lld (%2$@)"
+          }
+        }
+      }
+    },
     "Graphite": {},
     "Graphviz diagram": {},
     "Group By": {},
@@ -546,7 +638,17 @@
     "Insert a ready-to-render diagram": {},
     "Insert or edit a GFM table": {},
     "Inspector": {},
+    "Install": {},
+    "Install %@": {},
+    "Install %@?": {},
+    "Install Without Verification": {},
+    "Installed": {},
+    "Installed %@": {},
+    "Installed without a checksum": {},
+    "Installed without a checksum, so the download was not verified.": {},
+    "Install…": {},
     "Italic": {},
+    "Its settings go too. You can install it again from here.": {},
     "Its settings go too. You can put the file back from the Trash.": {},
     "Its settings go too. You can put the folder back from the Trash and import it again.": {},
     "JSON diagram": {},
@@ -562,15 +664,20 @@
     "Level 1 Headings": {},
     "Level 2 Headings": {},
     "Level 3 Headings": {},
+    "Licence": {},
+    "Licence text": {},
     "License": {},
     "License text": {},
     "Licenses": {},
     "Light": {},
+    "Line": {},
     "Line %lld": {},
     "Line %lld: ": {},
     "Link": {},
     "Live": {},
+    "Longest sentence": {},
     "Lowest score": {},
+    "MIT License": {},
     "Make a new style or import a Vale style to add it here.": {},
     "Markdown": {
       "comment": "A name, which stays the same in every language.",
@@ -591,6 +698,8 @@
     "Message": {},
     "Milkdown received %lld characters but rendered no document blocks.": {},
     "Milkdown's local editor script did not initialize.": {},
+    "More than %lld words": {},
+    "Move %@ to the Trash": {},
     "Move Column": {},
     "Move Column Left": {},
     "Move Column Right": {},
@@ -639,8 +748,11 @@
       }
     },
     "No text is selected.": {},
+    "No updates. Checked %@.": {},
     "No, downloaded when needed": {},
+    "Not checked yet": {},
     "Not downloaded.": {},
+    "Not verified. Nothing published a SHA-256 checksum for this file, so Diagram Studio cannot tell whether it is the file that its author published. Install it only if you trust the address.": {},
     "Notes": {},
     "Nothing Selected": {},
     "Number Headings": {},
@@ -679,6 +791,7 @@
     "Paragraph": {},
     "Part Of": {},
     "Part of %@": {},
+    "Passive voice": {},
     "Phrase": {},
     "Phrase Used Too Often": {},
     "Plain Language": {},
@@ -708,7 +821,9 @@
     "Profile: %@": {},
     "Profile: %@, from the front matter": {},
     "Profile: %@, the default": {},
+    "Readability": {},
     "Readability Limit": {},
+    "Reading level": {},
     "Ready. Uses %@.": {},
     "Remove": {},
     "Remove Download": {},
@@ -737,6 +852,7 @@
     "Replace with “%@”": {},
     "Return to Markdown Document": {},
     "Rule": {},
+    "Rules": {},
     "Rules for plain language in English and Dutch: long sentences, passive voice, em dashes, abbreviations without their full term and difficult words. Diagram Studio runs them with Vale %@. A .vale.ini in the document's folder or a folder above it is used instead.": {},
     "Rules made in the Checks window.": {},
     "Run Script": {},
@@ -754,8 +870,10 @@
     "Save": {},
     "Save As…": {},
     "Save the document to share it.": {},
+    "Save the findings and the readability summary as a Markdown or CSV file": {},
     "Save the rule first.": {},
     "Save your styles and settings as a zip file.": {},
+    "Score": {},
     "Script": {},
     "Scripts": {},
     "Search": {},
@@ -763,10 +881,24 @@
     "Select a diagram or another supported item to inspect it.": {},
     "Select a style or a script in the sidebar.": {},
     "Sentence case": {},
+    "Sentence lengths": {},
+    "Sentence lengths %@: %lld sentences": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Sentence lengths %1$@: %2$lld sentences"
+          }
+        }
+      }
+    },
+    "Sentences": {},
     "Severity": {},
     "Share": {},
     "Share the document or the diagram": {},
+    "Show": {},
     "Show %@": {},
+    "Show %@ in the Checks window": {},
     "Show Again": {},
     "Show Components": {},
     "Show Findings": {},
@@ -784,6 +916,7 @@
     "Source": {},
     "Stop": {},
     "Strikethrough": {},
+    "Styles are downloaded from GitHub and are not included in Diagram Studio. Each has its own licence.": {},
     "Suggestion": {},
     "Table": {},
     "Table of Contents": {},
@@ -802,6 +935,7 @@
     "The PlantUML renderer stopped. Try again.": {},
     "The PlantUML renderer was closed.": {},
     "The Scripts menu has no script named “%@”.": {},
+    "The address must start with https://, so nobody can change the file on its way.": {},
     "The archive has a file in a form that Diagram Studio cannot read: %@.": {},
     "The archive has a file outside its own folder: %@.": {},
     "The archive has a symbolic link: %@. Styles cannot have links.": {},
@@ -812,6 +946,7 @@
     "The bundled Mermaid renderer could not be found.": {},
     "The bundled Milkdown editor could not be found.": {},
     "The bundled PlantUML renderer could not be found.": {},
+    "The catalogue of styles is damaged: %@": {},
     "The checks could not change": {},
     "The checks found nothing in this document.": {},
     "The colours, fonts and shapes of PlantUML and Mermaid diagrams. A diagram's own settings still apply.": {},
@@ -829,9 +964,15 @@
     "The diagram's output is not an SVG image.": {},
     "The document cannot be edited until the script ends.": {},
     "The document changed while the script ran, so the script’s output was not used.": {},
+    "The document has no sentences to measure.": {},
     "The document is empty, so there is nothing to export.": {},
     "The document is empty, so there is nothing to share.": {},
     "The download could not be unpacked. %@": {},
+    "The download did not pass its SHA-256 check, so it was not installed.": {},
+    "The download failed: %@": {},
+    "The download has no licence file.": {},
+    "The download is too large. A style can be at most 50 MB.": {},
+    "The download matched the SHA-256 checksum that GitHub publishes.": {},
     "The downloaded file did not pass its SHA-256 check.": {},
     "The editor is not ready. Try again in a moment.": {},
     "The file": {},
@@ -842,6 +983,7 @@
     "The form writes this file. To change what the form does not offer, edit the file in a text editor.": {},
     "The languages of the documents that this style checks.": {},
     "The last PlantUML diagram used the built-in engine: %@": {},
+    "The latest release has no file named %@.": {},
     "The name of the script, as the Scripts menu shows it.": {},
     "The native PlantUML engine could not start: %@": {},
     "The native PlantUML engine is not installed.": {},
@@ -853,6 +995,9 @@
     "The profile that this window shows. The default profile checks all documents, unless a document names another in its front matter with checks: and the profile’s name.": {},
     "The project configuration has no Vocab setting, so Diagram Studio cannot add words to it. Add a Vocab to the project’s .vale.ini, or remove the project configuration to use the app’s vocabulary.": {},
     "The reading score is %s. Try shorter sentences and words.": {},
+    "The release has no zip file.": {},
+    "The release has several zip files. Choose one:": {},
+    "The release has several zip files: %@. Choose one.": {},
     "The renderer to use. Without one, a .mmd or .mermaid file uses Mermaid and anything else uses PlantUML.": {},
     "The requested diagram renderer is not available.": {},
     "The rule could not be saved": {},
@@ -864,6 +1009,7 @@
     "The script’s output is not UTF-8 text.": {},
     "The selection has no PlantUML or Mermaid diagram.": {},
     "The server answered with status %lld.": {},
+    "The server sent the download to an address without https://, so it was stopped.": {},
     "The style already has a rule named “%@”.": {},
     "The text changed since the check, so it was not fixed. The checks run again after a pause in typing.": {},
     "The unpacked program did not pass its SHA-256 check.": {},
@@ -876,6 +1022,7 @@
     "This copy of Diagram Studio does not include pandoc.": {},
     "This diagram uses other files, which Quick Look cannot read. Open it in Diagram Studio to render it.": {},
     "This phrase occurs too often.": {},
+    "This replaces your style %@. Its settings stay.": {},
     "Title Case": {},
     "Try Again": {},
     "Turn Off %@": {},
@@ -883,8 +1030,31 @@
     "Turn it on to check documents with Vale and checker scripts.": {},
     "Type": {},
     "UPPER CASE": {},
+    "Unknown. Read the repository’s licence before you install.": {},
     "Untitled": {},
     "Untitled Heading": {},
+    "Update %@ to %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Update %1$@ to %2$@"
+          }
+        }
+      }
+    },
+    "Update to %@…": {},
+    "Updates are only checked when you ask.": {},
+    "Updates for %lld styles. Checked %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Updates for %1$lld styles. Checked %2$@."
+          }
+        }
+      }
+    },
     "Use %s instead of '%s'.": {
       "localizations": {
         "en": {
@@ -916,6 +1086,7 @@
     "Vale could not check the document: %@": {},
     "Vale puts the text it found in place of %s.": {},
     "Vale refused the rule: %@": {},
+    "Vale styles that others publish on GitHub. They are not part of Diagram Studio: it downloads a style only when you install it, and checks the file against the SHA-256 checksum that GitHub publishes. Nothing in a style runs.": {},
     "Version": {},
     "Waiting for preview": {},
     "Warning": {},
@@ -923,6 +1094,7 @@
     "Word Document": {},
     "Word Document…": {},
     "Word document": {},
+    "Words": {},
     "Words are regular expressions": {},
     "Words to Flag": {},
     "Words to Replace": {},
@@ -954,15 +1126,20 @@
     "could not send the diagram": {},
     "deployment diagram": {},
     "diagram": {},
+    "difficult": {},
     "ditaa diagram": {},
+    "easy": {},
     "entity relationship diagram": {},
     "exit status %d": {},
+    "fairly difficult": {},
+    "fairly easy": {},
     "file tree": {},
     "flowchart": {},
     "formula": {},
     "https://": {},
     "info diagram": {},
     "its replies were out of step with the diagrams": {},
+    "licence unknown": {},
     "lower case": {},
     "mind map": {},
     "network diagram": {},
@@ -976,6 +1153,7 @@
     "pandoc stopped: %@": {},
     "pandoc was closed.": {},
     "pie chart": {},
+    "plain": {},
     "quadrant chart": {},
     "radar chart": {},
     "regular expression diagram": {},
@@ -997,9 +1175,12 @@
     },
     "timeline": {},
     "treemap": {},
+    "unknown version": {},
     "use case diagram": {},
     "user journey": {},
     "version %@": {},
+    "very difficult": {},
+    "very easy": {},
     "wireframe": {},
     "work breakdown structure": {},
     "“%@”": {},
