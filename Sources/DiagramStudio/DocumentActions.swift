@@ -61,6 +61,10 @@ struct DocumentActions {
     var runScript: @MainActor (TextScript) -> Void = { _ in }
     /// Selects the next (1) or previous (-1) finding of the checkers.
     var revealFinding: @MainActor (Int) -> Void = { _ in }
+    /// Whether the inspector shows the findings panel.
+    var showsFindings = false
+    /// Shows the inspector with the findings panel, or hides it.
+    var toggleFindings: @MainActor () -> Void = {}
 
     func canShare(_ item: DiagramShare.Item) -> Bool {
         switch item {

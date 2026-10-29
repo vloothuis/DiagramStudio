@@ -33,6 +33,8 @@ struct ContentView: View {
     @State private var markdownCommandSequence = 0
     @State private var markdownFormatState = MarkdownFormattingState()
     @State private var isSelectionInspectorPresented = false
+    /// What the inspector shows: the selected diagram or the findings.
+    @SceneStorage("inspectorTab") private var inspectorTab = InspectorTab.diagram
     /// The outline sidebar's visibility, the same for all windows.
     @AppStorage(ContentView.showsOutlineKey) private var showsOutline = true
     /// The heading whose section holds the cursor, or -1 before the first heading.
@@ -74,9 +76,10 @@ struct ContentView: View {
         documentLayout
         .frame(minWidth: 800, minHeight: 520)
         .inspector(isPresented: $isSelectionInspectorPresented) {
-            selectionInspector
+            inspectorContent
                 .inspectorColumnWidth(min: 280, ideal: 360, max: 560)
         }
+        .onChange(of: showsFindings, initial: true) { _, shows in checkerSession.isPanelVisible = shows }
         // Each document kind has its own customisable toolbar. A Markdown
         // window also has the split view's sidebar button for the outline.
         .toolbar(id: currentToolbar.id) { documentToolbar }
@@ -385,7 +388,25 @@ struct ContentView: View {
             runTableCommand: { sendMarkdownCommand($0.rawValue) },
             insertTable: { sendMarkdownCommand("insertTable", payload: $0.payload) },
             runScript: { [scriptSession] script in Task { await scriptSession.run(script) } },
-            revealFinding: { [checkerSession] direction in Task { await checkerSession.revealFinding(direction) } })
+            revealFinding: { [checkerSession] direction in Task { await checkerSession.revealFinding(direction) } },
+            showsFindings: showsFindings,
+            toggleFindings: { toggleFindings() })
+    }
+
+    /// Whether the inspector shows the findings panel. A diagram file's
+    /// inspector has no diagram tab, so it always shows the findings.
+    private var showsFindings: Bool {
+        isSelectionInspectorPresented && (inspectorTab == .findings || !model.isMarkdownDocument)
+    }
+
+    /// Scripts > Show Findings and the Findings toolbar item.
+    private func toggleFindings() {
+        if showsFindings {
+            isSelectionInspectorPresented = false
+        } else {
+            inspectorTab = .findings
+            isSelectionInspectorPresented = true
+        }
     }
 
     /// What the table commands can do at the Markdown editor's cursor, or nil
@@ -483,6 +504,31 @@ struct ContentView: View {
     /// The zoom of the preview and of an expanded diagram.
     private var previewZoomBinding: Binding<CGFloat> {
         Binding(get: { CGFloat(previewZoom) }, set: { previewZoom = Double($0) })
+    }
+
+    /// A Markdown document's inspector has two tabs, as Xcode's and Pages'
+    /// inspectors have: the selected diagram's source and the findings.
+    @ViewBuilder
+    private var inspectorContent: some View {
+        if model.isMarkdownDocument {
+            VStack(spacing: 0) {
+                Picker("Inspector", selection: $inspectorTab) {
+                    ForEach(InspectorTab.allCases) { tab in
+                        Label(tab.title, systemImage: tab.symbol).tag(tab)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                Divider()
+                switch inspectorTab {
+                case .diagram: selectionInspector
+                case .findings: FindingsPanel(session: checkerSession)
+                }
+            }
+        } else {
+            FindingsPanel(session: checkerSession)
+        }
     }
 
     @ViewBuilder
@@ -617,6 +663,7 @@ struct ContentView: View {
             insertItems
             documentItems
             toolbarItem(.inspector, placement: .primaryAction) { toolbarButton(.inspector) { isSelectionInspectorPresented.toggle() } }
+            findingsItem
             shareItem
         } else {
             toolbarItem(.renderer) {
@@ -640,8 +687,14 @@ struct ContentView: View {
                 .help(DocumentToolbarItem.zoom.help)
             }
             documentItems
+            findingsItem
             shareItem
         }
+    }
+
+    /// Shows or hides the findings panel; waits in the palette by default.
+    private var findingsItem: some CustomizableToolbarContent {
+        toolbarItem(.findings, placement: .primaryAction) { toolbarButton(.findings) { toggleFindings() } }
     }
 
     /// The inline and paragraph formats. A builder takes at most ten items.
@@ -821,6 +874,7 @@ struct ContentView: View {
     private func focusDiagram(_ id: Int) {
         guard model.focusDiagram(id) else { return }
         previewZoom = PreviewZoom.fit
+        inspectorTab = .diagram
         isSelectionInspectorPresented = true
     }
 

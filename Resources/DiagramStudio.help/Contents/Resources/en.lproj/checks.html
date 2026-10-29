@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Check your writing</title>
 <meta name="description" content="Check documents for long sentences, passive voice and difficult words in English and Dutch, choose the rules in the Checks window, add Vale styles and write checker scripts.">
-<meta name="keywords" content="checks, checkers, findings, plain language, Vale, style, rules, long sentences, passive voice, em dashes, abbreviations, difficult words, Dutch, Nederlands, import, export, LanguageTool, checker script">
+<meta name="keywords" content="checks, checkers, findings, findings panel, fix, ignore, profiles, new rule, accepted words, vocabulary, plain language, Vale, style, rules, long sentences, passive voice, em dashes, abbreviations, difficult words, Dutch, Nederlands, import, export, LanguageTool, checker script">
 <meta name="robots" content="anchors">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="help.css">
@@ -19,6 +19,45 @@
 <p>Choose <span class="menu">Scripts &gt; Check Document</span>. A checkmark shows that checks are on. They check every document when it opens, when you stop typing for a moment and when you save. Choose it again to turn checks off.</p>
 <p>A wavy line marks each finding: red for an error, orange for a warning and blue for a suggestion. Hold the pointer over the line to see the message and the name of the check.</p>
 <p>To go to a finding, choose <span class="menu">Scripts &gt; Next Finding</span> (<kbd>⌘'</kbd>) or <span class="menu">Previous Finding</span> (<kbd>⇧⌘'</kbd>). The text of the finding is selected, and VoiceOver reads the message.</p>
+
+<h2><a name="findings-panel"></a>Work through findings</h2>
+<p>Choose <span class="menu">Scripts &gt; Show Findings</span> (<kbd>⌥⌘'</kbd>). The findings panel opens in the inspector, next to the Diagram tab. You can also add a Findings button to the toolbar with <span class="menu">View &gt; Customize Toolbar</span>.</p>
+<ul>
+<li>The panel lists the findings by rule or by severity. Choose one from the <span class="menu">Group By</span> menu.</li>
+<li>Type in the filter field to show only findings with that text in the message, the found text or the rule name.</li>
+<li>Click a finding to select its text in the document.</li>
+<li>Below the filter, the panel shows which rules check the document: a profile, or a project's <code>.vale.ini</code> file.</li>
+</ul>
+<p>Control-click a finding, or use the VoiceOver actions, for these commands:</p>
+<ul>
+<li><span class="menu">Fix</span> replaces the found text with the rule's suggestion. Only that text changes. <span class="menu">Edit &gt; Undo Fix</span> takes it back.</li>
+<li><span class="menu">Fix All</span>, also next to a rule's name, fixes every finding of that rule in one step. One <span class="menu">Undo Fix All</span> takes them all back.</li>
+<li><span class="menu">Ignore Once</span> hides the finding until you close the window.</li>
+<li><span class="menu">Ignore in This Document</span> hides the finding, also after you close and open the document again, while its line stays the same. Diagram Studio keeps this with the file, outside the text, so the document does not change. A copy of the file made by some other apps or by Git does not keep it. To see the findings again, click <span class="menu">Show Again</span> at the bottom of the panel.</li>
+<li><span class="menu">Turn Off</span> turns the rule off in the profile that checks the document.</li>
+<li><span class="menu">Add to Accepted Words</span> tells the rules that the word is correct. <span class="menu">Add to Rejected Words</span> marks the word everywhere. If a project's <code>.vale.ini</code> checks the document, Diagram Studio asks before it writes in the project's word list.</li>
+</ul>
+
+<h2><a name="profiles"></a>Use profiles</h2>
+<p>A profile is a set of styles and rule settings. Diagram Studio comes with two: <span class="menu">Plain Language</span>, with the built-in rules on, and <span class="menu">Everything Off</span>. These cannot change, but you can duplicate them. Your earlier choices are in the profile <span class="menu">My Checks</span>.</p>
+<ul>
+<li>Choose a profile from the profile menu in the toolbar of the Checks window. The switches in the window then change that profile.</li>
+<li>In the same menu, choose <span class="menu">New Profile</span>, <span class="menu">Duplicate Profile</span>, <span class="menu">Rename Profile</span> or <span class="menu">Delete Profile</span>.</li>
+<li>Choose <span class="menu">Use for All Documents</span> to make the shown profile the default.</li>
+</ul>
+<p>A document can pick a profile in its front matter, with a line such as <code>checks: Everything Off</code>. A project's <code>.vale.ini</code> file wins over both.</p>
+
+<h2><a name="new-rule"></a>Write your own rules</h2>
+<ol>
+<li>In the Checks window, click <span class="menu">+</span> below the sidebar and choose <span class="menu">New Style</span>. Give the style a name.</li>
+<li>Click <span class="menu">+</span> again and choose <span class="menu">New Rule</span>.</li>
+<li>Choose a type: words to flag, words to replace, a phrase that occurs too often, consistent spelling, capitalisation of headings, or a readability limit.</li>
+<li>Fill in the name, the message, the severity and the fields of the type. Names can have letters, digits, <code>-</code> and <code>_</code>.</li>
+<li>Type a few sentences in the sample field. The findings of the rule show below it as you type.</li>
+<li>Click <span class="menu">Save</span>.</li>
+</ol>
+<p>The form shows the rule's YAML. To change the file by hand, click <span class="menu">Edit in Text Editor</span>. To change a rule later, select it and click <span class="menu">Edit Rule</span>. To delete it, Control-click it and choose <span class="menu">Move to Trash</span>. The built-in rules cannot change, but you can Control-click one and choose <span class="menu">Duplicate to Style</span> to change a copy.</p>
+<p>A readability limit for Dutch text is an estimate: Vale counts syllables the English way.</p>
 
 <h2><a name="plain-language"></a>The Plain Language rules</h2>
 <p>Diagram Studio comes with rules for plain language in English and Dutch. They check the text, and skip code, diagrams, link addresses and front matter.</p>
@@ -39,7 +78,7 @@
 <li>Select a style that you added, and choose the languages of the documents that it checks from its <span class="menu">Languages</span> menu.</li>
 <li>The switch in the toolbar is the same as <span class="menu">Scripts &gt; Check Document</span>.</li>
 </ul>
-<p>Your choices hold for all documents.</p>
+<p>Your choices are saved in the profile that the toolbar shows. See <a href="#profiles">Use profiles</a>.</p>
 <p>If a document's folder, or a folder above it, has a Vale configuration file named <code>.vale.ini</code>, that file decides which rules check the document. The choices in the Checks window then do not apply to it. Teams can use this to share one set of rules.</p>
 
 <h2><a name="add-style"></a>Add a style</h2>
@@ -64,7 +103,7 @@
 <p>A style is the simplest way to add rules. A grammar checker such as LanguageTool can also check Dutch. It runs as a separate program on your Mac, and a <a href="#checker-scripts">checker script</a> can send it the text and print what it finds.</p>
 
 <h2><a name="export"></a>Export your checks</h2>
-<p>Click <span class="menu">Export</span> in the toolbar of the Checks window. Diagram Studio saves your styles and your choices in a zip file. Import the zip file on another Mac to get the same checks. The zip file also has a <code>.vale.ini</code> file, so you can put it in a project folder to share the rules with others.</p>
+<p>Click <span class="menu">Export</span> in the toolbar of the Checks window. Diagram Studio saves your styles, your profiles and your word lists in a zip file. Import the zip file on another Mac to get the same checks. The zip file also has a <code>.vale.ini</code> file, so you can put it in a project folder to share the rules with others.</p>
 
 <h2><a name="checker-scripts"></a>Write a checker script</h2>
 <p>A checker script is a program that reads the text and prints its findings. Use one to check things that a Vale style cannot.</p>

@@ -196,6 +196,9 @@ struct ScriptsMenu: View {
         Divider()
         Toggle("Check Document", isOn: Binding(get: { checks.checkDocument }, set: { checks.setCheckDocument($0) }))
         Button("Checks\u{2026}") { openWindow(id: ChecksWindow.id) }
+        Button(actions?.showsFindings == true ? "Hide Findings" : "Show Findings") { actions?.toggleFindings() }
+            .keyboardShortcut("'", modifiers: [.command, .option])
+            .disabled(actions == nil)
         Button("Next Finding") { actions?.revealFinding(1) }
             .keyboardShortcut("'", modifiers: .command)
             .disabled(actions == nil)

@@ -57,7 +57,7 @@ import { createTableSource } from './table-source.js'
 import { createFrontMatterSource, frontMatter, inFrontMatter } from './front-matter.js'
 import { tableStrings, watchTableControls } from './table-controls.js'
 import { markdownScriptChange, markdownScriptInput, sourceScriptChange, sourceScriptInput } from './script-text.js'
-import { adjacentFinding, documentRanges, findingsKey, findingsPlugin, keepSourceFindings, proseFindings, setSourceFindings, sourceFindings, sourceFindingsField, textRanges } from './findings.js'
+import { adjacentFinding, documentRanges, findingsKey, findingsPlugin, keepSourceFindings, proseFindings, proseFixTransaction, removeSourceFindings, setSourceFindings, sourceFindings, sourceFindingsField, sourceFixSpec, textRanges } from './findings.js'
 
 let crepe
 let markdown = ''
@@ -440,13 +440,39 @@ function initializeSourceEditor() {
       sourceEditor.focus()
       return { message: finding.message, name: finding.name, severity: finding.severity }
     },
+    // The findings with their text and the line around them, for the
+    // findings panel and the debug server.
     findings() {
       if (!sourceEditor) return []
       const { state } = sourceEditor
       return sourceFindings(state).map(finding => {
         const line = state.doc.lineAt(finding.from)
-        return { ...finding, line: line.number, column: finding.from - line.from + 1, text: state.sliceDoc(finding.from, finding.to) }
+        return { ...finding, line: line.number, column: finding.from - line.from + 1, text: state.sliceDoc(finding.from, finding.to), context: line.text.slice(0, 300) }
       })
+    },
+    // The findings panel: selects a finding by its id. With `focus` the
+    // editor gets the keyboard focus.
+    revealFindingID(id, focus = false) {
+      if (!sourceEditor) return false
+      const finding = sourceFindings(sourceEditor.state).find(item => item.id === id)
+      if (!finding) return false
+      sourceEditor.dispatch({ selection: EditorSelection.single(finding.from, finding.to), effects: EditorView.scrollIntoView(finding.from, { y: 'center' }), userEvent: 'select.finding' })
+      if (focus) sourceEditor.focus()
+      return true
+    },
+    // Fix and Fix All: replaces the text of findings as one undo step
+    // called `name`. Returns the number of findings that were fixed.
+    fixFindings(edits, name) {
+      if (!sourceEditor || sourceIsReadOnly()) return 0
+      const spec = sourceFixSpec(sourceEditor.state, edits)
+      if (!spec) return 0
+      sourceEditor.dispatch({ ...spec, annotations: [isolateHistory.of('full'), sourceChangeName.of(name)], userEvent: 'input.fix', scrollIntoView: true })
+      return spec.effects.value.length
+    },
+    // Ignore Once and Ignore in This Document: the findings go.
+    removeFindings(ids) {
+      sourceEditor?.dispatch({ effects: removeSourceFindings.of(ids ?? []) })
+      return true
     },
     // Runs a command of Edit > Find. See createFinder.
     find(action, sharedSearch = null) {
@@ -1386,11 +1412,51 @@ async function initialize() {
         return { message: finding.message, name: finding.name, severity: finding.severity }
       })
     },
+    // The findings with their text and the paragraph around them, for the
+    // findings panel and the debug server.
     findings() {
       return crepe.editor.action((ctx) => {
         const { state } = ctx.get(editorViewCtx)
-        return proseFindings(state).map(finding => ({ ...finding, text: state.doc.textBetween(finding.from, finding.to, ' ') }))
+        return proseFindings(state).map(finding => ({
+          ...finding, text: state.doc.textBetween(finding.from, finding.to, ' '),
+          context: state.doc.resolve(finding.from).parent.textContent.slice(0, 300),
+        }))
       })
+    },
+    // The findings panel: selects a finding by its id. With `focus` the
+    // editor gets the keyboard focus.
+    revealFindingID(id, focus = false) {
+      return crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        const finding = proseFindings(view.state).find(item => item.id === id)
+        if (!finding) return false
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, finding.from, finding.to)).scrollIntoView())
+        if (focus) view.focus()
+        return true
+      })
+    },
+    // Fix and Fix All: replaces the text of findings as one undo step
+    // called `name`. Returns the number of findings that were fixed.
+    fixFindings(edits, name) {
+      if (markdownScriptRun) return 0
+      return crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        const transaction = proseFixTransaction(view.state, edits)
+        if (!transaction) return 0
+        const count = transaction.getMeta(findingsKey).remove.length
+        // A step of its own, as nameNextChange makes.
+        pendingChangeName.set(name)
+        view.dispatch(closeHistory(transaction).scrollIntoView())
+        return count
+      })
+    },
+    // Ignore Once and Ignore in This Document: the findings go.
+    removeFindings(ids) {
+      crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        view.dispatch(view.state.tr.setMeta(findingsKey, { remove: ids ?? [] }).setMeta('addToHistory', false))
+      })
+      return true
     },
     undo() { crepe.editor.action(ctx => { const view = ctx.get(editorViewCtx); proseUndo(view.state, view.dispatch) }) },
     redo() { crepe.editor.action(ctx => { const view = ctx.get(editorViewCtx); proseRedo(view.state, view.dispatch) }) },

@@ -45,15 +45,25 @@ struct CheckerFinding: Equatable {
     var message: String
     /// The rule that Vale names, such as `Vale.Spelling`, or nil.
     var rule: String?
+    /// The text that the finding is about, as Vale reports it, or nil.
+    var match: String? = nil
+    /// The texts that can replace the match, from Vale's suggestions. An
+    /// empty text removes the match. Empty: the finding has no fix.
+    var fixes: [String] = []
 
-    /// The form that the editor page reads.
-    var json: [String: Any] {
+    /// The form that the editor page reads. `id` names the finding for the
+    /// findings panel; see CheckerSession.
+    func json(id: String? = nil) -> [String: Any] {
         var value: [String: Any] = ["line": line, "column": column, "severity": severity.rawValue,
                                     "message": rule.map { "\(message) (\($0))" } ?? message]
         if let endColumn {
             value["endLine"] = endLine ?? line
             value["endColumn"] = endColumn
         }
+        if let id { value["id"] = id }
+        if let rule { value["rule"] = rule }
+        if let match { value["match"] = match }
+        if !fixes.isEmpty { value["fixes"] = fixes }
         return value
     }
 }

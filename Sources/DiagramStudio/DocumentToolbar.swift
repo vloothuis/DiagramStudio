@@ -15,7 +15,7 @@ enum DocumentToolbarItem: String, CaseIterable {
     case bulletList, numberedList, taskList, quote, table, horizontalRule
     case insertDiagram, insertPlantUML, insertMermaid, inspector
     // Both kinds.
-    case copyDiagram, export, print, share
+    case findings, copyDiagram, export, print, share
 
     /// A toolbar, saved under its own name.
     enum Toolbar: String, CaseIterable {
@@ -30,10 +30,10 @@ enum DocumentToolbarItem: String, CaseIterable {
     /// The toolbar's items in their default order, the shown and the hidden.
     static func items(in toolbar: Toolbar) -> [DocumentToolbarItem] {
         switch toolbar {
-        case .diagram: [.renderer, .zoom, .copyDiagram, .export, .print, .share]
+        case .diagram: [.renderer, .zoom, .copyDiagram, .export, .print, .findings, .share]
         case .markdown: [.textStyle, .bold, .italic, .strikethrough, .inlineCode, .link,
                          .bulletList, .numberedList, .taskList, .quote, .table, .horizontalRule,
-                         .insertDiagram, .insertPlantUML, .insertMermaid, .copyDiagram, .export, .print, .inspector, .share]
+                         .insertDiagram, .insertPlantUML, .insertMermaid, .copyDiagram, .export, .print, .inspector, .findings, .share]
         }
     }
 
@@ -70,6 +70,7 @@ enum DocumentToolbarItem: String, CaseIterable {
         case .insertPlantUML: String(localized: "PlantUML")
         case .insertMermaid: String(localized: "Mermaid")
         case .inspector: String(localized: "Inspector")
+        case .findings: String(localized: "Findings")
         case .copyDiagram: String(localized: "Copy Diagram")
         case .export: String(localized: "Export")
         case .print: String(localized: "Print")
@@ -97,6 +98,7 @@ enum DocumentToolbarItem: String, CaseIterable {
         case .insertDiagram, .insertPlantUML: "point.3.connected.trianglepath.dotted"
         case .insertMermaid: "flowchart"
         case .inspector: "sidebar.right"
+        case .findings: "text.badge.checkmark"
         case .copyDiagram: "doc.on.doc"
         case .export: "arrow.up.doc"
         case .print: "printer"
@@ -122,6 +124,7 @@ enum DocumentToolbarItem: String, CaseIterable {
         case .insertPlantUML: String(localized: "Insert a ready-to-render PlantUML diagram")
         case .insertMermaid: String(localized: "Insert a ready-to-render Mermaid diagram")
         case .inspector: String(localized: "Show or hide the inspector")
+        case .findings: String(localized: "Show or hide the findings of the checks")
         case .copyDiagram: String(localized: "Copy the diagram as an image")
         case .export: String(localized: "Export the diagram or the document")
         case .print: String(localized: "Print the document")

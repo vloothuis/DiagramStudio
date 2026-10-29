@@ -1,5 +1,6 @@
-// The findings of the checkers of Scripts > Checkers: underlines with the
-// message on hover, in both editors. A checker reads the document's text
+// The findings of the checkers of the Checks window: underlines with the
+// message on hover, in both editors, which the findings panel lists and
+// fixes (see FindingsPanel.swift). A checker reads the document's text
 // and names lines and columns in it; see CheckerScripts.swift. The source
 // editor shows that text itself. Milkdown shows a document that it writes
 // as Markdown, so the findings go from the Markdown back to the document.
@@ -71,15 +72,27 @@ export function findingRange(text, starts, finding) {
   return to > from ? { from, to } : null
 }
 
+// What a finding keeps besides its place: the id that the findings panel
+// uses, and for Vale its rule, the text it matched and the fixes.
+function findingDetails(finding) {
+  const details = {}
+  if (typeof finding.id === 'string') details.id = finding.id
+  if (typeof finding.rule === 'string') details.rule = finding.rule
+  if (typeof finding.match === 'string') details.match = finding.match
+  if (Array.isArray(finding.fixes)) details.fixes = finding.fixes.filter(fix => typeof fix === 'string')
+  return details
+}
+
 // The findings with their ranges in the text, in text order. `findings`
-// come from the app: { line, column, endLine?, endColumn?, severity, message }.
+// come from the app: { line, column, endLine?, endColumn?, severity,
+// message, id?, rule?, match?, fixes? }.
 export function textRanges(text, findings) {
   const starts = lineStarts(text)
   const ranges = []
   for (const finding of findings ?? []) {
     if (typeof finding?.message !== 'string' || !finding.message) continue
     const range = findingRange(text, starts, finding)
-    if (range) ranges.push({ ...range, severity: severityOf(finding.severity), message: finding.message })
+    if (range) ranges.push({ ...range, severity: severityOf(finding.severity), message: finding.message, ...findingDetails(finding) })
   }
   return ranges.sort((a, b) => a.from - b.from || a.to - b.to)
 }
@@ -215,6 +228,29 @@ export function adjacentFinding(ranges, selection, direction) {
   return ranges.find(range => empty ? range.from >= selection.from : range.from > selection.from) ?? ranges[0]
 }
 
+// MARK: Fixes
+
+// The changes that fix findings, last first, so earlier ranges stay where
+// they are. `found` are the findings that an editor shows, with `text`,
+// the text of their range. `edits` come from the app: { id, text,
+// expected }. A finding is fixed only when its range still holds the
+// text that the checker reported, so a fix touches nothing else.
+export function fixChanges(found, edits) {
+  const byId = new Map(found.filter(finding => finding.id).map(finding => [finding.id, finding]))
+  const changes = []
+  const taken = []
+  for (const edit of edits ?? []) {
+    const finding = byId.get(edit?.id)
+    if (!finding || typeof edit.text !== 'string') continue
+    if (typeof edit.expected === 'string' && finding.text !== edit.expected) continue
+    // Two fixes for the same text would overlap.
+    if (taken.some(range => finding.from < range.to && range.from < finding.to)) continue
+    taken.push(finding)
+    changes.push({ id: finding.id, from: finding.from, to: finding.to, insert: edit.text })
+  }
+  return changes.sort((a, b) => b.from - a.from)
+}
+
 // MARK: Milkdown
 
 export const findingsKey = new PluginKey('checkerFindings')
@@ -222,12 +258,12 @@ export const findingsKey = new PluginKey('checkerFindings')
 const proseDecoration = (range, checker, name) => ProseDecoration.inline(range.from, range.to, {
   class: `finding finding-${range.severity}`,
   title: findingTitle(range.message, name),
-}, { checker, name, severity: range.severity, message: range.message })
+}, { checker, name, severity: range.severity, message: range.message, id: range.id, rule: range.rule, match: range.match, fixes: range.fixes })
 
 // Keeps the findings of each checker as decorations that move with edits.
 // The revision changes with each change of the document, so findings for
 // an older text are not shown. Transactions set them with meta values:
-// { set: checker, name, ranges } or { keep: [checker] }.
+// { set: checker, name, ranges }, { keep: [checker] } or { remove: [id] }.
 export function findingsPlugin() {
   return new Plugin({
     key: findingsKey,
@@ -248,6 +284,10 @@ export function findingsPlugin() {
           const keep = new Set(meta.keep)
           decorations = decorations.remove(decorations.find(undefined, undefined, spec => !keep.has(spec.checker)))
         }
+        if (meta?.remove) {
+          const remove = new Set(meta.remove)
+          decorations = decorations.remove(decorations.find(undefined, undefined, spec => remove.has(spec.id)))
+        }
         return revision === value.revision && decorations === value.decorations ? value : { revision, decorations }
       },
     },
@@ -255,22 +295,43 @@ export function findingsPlugin() {
   })
 }
 
+const findingOf = (from, to, spec) => ({
+  from, to, checker: spec.checker, name: spec.name, severity: spec.severity, message: spec.message,
+  id: spec.id, rule: spec.rule, match: spec.match, fixes: spec.fixes,
+})
+
 // The findings that a Milkdown state shows, in document order.
 export function proseFindings(state) {
   const decorations = findingsKey.getState(state)?.decorations ?? ProseDecorationSet.empty
-  return decorations.find().map(({ from, to, spec }) => ({ from, to, checker: spec.checker, name: spec.name, severity: spec.severity, message: spec.message }))
+  return decorations.find().map(({ from, to, spec }) => findingOf(from, to, spec))
     .sort((a, b) => a.from - b.from || a.to - b.to)
+}
+
+// The transaction that fixes findings in Milkdown, or null when none can
+// be fixed. Each fix replaces the text of its range and keeps its marks;
+// the fixed findings go.
+export function proseFixTransaction(state, edits) {
+  const found = proseFindings(state).map(finding => ({ ...finding, text: state.doc.textBetween(finding.from, finding.to) }))
+  const changes = fixChanges(found, edits)
+  if (!changes.length) return null
+  const { tr } = state
+  for (const change of changes) {
+    if (change.insert) tr.insertText(change.insert, change.from, change.to)
+    else tr.delete(change.from, change.to)
+  }
+  return tr.setMeta(findingsKey, { remove: changes.map(change => change.id) })
 }
 
 // MARK: Source editor
 
 export const setSourceFindings = StateEffect.define()
 export const keepSourceFindings = StateEffect.define()
+export const removeSourceFindings = StateEffect.define()
 
 const sourceDecoration = (range, checker, name) => Decoration.mark({
   class: `finding finding-${range.severity}`,
   attributes: { title: findingTitle(range.message, name) },
-  checker, name, severity: range.severity, message: range.message,
+  checker, name, severity: range.severity, message: range.message, id: range.id, rule: range.rule, match: range.match, fixes: range.fixes,
 }).range(range.from, range.to)
 
 // The findings of the source editor, as marks that move with edits.
@@ -289,6 +350,9 @@ export const sourceFindingsField = StateField.define({
       } else if (effect.is(keepSourceFindings)) {
         const keep = new Set(effect.value)
         decorations = decorations.update({ filter: (_from, _to, value) => keep.has(value.spec.checker) })
+      } else if (effect.is(removeSourceFindings)) {
+        const remove = new Set(effect.value)
+        decorations = decorations.update({ filter: (_from, _to, value) => !remove.has(value.spec.id) })
       }
     }
     return decorations
@@ -300,8 +364,18 @@ export const sourceFindingsField = StateField.define({
 export function sourceFindings(state) {
   const found = []
   state.field(sourceFindingsField, false)?.between(0, state.doc.length, (from, to, value) => {
-    const { checker, name, severity, message } = value.spec
-    found.push({ from, to, checker, name, severity, message })
+    found.push(findingOf(from, to, value.spec))
   })
   return found
+}
+
+// The transaction spec that fixes findings in CodeMirror, or null.
+export function sourceFixSpec(state, edits) {
+  const found = sourceFindings(state).map(finding => ({ ...finding, text: state.sliceDoc(finding.from, finding.to) }))
+  const changes = fixChanges(found, edits)
+  if (!changes.length) return null
+  return {
+    changes: changes.map(({ from, to, insert }) => ({ from, to, insert })),
+    effects: removeSourceFindings.of(changes.map(change => change.id)),
+  }
 }

@@ -106,15 +106,18 @@ final class CheckerScheduler {
 }
 
 /// Runs Vale and the checker scripts of the Checks window on one window's
-/// document and shows their findings in its editor. See CheckerScripts.swift,
-/// ValeChecker.swift, ChecksLibrary.swift, and
-/// `checkText` and `setFindings` in WebEditor/src/main.js.
+/// document and shows their findings in its editor and its findings panel.
+/// See CheckerScripts.swift, ValeChecker.swift, ChecksLibrary.swift,
+/// FindingsPanel.swift, and `checkText`, `setFindings` and `fixFindings` in
+/// WebEditor/src/main.js.
 @MainActor
 final class CheckerSession: ObservableObject {
     /// A run that takes longer is stopped, and its findings are dropped.
     static var timeout: Duration = .seconds(5)
     /// How long after a save the checkers run, so the file is written.
     static let saveDelay: Duration = .milliseconds(500)
+    /// How long the panel waits after an edit before it reads the findings again.
+    static let panelDelay: Duration = .milliseconds(400)
 
     /// The editor web view of the document: Milkdown for Markdown, and the
     /// source editor of a diagram file.
@@ -127,6 +130,27 @@ final class CheckerSession: ObservableObject {
     let scheduler = CheckerScheduler()
     /// The language of the last text, which all checkers of a run share.
     private var language: (snapshot: CheckerSnapshot, code: String)?
+
+    // MARK: Findings panel
+
+    /// The findings that the editor shows, in text order.
+    @Published private(set) var panelFindings: [PanelFinding] = []
+    /// Which configuration checked the document with Vale.
+    @Published private(set) var status: ChecksStatus = .waiting
+    /// Vale's message when it refused the configuration or a rule.
+    @Published private(set) var valeFailure: String?
+    /// Whether the panel shows; it reads the findings again after edits.
+    var isPanelVisible = false {
+        didSet { if isPanelVisible, !oldValue { refreshPanel() } }
+    }
+
+    /// What the app knows of each finding that the editor shows, by id.
+    private var delivered: [String: DeliveredFinding] = [:]
+    /// Ignore Once: until the window closes.
+    private var ignoredOnce: Set<IgnoredFinding> = []
+    /// Ignore in This Document: kept with the file.
+    private(set) var ignoredInDocument: Set<IgnoredFinding> = []
+    private var panelRefresh: Task<Void, Never>?
 
     private static var sessions: [WeakCheckerSession] = []
     private static let log = Logger(subsystem: "com.adaptiveconstant.diagramstudio", category: "Checkers")
@@ -145,18 +169,35 @@ final class CheckerSession: ObservableObject {
         sessions.lazy.compactMap(\.session).first { $0.window() === window }
     }
 
-    func documentOpened() { scheduler.runSoon() }
-    func textChanged() { scheduler.textChanged() }
-    func documentSaved() { scheduler.runSoon(after: Self.saveDelay) }
-    func stop() { scheduler.stop() }
+    func documentOpened() {
+        readIgnores()
+        scheduler.runSoon()
+    }
 
-    /// A checker, style or rule was turned on or off: the findings of
-    /// checkers that are off go, and the checkers that are on run again.
+    func textChanged() {
+        scheduler.textChanged()
+        schedulePanelRefresh()
+    }
+
+    func documentSaved() {
+        // Some ways of saving replace the file without its extended attributes.
+        writeIgnores()
+        scheduler.runSoon(after: Self.saveDelay)
+    }
+
+    func stop() {
+        scheduler.stop()
+        panelRefresh?.cancel()
+    }
+
+    /// A checker, style, rule or profile changed: the findings of checkers
+    /// that are off go, and the checkers that are on run again.
     static func checkersChanged() {
         let ids = ChecksLibrary.shared.enabledCheckers.map(\.id)
         for session in sessions.compactMap(\.session) {
             Task { [weak session] in
                 _ = try? await session?.editor?.callAsyncJavaScript("return window.diagramStudio?.keepFindings?.(ids) ?? null", arguments: ["ids": ids], contentWorld: .page)
+                session?.refreshPanel()
                 session?.scheduler.runSoon()
             }
         }
@@ -180,6 +221,151 @@ final class CheckerSession: ObservableObject {
     /// The findings that the editor shows, for the debug server.
     func findings() async -> Any? {
         try? await editor?.callAsyncJavaScript("return window.diagramStudio?.findings?.() ?? null", arguments: [:], contentWorld: .page)
+    }
+
+    // MARK: Panel actions
+
+    /// Selects a finding in the editor and scrolls to it. With `focus`, the
+    /// editor gets the keyboard focus, as after a double-click.
+    @discardableResult
+    func reveal(_ finding: PanelFinding, focus: Bool = false) async -> Bool {
+        let shown = try? await editor?.callAsyncJavaScript("return window.diagramStudio?.revealFindingID?.(id, focus) ?? false", arguments: ["id": finding.id, "focus": focus], contentWorld: .page) as? Bool
+        return shown ?? false
+    }
+
+    /// Fix: replaces the finding's text, as one undo step "Fix".
+    @discardableResult
+    func fix(_ finding: PanelFinding, with fix: String) async -> Bool {
+        guard let match = finding.match else { return false }
+        return await applyFixes([FixEdit(id: finding.id, text: FindingFix.replacement(fix, for: match), expected: match)], name: String(localized: "Fix")) > 0
+    }
+
+    /// Fix All: fixes each finding of a rule that has one fix, with that
+    /// fix, as one undo step "Fix All". Returns how many were fixed.
+    @discardableResult
+    func fixAll(rule: String) async -> Int {
+        let edits = panelFindings.filter { $0.rule == rule && $0.fixes.count == 1 }.compactMap { finding in
+            finding.match.map { FixEdit(id: finding.id, text: FindingFix.replacement(finding.fixes[0], for: $0), expected: $0) }
+        }
+        guard !edits.isEmpty else { return 0 }
+        return await applyFixes(edits, name: String(localized: "Fix All"))
+    }
+
+    private struct FixEdit {
+        var id: String
+        var text: String
+        var expected: String
+        var json: [String: Any] { ["id": id, "text": text, "expected": expected] }
+    }
+
+    private func applyFixes(_ edits: [FixEdit], name: String) async -> Int {
+        let count = (try? await editor?.callAsyncJavaScript("return window.diagramStudio?.fixFindings?.(edits, name) ?? 0", arguments: ["edits": edits.map(\.json), "name": name], contentWorld: .page) as? Int) ?? 0
+        if count == 0 { NSSound.beep() }
+        // A fix takes its findings out of the editor. An Undo right after it
+        // can give the text back before the view sees the change, so the
+        // checkers run again here to bring those findings back.
+        if count > 0 { scheduler.textChanged() }
+        refreshPanel()
+        return count
+    }
+
+    /// Ignore Once: the finding goes until the window closes.
+    func ignoreOnce(_ finding: PanelFinding) async {
+        guard let key = delivered[finding.id]?.key else { return }
+        ignoredOnce.insert(key)
+        await removeIgnored()
+    }
+
+    /// Ignore in This Document: the finding goes, also after the document
+    /// closes, while its line stays the same.
+    func ignoreInDocument(_ finding: PanelFinding) async {
+        guard let key = delivered[finding.id]?.key else { return }
+        ignoredInDocument.insert(key)
+        writeIgnores()
+        await removeIgnored()
+    }
+
+    /// Brings back the findings that Ignore in This Document hid.
+    func clearIgnores() {
+        ignoredInDocument = []
+        ignoredOnce = []
+        writeIgnores()
+        scheduler.runSoon()
+    }
+
+    /// Takes the findings that are now ignored out of the editor.
+    private func removeIgnored() async {
+        let ids = delivered.filter { isIgnored($0.value.key) }.map(\.key)
+        for id in ids { delivered[id] = nil }
+        _ = try? await editor?.callAsyncJavaScript("return window.diagramStudio?.removeFindings?.(ids) ?? null", arguments: ["ids": ids], contentWorld: .page)
+        refreshPanel()
+    }
+
+    private func isIgnored(_ key: IgnoredFinding) -> Bool {
+        ignoredOnce.contains(key) || ignoredInDocument.contains(key)
+    }
+
+    private func readIgnores() {
+        ignoredInDocument = document().fileURL.map(FindingIgnoreStore.read) ?? []
+    }
+
+    /// Writes the ignored findings to the file's extended attribute. A
+    /// document that has no file yet keeps them until its first save.
+    private func writeIgnores() {
+        // After Save As, the new file gets the ignored findings of the old one.
+        guard let url = document().fileURL else { return }
+        do {
+            try FindingIgnoreStore.write(ignoredInDocument, to: url)
+        } catch {
+            Self.log.error("The ignored findings could not be kept with the file: \(error.localizedDescription, privacy: .public)") // Not localised: log
+        }
+    }
+
+    /// Whether Turn Off Rule can change the profile that checks the document.
+    var canTurnOffRules: Bool {
+        if case .profile(let id, _, _) = status { return ChecksLibrary.shared.profile(id)?.isBuiltIn == false }
+        return false
+    }
+
+    /// Turn Off Rule: turns the rule off in the profile that checks the document.
+    func turnOff(rule: String) {
+        guard case .profile(let id, _, _) = status else { return }
+        ChecksLibrary.shared.turnOff(rule: rule, in: id)
+    }
+
+    /// The vocabulary that Add to Accepted Words and Add to Rejected Words
+    /// change: the project's, when a project configuration checks the
+    /// document, or else the app's.
+    var vocabulary: (vocabulary: ValeVocabulary?, isProject: Bool) {
+        if case .project(let url) = status { return (ValeVocabulary.project(configuration: url), true) }
+        return (ChecksLibrary.shared.vocabulary, false)
+    }
+
+    // MARK: Panel contents
+
+    /// Reads the findings again after a pause in typing, while the panel shows.
+    private func schedulePanelRefresh() {
+        guard isPanelVisible else { return }
+        panelRefresh?.cancel()
+        panelRefresh = Task { [weak self] in
+            try? await Task.sleep(for: Self.panelDelay)
+            guard !Task.isCancelled else { return }
+            self?.refreshPanel()
+        }
+    }
+
+    /// Reads the findings that the editor shows, which move with edits.
+    func refreshPanel() {
+        Task { [weak self] in
+            guard let self, let editor = self.editor,
+                  let list = try? await editor.callAsyncJavaScript("return window.diagramStudio?.findings?.() ?? []", arguments: [:], contentWorld: .page) as? [[String: Any]] else { return }
+            let findings = list.compactMap { item -> PanelFinding? in
+                guard let id = item["id"] as? String, let known = self.delivered[id] else { return nil }
+                return PanelFinding(id: id, checker: known.checker, rule: known.finding.rule, severity: known.finding.severity, message: known.finding.message,
+                                    text: item["text"] as? String ?? known.finding.match ?? "", match: known.finding.match, line: known.finding.line, fixes: known.finding.fixes)
+            }
+            if findings != self.panelFindings { self.panelFindings = findings }
+        }
     }
 
     // MARK: Runs
@@ -209,13 +395,17 @@ final class CheckerSession: ObservableObject {
             run = await Self.run(script, input: snapshot.text, environment: environment, directory: context.workingDirectory, timeout: Self.timeout)
         case .vale:
             // Vale reads Markdown only. A diagram's source is not prose.
-            guard kind == .markdown else { return [] }
-            guard let invocation = valeInvocation(fileURL: fileURL, language: ValeLanguage(code: code), environment: environment) else { return [] }
+            guard kind == .markdown else {
+                status = .notMarkdown
+                return []
+            }
+            guard let invocation = valeInvocation(fileURL: fileURL, markdown: snapshot.text, language: ValeLanguage(code: code), environment: environment) else { return [] }
             run = await Self.run(invocation.executable, arguments: invocation.arguments, input: snapshot.text,
                                  environment: invocation.environment, directory: invocation.directory, timeout: Self.timeout)
         }
         switch run {
         case .finished(let result):
+            if case .vale = checker { return valeFindings(result) }
             let outcome = CheckerOutcome.evaluate(result.exit, output: result.output, error: result.error)
             if let message = outcome.logMessage {
                 Self.log.error("The checker \(checker.title, privacy: .public) failed: \(message, privacy: .public)") // Not localised: log
@@ -232,24 +422,60 @@ final class CheckerSession: ObservableObject {
         }
     }
 
+    /// Vale's JSON output. A configuration or rule that Vale refuses shows
+    /// in the panel and the log, without findings.
+    private func valeFindings(_ result: ScriptProcess.Result) -> [CheckerFinding] {
+        switch ValeOutput.read(result.output, error: result.error) {
+        case .findings(let findings):
+            return findings
+        case .failure(let failure):
+            Self.log.error("Vale failed: \(failure.description, privacy: .public)") // Not localised: log
+            valeFailure = failure.description
+            return []
+        case .unreadable:
+            let message = ScriptOutcome.message(result.exit, error: result.error)
+            Self.log.error("Vale failed: \(message, privacy: .public)") // Not localised: log
+            valeFailure = message
+            return []
+        }
+    }
+
     /// The command that runs the bundled Vale on the document: with the
     /// project's .vale.ini when the document's folder or one above it has
-    /// one, or else with the app's configuration for the language. Nil when
-    /// the app has no Vale or no style applies.
-    private func valeInvocation(fileURL: URL?, language: ValeLanguage, environment: [String: String]) -> ValeInvocation? {
-        guard let program = BuiltInVale.bundledProgram, let profile = BuiltInVale.profile, let template = BuiltInVale.outputTemplate else { return nil }
+    /// one, or else with the profile that the front matter names or the
+    /// app's default, for the language. Nil when the app has no Vale or no
+    /// style applies.
+    private func valeInvocation(fileURL: URL?, markdown: String, language: ValeLanguage, environment: [String: String]) -> ValeInvocation? {
+        guard let program = BuiltInVale.bundledProgram, let profile = BuiltInVale.profile else { return nil }
         let folder = fileURL?.deletingLastPathComponent()
-        if let folder, let project = ValeProjectConfiguration.find(from: folder) {
-            return ValeInvocation(program: program, profile: profile, template: template, configuration: project, isProject: true, directory: folder, environment: environment)
+        let library = ChecksLibrary.shared
+        valeFailure = nil
+        let (resolution, unknown) = ChecksProfiles.resolve(folder: folder, markdown: markdown, profiles: library.profiles, defaultProfile: library.defaultProfile.id)
+        switch resolution {
+        case .project(let project):
+            status = .project(project)
+            return ValeInvocation(program: program, profile: profile, configuration: project, isProject: true, directory: folder ?? project.deletingLastPathComponent(), environment: environment)
+        case .profile(let checks, let fromFrontMatter):
+            status = .profile(checks.id, name: checks.name, source: unknown.map(ChecksStatus.Source.unknown) ?? (fromFrontMatter ? .frontMatter : .appDefault))
+            guard let configuration = library.configuration(for: language, profile: checks) else { return nil }
+            return ValeInvocation(program: program, profile: profile, configuration: configuration, isProject: false,
+                                  directory: folder ?? configuration.deletingLastPathComponent(), environment: environment)
         }
-        guard let configuration = ChecksLibrary.shared.configuration(for: language) else { return nil }
-        return ValeInvocation(program: program, profile: profile, template: template, configuration: configuration, isProject: false,
-                              directory: folder ?? configuration.deletingLastPathComponent(), environment: environment)
     }
 
     private func show(_ findings: [CheckerFinding], of checker: Checker, for snapshot: CheckerSnapshot) async {
-        let payload: [String: Any] = ["checker": checker.id, "name": checker.title, "revision": snapshot.revision, "findings": findings.map(\.json)]
+        delivered = delivered.filter { $0.value.checkerID != checker.id }
+        var shown: [[String: Any]] = []
+        for (index, finding) in findings.enumerated() {
+            let key = IgnoredFinding(rule: finding.rule ?? checker.id, finding: finding, text: snapshot.text)
+            guard !isIgnored(key) else { continue }
+            let id = "\(checker.id)#\(snapshot.revision)#\(index)"
+            delivered[id] = DeliveredFinding(checkerID: checker.id, checker: checker.title, finding: finding, key: key)
+            shown.append(finding.json(id: id))
+        }
+        let payload: [String: Any] = ["checker": checker.id, "name": checker.title, "revision": snapshot.revision, "findings": shown]
         _ = try? await editor?.callAsyncJavaScript("return window.diagramStudio?.setFindings?.(payload) ?? null", arguments: ["payload": payload], contentWorld: .page)
+        refreshPanel()
     }
 
     /// How a checker's process ended.

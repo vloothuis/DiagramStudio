@@ -26,8 +26,10 @@ enum ValeStyleImport {
 
     struct Result: Equatable {
         var styles: [Style]
-        /// The settings of an Export, or nil.
+        /// The settings of an Export from before profiles, or nil.
         var settings: ChecksSettings?
+        /// The profiles of an Export, or nil.
+        var profiles: [ChecksProfile]? = nil
     }
 
     enum Failure: LocalizedError, Equatable {
@@ -90,7 +92,10 @@ enum ValeStyleImport {
 
     /// The styles in the files of a folder or zip archive named `name`.
     static func styles(in files: [String: Data], name: String) throws -> Result {
-        let settings = files["Checks.json"].flatMap { try? JSONDecoder().decode(ChecksSettings.self, from: $0) } // Not localised: file name
+        let checks = files["Checks.json"] // Not localised: file name
+        let settings = checks.flatMap(ChecksFile.legacySettings)
+        // Profile names are checked; their settings only name styles and rules.
+        let profiles = settings == nil ? checks.flatMap { try? JSONDecoder().decode(ChecksFile.self, from: $0) }?.profiles : nil
         // The folders with rules, by their path.
         var folders: [String: [String: Data]] = [:]
         for (path, data) in files {
@@ -131,8 +136,9 @@ enum ValeStyleImport {
                 styles.append(Style(name: styleName, files: kept, ruleCount: rules.count, skippedFiles: skipped))
             }
         }
-        guard !styles.isEmpty else { throw Failure.noStyle }
-        return Result(styles: styles, settings: settings)
+        // An Export with profiles and no styles of the user imports its profiles.
+        guard !styles.isEmpty || profiles?.isEmpty == false else { throw Failure.noStyle }
+        return Result(styles: styles, settings: settings, profiles: profiles)
     }
 
     /// Whether a file is a Vale rule: YAML with an `extends` of a rule type.
@@ -174,7 +180,9 @@ enum ValeStyleImport {
 /// style, the settings and a .vale.ini, so the same checks can run with
 /// Vale on the command line and Import can take the zip back.
 enum ChecksExport {
-    static func archive(styles: [ValeStyle], settings: ChecksSettings, date: Date = Date()) throws -> Data {
+    /// The .vale.ini has the default profile, for English text, and the
+    /// app's vocabulary when it has words.
+    static func archive(styles: [ValeStyle], file: ChecksFile, vocabulary: ValeVocabulary? = nil, date: Date = Date()) throws -> Data {
         var files: [(path: String, data: Data)] = []
         for style in styles {
             for file in try FileManager.default.contentsOfDirectory(at: style.folder, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
@@ -183,8 +191,17 @@ enum ChecksExport {
                 files.append(("Styles/\(style.name)/\(file.lastPathComponent)", try Data(contentsOf: file))) // Not localised: path
             }
         }
-        files.append(("Checks.json", settings.encoded())) // Not localised: file name
-        let configuration = ValeConfiguration.text(for: .english, styles: styles, settings: settings, stylesPaths: ["Styles"]) // Not localised: path
+        var vocabularyUse: ValeConfiguration.Vocabulary?
+        if let vocabulary {
+            let accept = vocabulary.entries(.accept), reject = vocabulary.entries(.reject)
+            for (list, entries) in [(ValeVocabulary.List.accept, accept), (.reject, reject)] where !entries.isEmpty {
+                files.append(("Styles/config/vocabularies/\(ValeVocabulary.appName)/\(list.fileName)", Data((entries.joined(separator: "\n") + "\n").utf8))) // Not localised: path
+            }
+            if !accept.isEmpty || !reject.isEmpty { vocabularyUse = ValeConfiguration.Vocabulary(name: ValeVocabulary.appName, rejects: !reject.isEmpty) }
+        }
+        files.append(("Checks.json", file.encoded())) // Not localised: file name
+        let settings = (ChecksProfile.builtIn + file.profiles).first { $0.id == file.defaultProfile }?.settings ?? ChecksSettings()
+        let configuration = ValeConfiguration.text(for: .english, styles: styles, settings: settings, stylesPaths: ["Styles"], vocabulary: vocabularyUse) // Not localised: path
             ?? "StylesPath = Styles\nMinAlertLevel = suggestion\n" // Not localised: configuration
         files.append((".vale.ini", Data(configuration.utf8)))
         return ZipArchive.write(files, date: date)

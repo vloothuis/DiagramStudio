@@ -13,7 +13,9 @@
 # findings that move with typing and come back after the pause, a checker
 # that takes too long, Next Finding with its announcement, turning rules,
 # styles and checkers off, front matter and code that the editor writes,
-# Import and Export, and New Script. It reads the Checks window through
+# Import and Export, New Script, and New Style and New Rule with the
+# findings panel: Fix, Fix All and Undo, Ignore in This Document, and a
+# profile that the front matter names. It reads the Checks window through
 # its accessibility tree and takes screenshots of findings. The app stays
 # in the background throughout. Run it from the repository root.
 set -euo pipefail
@@ -37,6 +39,9 @@ new_script=""
 # Screenshots and window trees go to the main checkout, or to this one when that is not writable.
 screenshots="/Users/jeroen/Work/DiagramStudio/.ignored/checks-window"
 mkdir -p "$screenshots" 2>/dev/null && [[ -w "$screenshots" ]] || { screenshots="$PWD/.ignored/checks-window"; mkdir -p "$screenshots"; }
+part2="/Users/jeroen/Work/DiagramStudio/.ignored/checks-part2"
+mkdir -p "$part2" 2>/dev/null && [[ -w "$part2" ]] || { part2="$PWD/.ignored/checks-part2"; mkdir -p "$part2"; }
+rule_style="Rules$$"
 pid=""
 check_document_before=""
 stop_app() {
@@ -59,7 +64,7 @@ restore_settings() {
 cleanup() {
   restore_settings
   stop_app
-  rm -rf "$checkers" "$vale_folder/Styles/$style_name"
+  rm -rf "$checkers" "$vale_folder/Styles/$style_name" "$vale_folder/Styles/$rule_style"
   [[ -n "$new_script" ]] && rm -f "$new_script"
   if [[ -f "$work/Checks.json.before" ]]; then cp "$work/Checks.json.before" "$vale_folder/Checks.json"; else rm -f "$vale_folder/Checks.json"; fi
   rm -rf "$work"
@@ -91,6 +96,11 @@ fail() {
       client findings "{\"window\": $other}" >&2 || true
       js "$other" markdown "return JSON.stringify(window.diagramStudio.checkText())" >&2 || true
     done
+    if [[ -n "${fixdoc:-}" ]]; then
+      client panel-findings "{\"window\": $fixdoc}" >&2 || true
+      client findings "{\"window\": $fixdoc}" >&2 || true
+      js "$fixdoc" markdown "return window.diagramStudio.checkText().text" >&2 || true
+    fi
     tail -20 "$work/log" >&2
   fi
   exit 1
@@ -355,6 +365,97 @@ expect "$(basename "$new_script" .zsh)|warning|TODO|TODO: finish this before you
 echo "New Script makes a checker that runs"
 client close "{\"window\": $template, \"discard\": true}" >/dev/null
 client close "{\"window\": $imported, \"discard\": true}" >/dev/null
+
+# New Style and New Rule, a finding in the findings panel, Fix and Fix All
+# as one undo step each, Ignore in This Document, and a profile that the
+# front matter names. The fixes touch only their own words: not the front
+# matter, not the diagram.
+client new-style "{\"name\": \"$rule_style\"}" >/dev/null
+client save-rule "{\"style\": \"$rule_style\", \"kind\": \"substitution\", \"name\": \"Plain\", \"pairs\": [[\"utilize\", \"use\"]]}" >/dev/null
+[[ -f "$vale_folder/Styles/$rule_style/Plain.yml" ]] || fail "New Rule did not write the rule"
+cat >"$work/fix.md" <<'EOF'
+---
+title: utilize
+---
+
+# Fixes
+
+| Word | Note |
+| --- | --- |
+| utilize | in a table |
+
+```mermaid
+graph TD
+  A[utilize] --> B
+```
+
+We utilize it. They utilize them too.
+EOF
+fixdoc="$(client open "{\"path\": \"$work/fix.md\"}" | field id)"
+expect true "the Markdown editor did not load" js "$fixdoc" markdown "return window.diagramStudio?.ready === true && document.querySelector('.ProseMirror')?.textContent.includes('Fixes')"
+# Scripts > Show Findings needs the key window, which a background app
+# does not have, so the check clicks the Findings button of the toolbar
+# and then takes it out again.
+client toolbar "{\"window\": $fixdoc, \"insert\": \"findings\", \"index\": 0}" >/dev/null
+client toolbar "{\"window\": $fixdoc, \"press\": \"findings\"}" >/dev/null
+client toolbar "{\"window\": $fixdoc, \"remove\": 0}" >/dev/null
+# Edit > Undo goes to the editor that has the focus.
+client focus "{\"window\": $fixdoc, \"editor\": \"markdown\"}" >/dev/null
+# The findings of the rule in the panel: id|text|fixes, in text order.
+panel() {
+  client panel-findings "{\"window\": $fixdoc}" | /usr/bin/python3 -I -c 'import json,sys
+for f in json.load(sys.stdin)["findings"]:
+    if f["rule"] == sys.argv[1]: print("|".join([f["id"], f["text"], ",".join(f["fixes"])]))' "$rule_style.Plain"
+}
+expect 3 "the panel does not list the three findings of the new rule" eval 'panel | wc -l | tr -d " "'
+[[ "$(panel | cut -d'|' -f2,3 | sort -u)" == "utilize|use" ]] || fail "the findings have no fix: $(panel)"
+status="$(client panel-findings "{\"window\": $fixdoc}" | field status)"
+[[ "$status" == "Profile: "*", the default" ]] || fail "the panel does not name the profile: $status"
+[[ "$(client panel-findings "{\"window\": $fixdoc}" | field visible)" == true ]] || fail "Show Findings did not show the panel"
+check_text() { js "$fixdoc" markdown "return window.diagramStudio.checkText().text"; }
+before="$(check_text)"
+replace() { /usr/bin/python3 -I -c 'import sys; print(sys.argv[1].replace(sys.argv[2], sys.argv[3]))' "$before" "$1" "$2"; }
+# Fix the second finding: "We utilize it."
+second="$(panel | sed -n 2p | cut -d'|' -f1)"
+[[ "$(client fix-finding "{\"window\": $fixdoc, \"id\": \"$second\"}" | field fixed)" == 1 ]] || fail "Fix did not fix the finding"
+[[ "$(check_text)" == "$(replace "We utilize it." "We use it.")" ]] || fail "Fix changed more than its word: $(check_text)"
+[[ "$(client menu "{\"window\": $fixdoc, \"path\": [\"Edit\", \"Undo\"]}" | field title)" == "Undo Fix" ]] || fail "the undo step is not called Fix: $(client menu "{\"window\": $fixdoc, \"path\": [\"Edit\", \"Undo\"]}")"
+client perform-menu "{\"window\": $fixdoc, \"path\": [\"Edit\", \"Undo\"]}" >/dev/null
+expect "$before" "Undo did not take the fix back" check_text
+expect 3 "the findings did not come back after Undo" eval 'panel | wc -l | tr -d " "'
+[[ "$(client fix-finding "{\"window\": $fixdoc, \"rule\": \"$rule_style.Plain\"}" | field fixed)" == 3 ]] || fail "Fix All did not fix the three findings"
+after="$(check_text)"
+grep -q "^title: utilize$" <<<"$after" || fail "Fix All changed the front matter: $after"
+grep -qF "A[utilize]" <<<"$after" || fail "Fix All changed the diagram: $after"
+grep -qF "| use" <<<"$after" || fail "Fix All did not fix the table: $after"
+grep -qF "We use it. They use them too." <<<"$after" || fail "Fix All did not fix the paragraph: $after"
+[[ "$(client menu "{\"window\": $fixdoc, \"path\": [\"Edit\", \"Undo\"]}" | field title)" == "Undo Fix All" ]] || fail "the undo step is not called Fix All: $(client menu "{\"window\": $fixdoc, \"path\": [\"Edit\", \"Undo\"]}")"
+client perform-menu "{\"window\": $fixdoc, \"path\": [\"Edit\", \"Undo\"]}" >/dev/null
+expect "$before" "one Undo did not take back Fix All" check_text
+echo "Fix and Fix All change only their words, each as one undo step"
+
+# Ignore in This Document keeps the finding out, in an extended attribute.
+expect 3 "the findings did not come back after undoing Fix All" eval 'panel | wc -l | tr -d " "'
+first="$(panel | sed -n 1p | cut -d'|' -f1)"
+client ignore-finding "{\"window\": $fixdoc, \"id\": \"$first\", \"scope\": \"document\"}" >/dev/null
+expect 2 "Ignore in This Document did not hide the finding" eval 'panel | wc -l | tr -d " "'
+/usr/bin/xattr -p com.adaptiveconstant.diagramstudio.ignored-findings "$work/fix.md" | grep -qF '"rule":"'"$rule_style"'.Plain"' || fail "the ignored finding is not kept with the file"
+grep -q "utilize" "$work/fix.md" || fail "Ignore changed the Markdown"
+client screenshot "{\"window\": $fixdoc, \"path\": \"$part2/findings-panel.png\", \"drawn\": true}" >/dev/null
+client accessibility-audit "{\"window\": $fixdoc, \"tree\": true}" \
+  | /usr/bin/python3 -I -c 'import json, sys; print("\n".join(json.load(sys.stdin)["tree"]))' >"$part2/findings-panel.txt"
+grep -qF "AXHeading \"$rule_style.Plain, 2\"" "$part2/findings-panel.txt" || fail "the panel has no heading for the rule (see $part2/findings-panel.txt)"
+grep -qF "Warning: " "$part2/findings-panel.txt" || fail "a finding has no VoiceOver label (see $part2/findings-panel.txt)"
+client close "{\"window\": $fixdoc, \"discard\": true}" >/dev/null
+echo "Ignore in This Document keeps the finding out without changing the Markdown"
+
+# A document picks a profile in its front matter.
+printf -- '---\nchecks: Everything Off\n---\n\nWe utilize it.\n' >"$work/off.md"
+offdoc="$(client open "{\"path\": \"$work/off.md\"}" | field id)"
+expect "Profile: Everything Off, from the front matter" "the front matter did not pick the profile" eval 'client panel-findings "{\"window\": $offdoc}" | field status'
+[[ -z "$(findings_of "$offdoc" Vale)" ]] || fail "Everything Off found something: $(findings_of "$offdoc" Vale)"
+client close "{\"window\": $offdoc, \"discard\": true}" >/dev/null
+echo "The front matter picks a profile"
 
 [[ "$(client windows | field active)" == false ]] || fail "the app became active"
 client close "{\"window\": $doc, \"discard\": true}" >/dev/null
