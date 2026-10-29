@@ -19,12 +19,14 @@ element {
   FontColor #000000
   FontStyle bold
 }
-title {
-  FontSize 18
-  FontStyle bold
-  FontColor #000000
-  BackgroundColor transparent
-  LineThickness 0
+document {
+  title {
+    FontSize 18
+    FontStyle bold
+    FontColor #000000
+    BackgroundColor transparent
+    LineThickness 0
+  }
 }
 arrow {
   LineColor #000000
@@ -196,12 +198,14 @@ componentDiagram {
     FontColor #FFFFFF
     FontStyle bold
   }
-  title {
-    FontSize 18
-    FontStyle bold
-    FontColor #FFFFFF
-    BackgroundColor transparent
-    LineThickness 0
+  document {
+    title {
+      FontSize 18
+      FontStyle bold
+      FontColor #FFFFFF
+      BackgroundColor transparent
+      LineThickness 0
+    }
   }
   arrow {
     LineColor #FFFFFF
