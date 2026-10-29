@@ -296,8 +296,12 @@ struct FindingsPanel: View {
                     }
                 } header: {
                     HStack {
-                        Text(group.title)
-                        Text("\(group.findings.count)").foregroundStyle(.secondary)
+                        HStack {
+                            Text(group.title)
+                            Text("\(group.findings.count)").foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isHeader)
                         Spacer()
                         if let rule = group.fixAllRule {
                             Button("Fix All") { perform { await session.fixAll(rule: rule) > 0 } }
@@ -307,6 +311,9 @@ struct FindingsPanel: View {
                                 .accessibilityLabel(String(localized: "Fix All for \(rule)"))
                         }
                     }
+                    // The sidebar list leaves no room after a header's last view.
+                    .padding(.trailing, 8)
+                    .accessibilityElement(children: .contain)
                 }
             }
         }

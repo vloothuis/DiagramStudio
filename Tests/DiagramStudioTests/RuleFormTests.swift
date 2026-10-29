@@ -167,6 +167,7 @@ struct RulePreviewTests {
         #expect(findings.count == 1)
         #expect(findings.first?.match == "utilize")
         #expect(findings.first?.fixes == ["use"])
+        #expect(findings.first?.message == "Use 'use' instead of 'utilize'.")
     }
 
     @Test func reportsARuleThatValeRefuses() async throws {

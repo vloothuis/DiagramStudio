@@ -28,7 +28,9 @@ struct ValeRuleDraft: Equatable {
         var defaultMessage: String {
             switch self {
             case .existence: String(localized: "Avoid “%s”.")
-            case .substitution: String(localized: "Use “%s” instead of “%s”.")
+            // Vale puts the replacements of a rule with a replace action
+            // in single quotes, joined with "or", so the first %s has none.
+            case .substitution: String(localized: "Use %s instead of '%s'.")
             case .occurrence: String(localized: "This phrase occurs too often.")
             case .consistency: String(localized: "Use one spelling: “%s” or “%s”.")
             case .capitalization: String(localized: "Use the right capitals in “%s”.")

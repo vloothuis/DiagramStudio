@@ -519,6 +519,74 @@ final class DebugControlServer {
             guard let session = CheckerSession.session(for: window) else { throw DebugError("The window has no document.") }
             return ["findings": jsonValue(await session.findings())]
         },
+        "new-style": { arguments in
+            // New Style in the Checks window, without the sheet.
+            guard let name = arguments["name"] as? String else { throw DebugError("Give the name of the style.") }
+            return ["folder": try ChecksLibrary.shared.newStyle(named: name).path]
+        },
+        "save-rule": { arguments in
+            // Save in the rule form, without the sheet: "style", "kind", "name" and the fields of the type.
+            let checks = ChecksLibrary.shared
+            guard let styleName = arguments["style"] as? String, let style = checks.userStyles.first(where: { $0.name == styleName }) else { throw DebugError("Give a user style.") }
+            var draft = ValeRuleDraft()
+            draft.kind = (arguments["kind"] as? String).flatMap(ValeRuleDraft.Kind.init(rawValue:)) ?? .existence
+            draft.name = arguments["name"] as? String ?? ""
+            draft.message = arguments["message"] as? String ?? draft.kind.defaultMessage
+            draft.level = (arguments["level"] as? String).flatMap(ValeLevel.init(rawValue:)) ?? .warning
+            draft.words = arguments["words"] as? [String] ?? []
+            draft.pairs = (arguments["pairs"] as? [[String]] ?? []).compactMap { $0.count == 2 ? ValeRuleDraft.Pair(from: $0[0], to: $0[1]) : nil }
+            draft.phrase = arguments["phrase"] as? String ?? ""
+            draft.maximum = arguments["maximum"] as? Int ?? 3
+            let url = try checks.saveRule(draft, in: style, replacing: arguments["replacing"] as? String)
+            return ["file": url.path, "yaml": draft.yaml]
+        },
+        "delete-rule": { arguments in
+            let checks = ChecksLibrary.shared
+            guard let id = arguments["rule"] as? String, let rule = checks.userStyles.flatMap(\.rules).first(where: { $0.id == id }) else { throw DebugError("Give a user rule such as \"Mine.Rule\".") }
+            try checks.deleteRule(rule)
+            return ["deleted": id]
+        },
+        "profiles": { arguments in
+            // The profiles; "default" makes one the default and "edit" shows one in the Checks window.
+            let checks = ChecksLibrary.shared
+            if let id = arguments["default"] as? String, let profile = checks.profile(id) { checks.setDefault(profile) }
+            if let id = arguments["edit"] as? String, checks.profile(id) != nil { checks.editedProfileID = id }
+            return ["default": checks.defaultProfile.id, "edited": checks.editedProfileID,
+                    "profiles": checks.profiles.map { ["id": $0.id, "name": $0.name, "builtIn": $0.isBuiltIn] }]
+        },
+        "panel-findings": { arguments in
+            // What the findings panel lists, and which configuration checked the document.
+            let window = try targetWindow(arguments)
+            guard let session = CheckerSession.session(for: window) else { throw DebugError("The window has no document.") }
+            session.refreshPanel()
+            try? await Task.sleep(for: .milliseconds(200))
+            return ["visible": session.isPanelVisible, "status": session.status.text ?? NSNull(), "valeFailure": session.valeFailure ?? NSNull(),
+                    "ignored": session.ignoredInDocument.count,
+                    "findings": session.panelFindings.map { finding -> [String: Any] in
+                        ["id": finding.id, "rule": finding.rule ?? NSNull(), "message": finding.message, "text": finding.text,
+                         "line": finding.line, "severity": finding.severity.rawValue, "fixes": finding.fixes, "label": finding.accessibilityLabel]
+                    }]
+        },
+        "fix-finding": { arguments in
+            // Fix (with "id" and the index of "fix") or Fix All (with "rule") in the findings panel.
+            let window = try targetWindow(arguments)
+            guard let session = CheckerSession.session(for: window) else { throw DebugError("The window has no document.") }
+            session.refreshPanel()
+            try? await Task.sleep(for: .milliseconds(200))
+            if let rule = arguments["rule"] as? String { return ["fixed": await session.fixAll(rule: rule)] }
+            guard let id = arguments["id"] as? String, let finding = session.panelFindings.first(where: { $0.id == id }) else { throw DebugError("No finding with that id.") }
+            let index = arguments["fix"] as? Int ?? 0
+            guard finding.fixes.indices.contains(index) else { throw DebugError("The finding has no fix \(index).") }
+            return ["fixed": await session.fix(finding, with: finding.fixes[index]) ? 1 : 0]
+        },
+        "ignore-finding": { arguments in
+            // Ignore Once ("once") or Ignore in This Document ("document").
+            let window = try targetWindow(arguments)
+            guard let session = CheckerSession.session(for: window) else { throw DebugError("The window has no document.") }
+            guard let id = arguments["id"] as? String, let finding = session.panelFindings.first(where: { $0.id == id }) else { throw DebugError("No finding with that id.") }
+            if arguments["scope"] as? String == "document" { await session.ignoreInDocument(finding) } else { await session.ignoreOnce(finding) }
+            return ["ignored": session.ignoredInDocument.count]
+        },
         "reveal-finding": { arguments in
             // Scripts > Next Finding (direction 1) or Previous Finding (-1).
             let window = try targetWindow(arguments)
@@ -662,6 +730,23 @@ final class DebugControlServer {
                 let index = arguments["index"] as? Int ?? toolbar.items.count
                 guard (0...toolbar.items.count).contains(index) else { throw DebugError("The index must be 0 to \(toolbar.items.count).") }
                 toolbar.insertItem(withItemIdentifier: NSToolbarItem.Identifier(identifier), at: index)
+            }
+            // Clicks an item by its identifier, for buttons whose menu
+            // command needs the window to be the key window.
+            if let identifier = arguments["press"] as? String {
+                guard let item = toolbar.items.first(where: { $0.itemIdentifier.rawValue == identifier || $0.itemIdentifier.rawValue.hasSuffix("." + identifier) }) else { throw DebugError("No item \(identifier) in the toolbar.") }
+                func button(in view: NSView?) -> NSButton? {
+                    guard let view else { return nil }
+                    if let button = view as? NSButton { return button }
+                    return view.subviews.lazy.compactMap(button(in:)).first
+                }
+                if let action = item.action {
+                    NSApp.sendAction(action, to: item.target, from: item)
+                } else if let button = button(in: item.view) {
+                    button.performClick(nil)
+                } else {
+                    throw DebugError("The item \(identifier) has no button.")
+                }
             }
             // Closes the sheet of View > Customize Toolbar, as its Done button does.
             if arguments["endCustomization"] as? Bool == true, let sheet = window.attachedSheet { window.endSheet(sheet) }

@@ -261,6 +261,10 @@ final class CheckerSession: ObservableObject {
     private func applyFixes(_ edits: [FixEdit], name: String) async -> Int {
         let count = (try? await editor?.callAsyncJavaScript("return window.diagramStudio?.fixFindings?.(edits, name) ?? 0", arguments: ["edits": edits.map(\.json), "name": name], contentWorld: .page) as? Int) ?? 0
         if count == 0 { NSSound.beep() }
+        // A fix takes its findings out of the editor. An Undo right after it
+        // can give the text back before the view sees the change, so the
+        // checkers run again here to bring those findings back.
+        if count > 0 { scheduler.textChanged() }
         refreshPanel()
         return count
     }
