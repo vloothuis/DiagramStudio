@@ -289,7 +289,8 @@ struct IgnoredFinding: Codable, Hashable {
 /// after each save, because some ways of saving drop it.
 enum FindingIgnoreStore {
     static let attribute = "com.adaptiveconstant.diagramstudio.ignored-findings" // Not localised: attribute name
-    /// At most this many findings are kept, the newest.
+    /// At most this many findings are kept, so the attribute stays small. The
+    /// list is sorted by rule, so past the limit the first ones in that order go.
     static let limit = 500
 
     static func read(_ url: URL) -> Set<IgnoredFinding> {

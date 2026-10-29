@@ -6,8 +6,12 @@ import UniformTypeIdentifiers
 /// Scripts > Checks: the sources of findings and their settings. The sidebar
 /// lists the built-in style, the user's Vale styles and the checker
 /// scripts, each with a switch. A style shows its rules, each with a switch
-/// and a severity. The toolbar turns Check Document on and off, imports and
-/// exports styles and opens the Help page. See ChecksLibrary.swift.
+/// and a severity. The switches and severities belong to the profile that
+/// the toolbar's profile menu picks; built-in profiles are read-only. New
+/// Style and New Rule make a user style and its rules with the rule form
+/// (RuleEditor.swift); built-in rules can be duplicated into a user style.
+/// The toolbar also turns Check Document on and off, imports and exports
+/// styles and profiles and opens the Help page. See ChecksLibrary.swift.
 struct ChecksWindow: View {
     static let id = "checks"
     /// Selects a row: a style by its name under "style", or a checker
