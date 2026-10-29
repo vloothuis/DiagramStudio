@@ -370,7 +370,7 @@ final class PlantUMLNativeProcess: @unchecked Sendable {
             waiter = { continuation.resume(with: $0.mapError { $0 as any Error }) }
             lock.unlock()
             writes.async { [self] in
-                if !Self.write(data, to: input) { end("could not send the diagram") }
+                if !Self.write(data, to: input) { end(String(localized: "could not send the diagram")) }
             }
             let seconds = Double(timeout.components.seconds) + Double(timeout.components.attoseconds) / 1e18
             DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { [weak self] in
@@ -434,7 +434,7 @@ final class PlantUMLNativeProcess: @unchecked Sendable {
         waiter(.success(reply))
     }
 
-    static let outOfStepReason = "its replies were out of step with the diagrams"
+    static let outOfStepReason = String(localized: "its replies were out of step with the diagrams")
 
     private func outOfStep() {
         end(Self.outOfStepReason)
@@ -472,8 +472,8 @@ final class PlantUMLNativeProcess: @unchecked Sendable {
         lock.unlock()
         let detail = (try? String(contentsOf: folder.appendingPathComponent("stderr.txt"), encoding: .utf8))?
             .trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n").last.map(String.init) ?? ""
-        let exit = (status & 0x7f) == 0 ? "exit status \((status >> 8) & 0xff)" : "signal \(status & 0x7f)"
-        end(detail.isEmpty ? "the process ended (\(exit))" : "the process ended (\(exit)): \(detail.prefix(200))")
+        let exit = (status & 0x7f) == 0 ? String(localized: "exit status \((status >> 8) & 0xff)") : String(localized: "signal \(status & 0x7f)")
+        end(detail.isEmpty ? String(localized: "the process ended (\(exit))") : String(localized: "the process ended (\(exit)): \(String(detail.prefix(200)))"))
         try? FileManager.default.removeItem(at: folder)
     }
 
