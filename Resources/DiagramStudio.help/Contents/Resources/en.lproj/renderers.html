@@ -15,8 +15,9 @@
 <h1>PlantUML and Mermaid</h1>
 <p class="summary">Diagram Studio has two renderers: PlantUML and Mermaid. A renderer turns the text of a diagram into a picture. Both are part of the app.</p>
 
-<h2><a name="offline"></a>No download and no network</h2>
+<h2><a name="offline"></a>No server and no network</h2>
 <p>The app contains the official PlantUML engine and Mermaid. It needs no Java, no server and no internet connection. The renderers never load anything from the network.</p>
+<p>On a Mac with Apple Silicon, the app also downloads PlantUML's faster native engine, once, the first time it draws a PlantUML diagram. Until then, it uses the engine in the app. See <a href="settings.html#plantuml-engine">PlantUML engine</a>.</p>
 <p>A first diagram takes about a second, because the renderer has to start. Later diagrams are faster. A PlantUML diagram that takes more than 20 seconds stops with an error. For Mermaid the limit is 15 seconds.</p>
 
 <h2><a name="render-with"></a>Choose the renderer</h2>
@@ -39,7 +40,7 @@
 <p>PlantUML cannot load files from the web with <code>!includeurl</code>, and it cannot show images from <code>&lt;img:…&gt;</code> or data from <code>%load_json</code>.</p>
 
 <h2><a name="standard-library"></a>The PlantUML standard library</h2>
-<p><code>!include &lt;…&gt;</code> reads from the part of PlantUML's standard library that comes with the app. It has C4, for example <code>!include &lt;C4/C4_Container&gt;</code>, Archimate, Azure, cloudinsight, EIP, k8s, kubernetes and DomainStory. Themes, emoji and Open Iconic icons work too. The AWS library is not included.</p>
+<p><code>!include &lt;…&gt;</code> reads from the part of PlantUML's standard library that comes with the app. It has C4, for example <code>!include &lt;C4/C4_Container&gt;</code>, Archimate, Azure, cloudinsight, EIP, k8s, kubernetes and DomainStory. Themes, emoji and Open Iconic icons work too. The AWS library is not included in the app. The <a href="settings.html#plantuml-engine">native engine</a> has PlantUML's whole standard library, AWS included.</p>
 
 <h2><a name="dark-diagrams"></a>Dark diagrams</h2>
 <p>In Dark Mode, the preview and the diagrams in Markdown documents are dark. They change when the appearance changes. To keep them light or dark, see <a href="settings.html#diagram-appearance">Diagram appearance</a>.</p>

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Settings and accessibility</title>
-<meta name="description" content="Choose the diagram theme, the diagram appearance and the editor text size, clear the render cache, change the toolbar and use VoiceOver.">
-<meta name="keywords" content="settings, preferences, theme, diagram theme, colours, colors, fonts, Soft Pastel, Classic, appearance, light, dark, text size, larger text, cache, clear cache, toolbar, customize toolbar, VoiceOver, accessibility, Full Keyboard Access, contrast, increase contrast, high contrast, reduce motion">
+<meta name="description" content="Choose the diagram theme, the diagram appearance, the PlantUML engine and the editor text size, clear the render cache, change the toolbar and use VoiceOver.">
+<meta name="keywords" content="settings, preferences, theme, diagram theme, colours, colors, fonts, Soft Pastel, Classic, appearance, light, dark, text size, larger text, PlantUML engine, native, built-in, download, Apple Silicon, cache, clear cache, toolbar, customize toolbar, VoiceOver, accessibility, Full Keyboard Access, contrast, increase contrast, high contrast, reduce motion">
 <meta name="robots" content="anchors">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="help.css">
@@ -45,6 +45,16 @@
 
 <h2><a name="text-size"></a>Editor text size</h2>
 <p>Choose Default, Large, Larger or Largest. The size applies to the Markdown editor and the source editors.</p>
+
+<h2><a name="plantuml-engine"></a>PlantUML engine</h2>
+<p>On a Mac with Apple Silicon, Diagram Studio can draw PlantUML diagrams with PlantUML's native engine, which is much faster than the engine in the app. Choose an engine with <span class="menu">PlantUML engine</span>:</p>
+<ul>
+<li><span class="menu">Native (faster)</span>: the standard. The first time the app draws a PlantUML diagram, it downloads the engine from PlantUML's page on GitHub. The download is about 55 MB and uses 142 MB on disk. Until it is done, and when it fails, diagrams use the built-in engine. The settings show the progress, or why the download failed, with a button to try again.</li>
+<li><span class="menu">Built-in</span>: the engine that comes with the app. It needs no download.</li>
+</ul>
+<p>The app checks the download against a SHA-256 digest, a kind of fingerprint, that is part of the app. So it uses only the version of PlantUML that it was tested with. The native engine runs in a sandbox. It cannot read your files, write outside its own temporary folder, use the network or start programs, except the Graphviz program that comes with the app.</p>
+<p>Some diagrams always use the built-in engine: diagrams that include other files with <code>!include</code>, because only the built-in engine reads the document's folder. Quick Look also uses the built-in engine, unless the app drew the diagram before.</p>
+<p>To remove the native engine, click <span class="menu">Remove Download</span>. The app then uses the built-in engine. On a Mac with an Intel processor, only the built-in engine is available.</p>
 
 <h2><a name="cache"></a>Render cache</h2>
 <p>The settings show how much disk space the drawn diagrams use. Click <span class="menu">Clear Cache</span> to remove them. The app draws them again when it needs them.</p>

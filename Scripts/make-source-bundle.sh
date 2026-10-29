@@ -22,6 +22,7 @@ downloads=(
   "pandoc pandoc-3.10-repository.tar.gz https://github.com/jgm/pandoc/archive/9376458c26d25d222e5a898ede254ebb2f47ffbe.tar.gz 92b493041c34cdf856ebf3570d7314114a43d103aaf53b526ffa664f1ec975ed"
   "pandoc pandoc-wasm-1.1.0.tar.gz https://github.com/pandoc/pandoc-wasm/archive/8955473ea57f4b9c3f5a6b3c3c9d2564e411deed.tar.gz 74cd6e69d2a2dbe5856bab359462670dcae159e75da557ad101644eb8e9738e7"
   "graphviz graphviz-14.1.1.tar.xz https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/14.1.1/graphviz-14.1.1.tar.xz a786db0c32a5b96e1b7c06b0bcfffe901cba601a6de2d5f365e9132ac88d36b1"
+  "graphviz graphviz-16.1.0.tar.xz https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.0/graphviz-16.1.0.tar.xz 0f661718f3e5268dc3bad0fb53ab646605d26db70f4080799aff1dc2f61783c3"
   "elkjs elkjs-0.9.3.tar.gz https://github.com/kieler/elkjs/archive/a8304cf79fde75bc2ab1a89d28320f53f8637436.tar.gz 850418c89dd35dbd94ea0100a7becbc09d320c153fda4c4ea4a88c67e12121a9"
   "elkjs elk-0.9.1.tar.gz https://github.com/eclipse-elk/elk/archive/62d5909f96fad541bc101ad52dabaece6b7eab7e.tar.gz 51212e3edb105296e2ec8e288e6097d3fc124d25af98a5a64f09655aa1fca842"
 )
@@ -57,6 +58,9 @@ published at $source_url.
 - Graphviz 14.1.1 (Eclipse Public License 1.0), in \`graphviz\`. Viz.js 3.24.0
   compiles it to WebAssembly in \`viz-global.js\` of the \`@plantuml/core\`
   package. The Viz.js build scripts are at https://github.com/mdaines/viz-js.
+- Graphviz 16.1.0 (Eclipse Public License 1.0), in \`graphviz\`. The \`dot\`
+  program in \`Contents/Helpers\` of the app on Apple Silicon is built from
+  it with \`graphviz/build-graphviz.sh\`.
 - elkjs 0.9.3 and the Eclipse Layout Kernel 0.9.1 (Eclipse Public License
   2.0), in \`elkjs\`. Mermaid includes elkjs in \`mermaid.min.js\`. The elkjs
   build expects the ELK source next to it; see its README.
@@ -114,6 +118,9 @@ The app loads \`pandoc.wasm\` with \`src/core.js\` of pandoc-wasm and the
 \`@bjorn3/browser_wasi_shim\` package (MIT or Apache 2.0), which it bundles in
 \`Pandoc/worker.js\`.
 EOF
+
+# The script that builds the bundled dot from graphviz-16.1.0.tar.xz.
+cp Scripts/build-graphviz.sh "$out/graphviz/"
 
 (cd "$out" && find . -type f ! -name SHA256SUMS | sort | xargs shasum -a 256 >SHA256SUMS)
 echo "Wrote $out. Publish it at $source_url."

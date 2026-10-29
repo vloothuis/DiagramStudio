@@ -8,6 +8,18 @@ One important finding: the native image has no Graphviz of its own. Without the 
 
 Recommendation: switch the default PlantUML engine to the sandboxed native process, and keep the browser engine for diagrams that include local files. Details are at the end.
 
+## Outcome
+
+The app now does this on Apple Silicon (October 2026). README.md describes the design; this is a summary.
+
+- Smetana was rejected. The app ships its own Graphviz `dot` 16.1.0 in `Contents/Helpers`, built by `Scripts/build-graphviz.sh` from the pinned source release. It is 0.9 MB and links only system libraries (`libexpat`, `libz`, `libc++`, `libSystem`).
+- The profile moved to `Sources/DiagramStudioCore/Resources/PlantUMLNative/plantuml-native.sb` and takes a third parameter, `DOT`. It allows `process-fork` and `process-exec` of exactly that file; `dot` inherits the sandbox. The host sets `GRAPHVIZ_DOT`. PlantUML runs only `dot -V` and `dot -Tsvg`. New probes (`native_spike.py profile`, and more `security` cases) show that the sandbox starts the bundled `dot` but blocks `/bin/echo`, `curl`, and a copy of `dot` in the temporary folder. File reads and writes outside the allowed paths and network connections, also to loopback, stay blocked, for PlantUML and for `dot`.
+- The app downloads the native image 1.2026.9 on first use, checks the SHA-256 digests of the zip file and the program, and renders with the browser engine until it is ready. Settings has the choice "Native (faster)" or "Built-in".
+- `-pipe` mode splits lines at `\n`, `\r\n` and a lone `\r`, and ends a block only at `@end` plus the kind of its `@start`, in column 1 and in lower case. The engine sends each request as exactly one such block, and stops a process whose replies are out of step.
+- Dark mode works only with the `-darkmode` option, so the app keeps one process for light and one for dark diagrams.
+- The "tiny sequence diagram first" workaround of the browser engine (e4cd5da) is not needed: after class, state, use case and mind map diagrams, a themed sequence diagram renders the same as in a new process.
+- Layout: with the bundled `dot`, all 16 cases of the Smetana comparison have the same layout as the browser engine. Sizes are 1 to 7 percent larger, and labels move by a median of 0.7 to 15 px, because Java measures text a little wider. Sequence and new-style activity diagrams do not use Graphviz and differ only in that way. Smetana moved labels by 7 to 180 px.
+
 ## Setup
 
 - Native image: `native-plantuml-macos-arm64-1.2026.9.zip` from the GitHub release `v1.2026.9` (17 October 2026). `Scripts/plantuml-native-spike/fetch.sh` gets it as the old `PlantUMLInstaller` did (removed in 8c5ac20). It asks the GitHub API for the release and takes the Apple Silicon asset. It checks the SHA-256 against the digest that GitHub publishes, then unpacks the asset into a new folder. The zip is 55 MB; the binary is 142 MB. The binary is ad hoc signed, has no team ID, and says "GPL source distribution".
@@ -24,14 +36,14 @@ Scripts/plantuml-native-spike/run.sh <new scratch folder>
 | Script | Purpose |
 |---|---|
 | `fetch.sh` | Download and verify the native image |
-| `plantuml-native.sb` | The sandbox profile |
+| `plantuml-native.sb` | The sandbox profile, now in `Sources/DiagramStudioCore/Resources/PlantUMLNative` |
 | `native_spike.py` | Pipe driver: `bench`, `cold` and `security` modes |
 | `pipe_probe.py` | Shows that `-pipe` flushes output per diagram |
 | `ablate.py` | Removes one allowance at a time and checks the renders |
 | `sandbox-log.sh` | Summarises sandbox reports from the unified log |
 | `worker_bench.swift`, `worker-bench.sh` | The same cases with the app's worker engine |
 | `compare.swift` | Side-by-side PNGs of two or more engines' SVGs |
-| `layout-compare.sh` | Renders a cases file with the worker, Smetana and Homebrew `dot`, then runs `compare.swift` |
+| `layout-compare.sh` | Renders a cases file with the worker and the sandboxed native image with the bundled `dot` (and Smetana with `--smetana`), then runs `compare.swift` |
 | `run.sh` | Everything above in order |
 
 ## Transport: standard input and output
@@ -62,7 +74,7 @@ PlantUML renders diagrams one at a time in a pipe. That matches the current engi
 
 ## The profile
 
-`Scripts/plantuml-native-spike/plantuml-native.sb` starts with `(deny default)`. It takes two parameters, `BINARY` and `TMP`, both real paths without symbolic links. The host starts it like this:
+`Sources/DiagramStudioCore/Resources/PlantUMLNative/plantuml-native.sb` (in the spike: `Scripts/plantuml-native-spike/plantuml-native.sb`) starts with `(deny default)`. In the spike it took two parameters, `BINARY` and `TMP`, both real paths without symbolic links; the app adds `DOT` (see "Outcome"). The host starts it like this:
 
 ```sh
 sandbox-exec -f plantuml-native.sb -D BINARY=<plantuml> -D TMP=<own empty folder> \
