@@ -1,34 +1,44 @@
 #!/bin/bash
-# Checks Scripts > Checkers through the debug control server. It builds the
-# debug app and puts test checkers in a folder of their own in the Checkers
-# folder of the debug build's scripts folder,
+# Checks the checks of the Scripts menu through the debug control server:
+# Check Document, the Checks window, Vale with the built-in style, the
+# user's styles and a project's .vale.ini, and checker scripts. It builds
+# the debug app and puts test checkers in a folder of their own in the
+# Checkers folder of the debug build's scripts folder,
 # ~/Library/Application Scripts/<debug bundle id>/Checkers, which it
-# removes at the end. It checks the menu, findings in the Markdown editor
-# and in the source editor of a diagram file, the language and the file
-# that a checker gets, findings that move with typing and come back after
-# the pause, a checker that takes too long, Next Finding with its
-# announcement, turning a checker off, and the built-in checkers. With Vale
-# installed, it also runs the Vale example with a small style in a
-# temporary folder. The app stays in the background throughout. Run it
-# from the repository root.
+# removes at the end. It keeps the debug build's Checks settings in
+# ~/Library/Application Support/<debug bundle id>/Vale and puts them back.
+#
+# It checks the menu, findings in the Markdown editor and in the source
+# editor of a diagram file, the language and the file that a checker gets,
+# findings that move with typing and come back after the pause, a checker
+# that takes too long, Next Finding with its announcement, turning rules,
+# styles and checkers off, front matter and code that the editor writes,
+# Import and Export, and New Script. It reads the Checks window through
+# its accessibility tree and takes screenshots of findings. The app stays
+# in the background throughout. Run it from the repository root.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ./build-app.sh --debug >/dev/null 2>&1 || ./build-app.sh --debug
 
 app="Diagram Studio Debug.app"
 identifier="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist")"
+[[ -x "$app/Contents/Helpers/vale" ]] || { echo "FAIL: the debug app has no Contents/Helpers/vale" >&2; exit 1; }
 work="$(cd "$(mktemp -d)" && pwd -P)"
 export DIAGRAMSTUDIO_DEBUG_PORT=0 DIAGRAMSTUDIO_DEBUG_PORT_FILE="$work/port"
 folder_name="Check $$"
+style_name="Check$$"
 checkers_folder="$HOME/Library/Application Scripts/$identifier/Checkers"
 [[ -d "$checkers_folder" ]] && made_checkers_folder=false || made_checkers_folder=true
 checkers="$checkers_folder/$folder_name"
-# Screenshots go to the main checkout, or to this one when that is not writable.
-screenshots="/Users/jeroen/Work/DiagramStudio/.ignored/checkers"
-mkdir -p "$screenshots" 2>/dev/null && [[ -w "$screenshots" ]] || { screenshots="$PWD/.ignored/checkers"; mkdir -p "$screenshots"; }
+vale_folder="$HOME/Library/Application Support/$identifier/Vale"
+# The settings of the Checks window before the check, which it puts back.
+[[ -f "$vale_folder/Checks.json" ]] && cp "$vale_folder/Checks.json" "$work/Checks.json.before"
+new_script=""
+# Screenshots and window trees go to the main checkout, or to this one when that is not writable.
+screenshots="/Users/jeroen/Work/DiagramStudio/.ignored/checks-window"
+mkdir -p "$screenshots" 2>/dev/null && [[ -w "$screenshots" ]] || { screenshots="$PWD/.ignored/checks-window"; mkdir -p "$screenshots"; }
 pid=""
-# The checkers that were on before the check, which it turns on again.
-enabled_before=""
+check_document_before=""
 stop_app() {
   [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null || return 0
   Scripts/debug-client.sh quit >/dev/null 2>&1 || true
@@ -40,23 +50,36 @@ stop_app() {
 }
 restore_settings() {
   [[ -n "$pid" && -s "$work/port" ]] || return 0
-  for name in "Long Sentences" "Em Dashes" "Passive Voice"; do
-    grep -qxF "built-in:$name" <<<"$enabled_before" && on=true || on=false
-    Scripts/debug-client.sh set-checker "{\"name\": \"$name\", \"enabled\": $on}" >/dev/null 2>&1 || true
-  done
-  for name in Probe Slow Vale; do
+  for name in Probe Slow; do
     Scripts/debug-client.sh set-checker "{\"name\": \"$folder_name/$name\", \"enabled\": false}" >/dev/null 2>&1 || true
   done
+  [[ -n "$new_script" ]] && Scripts/debug-client.sh set-checker "{\"name\": \"$(basename "$new_script" .zsh)\", \"enabled\": false}" >/dev/null 2>&1 || true
+  [[ -n "$check_document_before" ]] && Scripts/debug-client.sh set-check-document "{\"enabled\": $check_document_before}" >/dev/null 2>&1 || true
 }
 cleanup() {
   restore_settings
   stop_app
-  rm -rf "$work" "$checkers"
+  rm -rf "$checkers" "$vale_folder/Styles/$style_name"
+  [[ -n "$new_script" ]] && rm -f "$new_script"
+  if [[ -f "$work/Checks.json.before" ]]; then cp "$work/Checks.json.before" "$vale_folder/Checks.json"; else rm -f "$vale_folder/Checks.json"; fi
+  rm -rf "$work"
   if $made_checkers_folder; then rmdir "$checkers_folder" 2>/dev/null || true; fi
 }
 trap cleanup EXIT
 
 client() { Scripts/debug-client.sh "$@"; }
+# Saves the accessibility tree of the Checks window and checks that it has
+# each of the given texts.
+window_tree() {
+  local name="$1" text
+  shift
+  sleep 0.5
+  client accessibility-audit "{\"window\": $window, \"tree\": true}" \
+    | /usr/bin/python3 -I -c 'import json, sys; print("\n".join(json.load(sys.stdin)["tree"]))' >"$screenshots/$name.txt"
+  for text in "$@"; do
+    grep -qF -- "$text" "$screenshots/$name.txt" || fail "the Checks window does not show $text (see $screenshots/$name.txt)"
+  done
+}
 field() { /usr/bin/plutil -extract "$1" raw -o - -- -; }
 fail() {
   echo "FAIL: $1" >&2
@@ -64,6 +87,10 @@ fail() {
     client checkers >&2 || true
     client findings "{\"window\": $doc}" >&2 || true
     js "$doc" markdown "return JSON.stringify(window.diagramStudio.checkText())" >&2 || true
+    for other in ${english:-} ${valedoc:-} ${imported:-}; do
+      client findings "{\"window\": $other}" >&2 || true
+      js "$other" markdown "return JSON.stringify(window.diagramStudio.checkText())" >&2 || true
+    done
     tail -20 "$work/log" >&2
   fi
   exit 1
@@ -81,6 +108,8 @@ expect() {
   fail "$message: expected '$expected', got '$value'"
 }
 set_checker() { client set-checker "{\"name\": \"$1\", \"enabled\": $2}" >/dev/null; }
+set_rule() { client set-rule "{\"rule\": \"$1\", \"enabled\": $2}" >/dev/null; }
+set_style() { client set-style "{\"name\": \"$1\", \"enabled\": $2}" >/dev/null; }
 # The findings of a window, one per line: name|severity|text|message, and
 # line:column in the source editor.
 findings() {
@@ -91,6 +120,8 @@ for f in json.load(sys.stdin)["findings"] or []:
 }
 # The findings of one checker.
 findings_of() { findings "$1" | { grep "^$2|" || true; }; }
+# The findings of one rule of Vale, such as DiagramStudio.LangeZinnen.
+findings_of_rule() { findings_of "$1" Vale | { grep -F "($2)" || true; }; }
 
 mkdir -p "$checkers"
 # Probe underlines each PROBE with the language and the file's name.
@@ -128,12 +159,10 @@ for _ in $(seq 100); do
 done
 [[ -s "$work/port" ]] || { cat "$work/log" >&2; fail "the server did not start"; }
 
-enabled_before="$(client checkers | /usr/bin/python3 -c 'import json,sys
-for c in json.load(sys.stdin)["checkers"]:
-    if c["enabled"]: print(c["id"])')"
+check_document_before="$(client checkers | field checkDocument)"
 
-# The menu has the Checkers submenu with the test folder, the built-in
-# checkers and Open Checkers Folder, and Next and Previous Finding.
+# The menu has Check Document, Checks… and Next and Previous Finding, and
+# no Checkers submenu.
 items="$(client menus | /usr/bin/plutil -extract menus json -o - -- - | /usr/bin/python3 -c 'import json,sys
 def walk(items, prefix=""):
     for item in items:
@@ -141,15 +170,34 @@ def walk(items, prefix=""):
         walk(item.get("items", []), prefix + item["title"] + "/")
 menu = next(m for m in json.load(sys.stdin) if m["title"] == "Scripts")
 walk(menu["items"])')"
-for item in "Checkers/$folder_name/Probe" "Checkers/Long Sentences" "Checkers/Passive Voice" "Checkers/Em Dashes" "Checkers/Abbreviations" "Checkers/Difficult Words" "Checkers/Open Checkers Folder" "Next Finding" "Previous Finding"; do
+for item in "Check Document" "Checks…" "Next Finding" "Previous Finding"; do
   grep -qxF "$item" <<<"$items" || fail "the Scripts menu has no item $item: $items"
 done
+grep -q "^Checkers" <<<"$items" && fail "the Scripts menu still has the Checkers submenu"
 grep -q "^$folder_name/" <<<"$items" && fail "the checkers show as text filters"
-echo "The Scripts menu has the Checkers submenu and Next and Previous Finding"
+echo "The Scripts menu has Check Document, Checks… and Next and Previous Finding"
+
+# The Checks window lists the built-in style with its rules and the test scripts.
+client set-check-document '{"enabled": true}' >/dev/null
+set_style DiagramStudio true
+styles="$(client styles)"
+[[ "$(field vale <<<"$styles")" == *"/$app/Contents/Helpers/vale" ]] || fail "the app does not use its own Vale: $(field vale <<<"$styles")"
+[[ "$(field styles.0.name <<<"$styles")" == DiagramStudio ]] || fail "the built-in style is missing"
+[[ "$(field styles.0.rules.0.id <<<"$styles")" == DiagramStudio.* ]] || fail "the built-in style has no rules"
+for rule in LongSentences LangeZinnen PassiveVoice LijdendeVorm EmDashes LangStreepje Abbreviations Afkortingen DifficultWords MoeilijkeWoorden; do
+  set_rule "DiagramStudio.$rule" true
+done
+client checkers | /usr/bin/python3 -c 'import json,sys
+sys.exit(0 if any(c["name"] == sys.argv[1] for c in json.load(sys.stdin)["checkers"]) else 1)' "$folder_name/Probe" || fail "the test scripts are not listed"
+config="$(client vale-config '{"language": "nl"}' | field text)"
+grep -qx "BasedOnStyles = DiagramStudio" <<<"$config" || fail "the Dutch configuration has no built-in style: $config"
+grep -qx "DiagramStudio.LongSentences = NO" <<<"$config" || fail "the Dutch configuration has the English rules: $config"
+echo "The Checks window has the built-in style, its rules and the scripts"
 
 set_checker "$folder_name/Probe" true
 set_checker "$folder_name/Slow" true
-set_checker "Long Sentences" true
+# PROBE would also be an abbreviation that is not written out.
+set_rule DiagramStudio.Afkortingen false
 
 doc="$(client open "{\"path\": \"$work/check.md\"}" | field id)"
 expect true "the Markdown editor did not load" js "$doc" markdown "return window.diagramStudio?.ready === true && document.querySelector('.ProseMirror')?.textContent.includes('Controle')"
@@ -159,11 +207,12 @@ expect true "the Markdown editor did not load" js "$doc" markdown "return window
 # to the code in the editor, which is shown.
 expect "Probe|error|PROBE|probe nl markdown check.md
 Probe|error|PROBE|probe nl markdown check.md" "the probe findings are wrong" findings_of "$doc" Probe
-expect 1 "Long Sentences found nothing" eval 'findings_of "$doc" "Long Sentences" | wc -l | tr -d " "'
-findings_of "$doc" "Long Sentences" | grep -q "|warning|.*|Deze zin heeft" || fail "Long Sentences did not use Dutch: $(findings_of "$doc" "Long Sentences")"
+expect 1 "Vale found no long Dutch sentence" eval 'findings_of_rule "$doc" DiagramStudio.LangeZinnen | wc -l | tr -d " "'
+findings_of_rule "$doc" DiagramStudio.LangeZinnen | grep -q "^Vale|warning|.*|Deze zin heeft " || fail "Vale did not use the Dutch rules: $(findings_of "$doc" Vale)"
+[[ -z "$(findings_of_rule "$doc" DiagramStudio.LongSentences)" ]] || fail "Vale used the English rules on Dutch text"
 [[ "$(js "$doc" markdown "return document.querySelectorAll('.ProseMirror .finding-error').length > 0 && getComputedStyle(document.querySelector('.ProseMirror .finding-error')).textDecorationStyle")" == wavy ]] || fail "the underline is not wavy"
 [[ "$(js "$doc" markdown "return document.querySelector('.ProseMirror .finding-error').title")" == "probe nl markdown check.md (Probe)" ]] || fail "the hover text is wrong"
-echo "Findings show in the Markdown editor with the language and the file"
+echo "Findings of Vale and a script show in the Markdown editor with the language and the file"
 
 client screenshot "{\"window\": $doc, \"path\": \"$screenshots/markdown-findings.png\", \"drawn\": true}" >/dev/null
 
@@ -188,55 +237,121 @@ announcement="$(client reveal-finding "{\"window\": $doc, \"direction\": 1}" | f
 [[ "$announcement" == "probe nl markdown check.md From Probe." ]] || fail "Next Finding announced '$announcement'"
 [[ "$(js "$doc" markdown "const state = window.diagramStudio.viewState(); return state.head - state.anchor")" == 5 ]] || fail "Next Finding did not select the finding"
 announcement="$(client reveal-finding "{\"window\": $doc, \"direction\": -1}" | field announcements.0)"
-[[ "$announcement" == "Deze zin heeft"* ]] || fail "Previous Finding did not go around to the last finding: '$announcement'"
+[[ "$announcement" == "Deze zin heeft"*"From Vale." ]] || fail "Previous Finding did not go around to the last finding: '$announcement'"
 echo "Next and Previous Finding select findings and announce them"
 
-# Turning a checker off removes its findings.
-set_checker "Long Sentences" false
-expect 0 "the findings of a checker that is off stayed" eval 'findings_of "$doc" "Long Sentences" | wc -l | tr -d " "'
-echo "Turning a checker off removes its findings"
+# Turning a rule, the style and Check Document off removes their findings.
+set_rule DiagramStudio.LangeZinnen false
+expect 0 "the findings of a rule that is off stayed" eval 'findings_of_rule "$doc" DiagramStudio.LangeZinnen | wc -l | tr -d " "'
+set_rule DiagramStudio.LangeZinnen true
+expect 1 "the rule did not come back" eval 'findings_of_rule "$doc" DiagramStudio.LangeZinnen | wc -l | tr -d " "'
+set_style DiagramStudio false
+expect 0 "the findings of a style that is off stayed" eval 'findings_of "$doc" Vale | wc -l | tr -d " "'
+set_style DiagramStudio true
+client set-check-document '{"enabled": false}' >/dev/null
+expect 0 "the findings stayed with Check Document off" eval 'findings "$doc" | wc -l | tr -d " "'
+client set-check-document '{"enabled": true}' >/dev/null
+expect 1 "the findings did not come back with Check Document on" eval 'findings_of_rule "$doc" DiagramStudio.LangeZinnen | wc -l | tr -d " "'
+echo "Turning a rule, the style and Check Document off removes their findings"
 
-# The source editor of a diagram file: the kind and the place.
+# The source editor of a diagram file: the kind and the place. Vale does
+# not check a diagram's source.
 diagram="$(client open "{\"path\": \"$work/check.puml\"}" | field id)"
 expect true "the source editor did not load" js "$diagram" source "return document.querySelector('.cm-content')?.textContent.includes('PROBE')"
 # The language of a diagram's labels is often unclear, so it is not checked.
 expect "Probe|error|PROBE|probe plantuml check.puml|2:16" "the source editor findings are wrong" eval 'findings_of "$diagram" Probe | sed "s/probe [a-z-]* /probe /"'
+[[ -z "$(findings_of "$diagram" Vale)" ]] || fail "Vale checked a diagram"
 client screenshot "{\"window\": $diagram, \"path\": \"$screenshots/source-findings.png\", \"drawn\": true}" >/dev/null
 echo "Findings show in the source editor of a diagram file"
 client close "{\"window\": $diagram, \"discard\": true}" >/dev/null
 
-# The built-in checkers on an English document.
+# The built-in style on an English document, with a diagram and code that
+# Vale leaves alone. The editor writes the Markdown again, so this checks
+# the text that it gives the checkers. The editor does not keep YAML front
+# matter: it makes a rule and a heading of it, which Vale then checks.
 set_checker "$folder_name/Probe" false
 set_checker "$folder_name/Slow" false
-set_checker "Em Dashes" true
-set_checker "Passive Voice" true
-printf '# English\n\nThe report was written by the team \342\200\224 and `it was written` in code.\n' >"$work/english.md"
+cat >"$work/english.md" <<'EOF'
+# English
+
+The report was written by the team DASH and `it was written` in code.
+
+```mermaid
+graph TD
+  A[It was written in order to facilitate it] --> B
+```
+
+* The change was approved.
+EOF
+/usr/bin/sed -i '' "s/DASH/$(printf '\342\200\224')/" "$work/english.md"
 english="$(client open "{\"path\": \"$work/english.md\"}" | field id)"
-expect "Passive Voice|note|was written|Passive voice. Say who does what, if you can." "Passive Voice found the wrong text" findings_of "$english" "Passive Voice"
-expect 1 "Em Dashes found the wrong number" eval 'findings_of "$english" "Em Dashes" | wc -l | tr -d " "'
-echo "The built-in checkers find passive voice and em dashes in English"
+expect "Vale|note|was written|Passive voice. Say who does what, if you can. (DiagramStudio.PassiveVoice)
+Vale|note|was approved|Passive voice. Say who does what, if you can. (DiagramStudio.PassiveVoice)" "Vale found the wrong passive voice" findings_of_rule "$english" DiagramStudio.PassiveVoice
+expect 1 "Vale found the wrong number of em dashes" eval 'findings_of_rule "$english" DiagramStudio.EmDashes | wc -l | tr -d " "'
+[[ -z "$(findings_of_rule "$english" DiagramStudio.DifficultWords)" ]] || fail "Vale checked a diagram: $(findings_of "$english" Vale)"
+text="$(js "$english" markdown "return window.diagramStudio.checkText().text")"
+grep -q '^```mermaid' <<<"$text" || fail "the editor did not give the diagram fence: $text"
+echo "The built-in style checks English and leaves diagrams and code alone"
 client close "{\"window\": $english, \"discard\": true}" >/dev/null
 
-# The Vale example with a small style in a temporary folder.
-vale=""
-for candidate in /opt/homebrew/bin/vale /usr/local/bin/vale; do [[ -x "$candidate" ]] && vale="$candidate" && break; done
-if [[ -n "$vale" ]]; then
-  cp "Sources/DiagramStudioCore/Resources/Scripts/Checkers/Examples/Vale.zsh" "$checkers/Vale.zsh"
-  chmod +x "$checkers/Vale.zsh"
-  mkdir -p "$work/vale/styles/Check"
-  printf 'StylesPath = styles\nMinAlertLevel = suggestion\n\n[*.md]\nBasedOnStyles = Check\n' >"$work/vale/.vale.ini"
-  printf 'extends: existence\nmessage: "Avoid %%s."\nlevel: error\nignorecase: true\ntokens:\n  - utilize\n' >"$work/vale/styles/Check/Words.yml"
-  printf '# Vale\n\nWe utilize the tool.\n\n```text\nutilize\n```\n' >"$work/vale/doc.md"
-  set_checker "$folder_name/Vale" true
-  valedoc="$(client open "{\"path\": \"$work/vale/doc.md\"}" | field id)"
-  expect "Vale|warning|utilize|Avoid utilize. (Check.Words)" "Vale found the wrong text" findings_of "$valedoc" Vale
-  echo "The Vale example finds a word of a local style"
-  client close "{\"window\": $valedoc, \"discard\": true}" >/dev/null
-else
-  echo "Vale is not installed; skipped the Vale example"
-fi
+# A project's .vale.ini wins over the app's settings.
+mkdir -p "$work/vale/styles/Check" "$work/vale/docs"
+printf 'StylesPath = styles\nMinAlertLevel = suggestion\n\n[*.md]\nBasedOnStyles = Check\n' >"$work/vale/.vale.ini"
+printf 'extends: existence\nmessage: "Avoid %%s."\nlevel: error\nignorecase: true\ntokens:\n  - utilize\n' >"$work/vale/styles/Check/Words.yml"
+printf '# Vale\n\nWe utilize the tool. It was written in order to help.\n\n```text\nutilize\n```\n' >"$work/vale/docs/doc.md"
+valedoc="$(client open "{\"path\": \"$work/vale/docs/doc.md\"}" | field id)"
+expect "Vale|error|utilize|Avoid utilize. (Check.Words)" "Vale did not use the project's .vale.ini" findings_of "$valedoc" Vale
+echo "A project's .vale.ini wins over the app's settings"
+client close "{\"window\": $valedoc, \"discard\": true}" >/dev/null
+
+# Import a style folder, use it, export, and import the zip again.
+mkdir -p "$work/import/$style_name"
+printf 'extends: existence\nmessage: "Say %%s once."\nlevel: warning\nignorecase: true\ntokens:\n  - really\n' >"$work/import/$style_name/Really.yml"
+printf '#!/bin/sh\necho no\n' >"$work/import/$style_name/run.sh"
+[[ "$(client import-style "{\"path\": \"$work/import/$style_name\"}" | field imported.0)" == "$style_name" ]] || fail "Import did not take the style folder"
+[[ -f "$vale_folder/Styles/$style_name/Really.yml" ]] || fail "Import did not copy the rule"
+[[ -e "$vale_folder/Styles/$style_name/run.sh" ]] && fail "Import copied a file that is not a rule"
+[[ -x "$vale_folder/Styles/$style_name/Really.yml" ]] && fail "Import made an executable file"
+printf '# Import\n\nThis is really simple.\n' >"$work/import.md"
+imported="$(client open "{\"path\": \"$work/import.md\"}" | field id)"
+expect "Vale|warning|really|Say really once. ($style_name.Really)" "the imported style found nothing" findings_of "$imported" Vale
+client export-checks "{\"path\": \"$work/export.zip\"}" >/dev/null
+/usr/bin/python3 -c 'import sys, zipfile
+names = zipfile.ZipFile(sys.argv[1]).namelist()
+for name in ["Checks.json", ".vale.ini", "Styles/%s/Really.yml" % sys.argv[2], "Styles/DiagramStudio/LongSentences.yml"]:
+    assert name in names, (name, names)' "$work/export.zip" "$style_name" || fail "Export did not write the styles and settings"
+rm -rf "$vale_folder/Styles/$style_name"
+[[ "$(client import-style "{\"path\": \"$work/export.zip\"}" | field imported.0)" == "$style_name" ]] || fail "Import did not take the zip of Export"
+expect "Vale|warning|really|Say really once. ($style_name.Really)" "the style from the zip found nothing" findings_of "$imported" Vale
+# A zip with a path outside its folder is refused.
+/usr/bin/python3 -c 'import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w") as z: z.writestr("../Evil/Rule.yml", "extends: existence\n")' "$work/evil.zip"
+client import-style "{\"path\": \"$work/evil.zip\"}" >/dev/null 2>&1 && fail "Import took a zip with ../ in a path"
+[[ -e "$vale_folder/Evil" || -e "$vale_folder/Styles/Evil" ]] && fail "Import wrote outside the styles folder"
+echo "Import and Export take style folders and zips, and refuse unsafe zips"
+
+# The Checks window with the built-in style and the imported one. Captures
+# of the window are blank without screen recording permission, so the check
+# reads its accessibility tree and keeps it as text.
+window="$(client checks-window '{"style": "DiagramStudio"}' | field id)"
+window_tree checks-built-in "Plain Language, English and Dutch" "AXCheckBox \"LangeZinnen\"" "AXPopUpButton \"PassiveVoice\""
+client checks-window "{\"style\": \"$style_name\"}" >/dev/null
+window_tree checks-imported-style "AXCheckBox \"Really\"" "AXCheckBox/AXToggle \"$style_name"
+
+# New Script makes a checker from the template and turns it on.
+new_script="$(client new-checker-script | field file)"
+[[ -x "$new_script" ]] || fail "New Script did not make an executable script"
+client checks-window "{\"script\": \"$new_script\"}" >/dev/null
+window_tree checks-script "Show in Finder" "$(basename "$new_script" .zsh)"
+client close "{\"window\": $window}" >/dev/null
+printf '# Template\n\nTODO finish this.\n' >"$work/template.md"
+template="$(client open "{\"path\": \"$work/template.md\"}" | field id)"
+expect "$(basename "$new_script" .zsh)|warning|TODO|TODO: finish this before you share the document." "the new script found nothing" findings_of "$template" "$(basename "$new_script" .zsh)"
+echo "New Script makes a checker that runs"
+client close "{\"window\": $template, \"discard\": true}" >/dev/null
+client close "{\"window\": $imported, \"discard\": true}" >/dev/null
 
 [[ "$(client windows | field active)" == false ]] || fail "the app became active"
 client close "{\"window\": $doc, \"discard\": true}" >/dev/null
-echo "Screenshots are in $screenshots"
+echo "Screenshots and window trees are in $screenshots"
 echo "All checker checks passed"

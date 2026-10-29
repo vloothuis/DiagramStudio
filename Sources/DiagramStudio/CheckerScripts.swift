@@ -6,8 +6,9 @@ import NaturalLanguage
 // files in the Checkers folder of the scripts folder that read the whole
 // document on standard input and print findings, one per line. The editors
 // underline the findings, with the message on hover, and the document does
-// not change. The app runs the checkers that are turned on in Scripts >
-// Checkers when a document opens, after a pause in typing and on save.
+// not change. When Scripts > Check Document is on, the app runs Vale (see
+// ValeChecker.swift) and the checker scripts that are on in the Checks
+// window when a document opens, after a pause in typing and on save.
 // docs/mac-app-quality.md has the design; README.md and the Help book
 // describe it for users.
 //
@@ -65,6 +66,8 @@ struct CheckerFinding: Equatable {
 ///   where the end is the last character of the finding
 /// - any of these after a file name and a colon, as compilers write them
 /// - `path:line:column:rule:message`, as `vale --output=line` writes it
+/// - `line:column-endColumn: severity: rule: message`, as the app's Vale
+///   output template writes it
 ///
 /// Lines in other forms are ignored. A finding without a severity is a
 /// warning.
@@ -123,7 +126,11 @@ enum CheckerOutput {
             if let named = FindingSeverity(word: head) {
                 severity = named
                 message = String(message[message.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
-            } else if isRule(head) {
+            }
+        }
+        if let colon = message.firstIndex(of: ":") {
+            let head = String(message[..<colon]).trimmingCharacters(in: .whitespaces)
+            if isRule(head) {
                 rule = head
                 message = String(message[message.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
             }
@@ -209,17 +216,16 @@ enum DocumentLanguage {
 }
 
 extension TextScript {
-    /// The name that Scripts > Checkers stores for a checker. A built-in
-    /// checker has the English name of its file, so the setting stays when
-    /// the app's language changes.
+    /// The name that the Checks window stores for a checker script. Built-in
+    /// checkers had the English name of their file, as `built-in:Long
+    /// Sentences`; ChecksLibrary.migrate moves those to the built-in style.
     var checkerID: String {
         isBuiltIn ? "built-in:" + ScriptMenuName.parse(url.lastPathComponent).title : name
     }
 }
 
-/// Which checkers are on. New checkers, the built-in ones too, are off
-/// until the user turns them on, so a file that appears in the folder does
-/// not run while typing.
+/// Which checker scripts are on. New scripts are off until the user turns
+/// them on, so a file that appears in the folder does not run while typing.
 enum CheckerSettings {
     static let key = "enabledCheckers"
 

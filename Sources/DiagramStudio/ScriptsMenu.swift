@@ -4,8 +4,8 @@ import DiagramStudioCore
 import SwiftUI
 
 /// The scripts of the Scripts menu: the user's scripts from the scripts
-/// folder and the built-in scripts of the app, and the checkers of Scripts >
-/// Checkers from the folder's Checkers folder and the app. The lists follow
+/// folder and the built-in scripts of the app, and the checker scripts of
+/// the Checks window from the folder's Checkers folder. The lists follow
 /// changes in the folder and its subfolders.
 @MainActor
 final class ScriptLibrary: ObservableObject {
@@ -14,7 +14,6 @@ final class ScriptLibrary: ObservableObject {
     @Published private(set) var userEntries: [ScriptMenuEntry] = []
     let builtInEntries: [ScriptMenuEntry]
     @Published private(set) var userCheckerEntries: [ScriptMenuEntry] = []
-    let builtInCheckerEntries: [ScriptMenuEntry]
     /// The checkers that are on, by `TextScript.checkerID`.
     @Published private(set) var enabledCheckerIDs = CheckerSettings.enabled()
 
@@ -23,7 +22,6 @@ final class ScriptLibrary: ObservableObject {
 
     private init() {
         builtInEntries = BuiltInScripts.folder.map { ScriptFolder.entries(in: $0, isBuiltIn: true, excluding: [ScriptFolder.checkersFolderName]) } ?? []
-        builtInCheckerEntries = BuiltInScripts.checkersFolder.map { ScriptFolder.entries(in: $0, isBuiltIn: true, excluding: [ScriptFolder.examplesFolderName]) } ?? []
         reload()
         // A folder made in Finder after launch is found when the app is next in front.
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
@@ -49,8 +47,8 @@ final class ScriptLibrary: ObservableObject {
     /// The user's scripts, then the built-in ones.
     var allEntries: [ScriptMenuEntry] { userEntries + builtInEntries }
 
-    /// All checkers, the user's first, whether they are on or not.
-    var allCheckers: [TextScript] { (userCheckerEntries + builtInCheckerEntries).flatMap(\.scripts) }
+    /// All checker scripts, whether they are on or not.
+    var allCheckers: [TextScript] { userCheckerEntries.flatMap(\.scripts) }
 
     /// The checkers that are on, in menu order.
     var enabledCheckers: [TextScript] { allCheckers.filter { enabledCheckerIDs.contains($0.checkerID) } }
@@ -67,11 +65,10 @@ final class ScriptLibrary: ObservableObject {
         CheckerSession.checkersChanged()
     }
 
-    /// The checker with a name such as "Long Sentences" or "Vale". The
-    /// user's checkers come before the built-in ones of the same name.
+    /// The checker script with a name such as "Spelling" or "Style/Spelling".
     func checker(named name: String) -> TextScript? {
         reload()
-        return ScriptFolder.script(named: name, in: userCheckerEntries + builtInCheckerEntries)
+        return ScriptFolder.script(named: name, in: userCheckerEntries)
     }
 
     func script(named name: String) -> TextScript? {
@@ -95,16 +92,15 @@ final class ScriptLibrary: ObservableObject {
         NSWorkspace.shared.open(folder)
     }
 
-    /// Scripts > Checkers > Open Checkers Folder. Makes the folder when it is missing.
+    /// Open Checkers Folder in the Checks window. Makes the folder when it is missing.
     func openCheckersFolder() {
         guard (try? makeFolder()) != nil, let folder = Self.checkersFolder,
               (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return }
         NSWorkspace.shared.open(folder)
     }
 
-    /// Scripts > Copy Built-in Scripts to Folder. Copies the scripts and
-    /// checkers that the folder does not have yet, with the example
-    /// checkers, and shows them in Finder.
+    /// Scripts > Copy Built-in Scripts to Folder. Copies the scripts that
+    /// the folder does not have yet, and shows them in Finder.
     func copyBuiltInScripts() {
         do {
             let folder = try makeFolder()
@@ -125,15 +121,11 @@ final class ScriptLibrary: ObservableObject {
         }
     }
 
-    /// Copies the built-in scripts to a scripts folder, the built-in and
-    /// example checkers to its Checkers folder, and returns the copies.
+    /// Copies the built-in scripts to a scripts folder and returns the
+    /// copies. The template of a checker is not a script to copy: New
+    /// Script in the Checks window makes a checker from it.
     nonisolated static func copyBuiltInScripts(from source: URL, to folder: URL) throws -> [URL] {
-        let checkers = source.appendingPathComponent(ScriptFolder.checkersFolderName, isDirectory: true)
-        let target = folder.appendingPathComponent(ScriptFolder.checkersFolderName, isDirectory: true)
-        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-        return try copyScripts(from: source, to: folder)
-            + copyScripts(from: checkers, to: target)
-            + copyScripts(from: checkers.appendingPathComponent(ScriptFolder.examplesFolderName, isDirectory: true), to: target)
+        try copyScripts(from: source, to: folder)
     }
 
     /// Copies the files of `source` that `folder` does not have, as
@@ -184,12 +176,15 @@ final class ScriptLibrary: ObservableObject {
 }
 
 /// The Scripts menu, after the Table menu. It runs a script on the key
-/// window's document; see `ScriptSession`. The Checkers submenu turns
-/// checkers on and off for all documents, and Next Finding and Previous
-/// Finding go through their findings; see `CheckerSession`.
+/// window's document; see `ScriptSession`. Check Document turns the checks
+/// on and off for all documents, Checks opens the Checks window, and Next
+/// Finding and Previous Finding go through their findings; see
+/// `CheckerSession`.
 struct ScriptsMenu: View {
     @FocusedValue(\.documentActions) private var actions
     @ObservedObject private var library = ScriptLibrary.shared
+    @ObservedObject private var checks = ChecksLibrary.shared
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let canRun = actions?.canRunScripts == true
@@ -199,15 +194,8 @@ struct ScriptsMenu: View {
             ScriptMenuItems(entries: library.builtInEntries, canRun: canRun, run: { actions?.runScript($0) })
         }
         Divider()
-        Menu("Checkers") {
-            CheckerMenuItems(entries: library.userCheckerEntries, library: library)
-            if !library.userCheckerEntries.isEmpty { Divider() }
-            Section("Built-in Checkers") {
-                CheckerMenuItems(entries: library.builtInCheckerEntries, library: library)
-            }
-            Divider()
-            Button("Open Checkers Folder") { library.openCheckersFolder() }
-        }
+        Toggle("Check Document", isOn: Binding(get: { checks.checkDocument }, set: { checks.setCheckDocument($0) }))
+        Button("Checks\u{2026}") { openWindow(id: ChecksWindow.id) }
         Button("Next Finding") { actions?.revealFinding(1) }
             .keyboardShortcut("'", modifiers: .command)
             .disabled(actions == nil)
@@ -217,23 +205,6 @@ struct ScriptsMenu: View {
         Divider()
         Button("Open Scripts Folder") { library.openFolder() }
         Button("Copy Built-in Scripts to Folder") { library.copyBuiltInScripts() }
-    }
-}
-
-/// A checkmark item for each checker, and submenus for folders.
-private struct CheckerMenuItems: View {
-    let entries: [ScriptMenuEntry]
-    @ObservedObject var library: ScriptLibrary
-
-    var body: some View {
-        ForEach(entries) { entry in
-            switch entry {
-            case .script(let checker):
-                Toggle(checker.title, isOn: Binding(get: { library.isEnabled(checker) }, set: { library.setEnabled(checker, $0) }))
-            case .folder(let title, _, let entries):
-                Menu(title) { CheckerMenuItems(entries: entries, library: library) }
-            }
-        }
     }
 }
 

@@ -1,0 +1,11 @@
+# Lang Streepje (Em Dashes): the em dash (U+2014), in Dutch. A comma, a
+# colon, brackets or a new sentence are often clearer.
+#
+# Language: nl
+# Example: Deze tool \u2014 net als andere \u2014 is handig.
+extends: existence
+message: "Lang streepje. Gebruik liever een komma, een dubbele punt, haakjes of een nieuwe zin."
+level: suggestion
+nonword: true
+raw:
+  - '\x{2014}'

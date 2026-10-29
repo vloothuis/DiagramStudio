@@ -291,5 +291,12 @@ struct DiagramStudioApp: App {
         .defaultSize(width: 900, height: 620)
         .commandsRemoved()
         .handlesExternalEvents(matching: [AcknowledgementsView.urlHost])
+        // Scripts > Checks opens it, so the Window menu does not list it.
+        Window("Checks", id: ChecksWindow.id) {
+            ChecksWindow()
+        }
+        .defaultSize(width: 900, height: 560)
+        .commandsRemoved()
+        .handlesExternalEvents(matching: [])
     }
 }

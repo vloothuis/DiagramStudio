@@ -405,23 +405,113 @@ final class DebugControlServer {
             return ["stopped": running ?? NSNull(), "progress": session.showsProgress]
         },
         "checkers": { _ in
-            // The checkers of Scripts > Checkers and whether they are on.
+            // The checker scripts of the Checks window and whether they are on,
+            // and Check Document.
             let library = ScriptLibrary.shared
             library.reload()
-            return ["checkers": library.allCheckers.map { checker -> [String: Any] in
+            return ["checkDocument": ChecksLibrary.shared.checkDocument,
+                    "enabled": ChecksLibrary.shared.enabledCheckers.map(\.id),
+                    "checkers": library.allCheckers.map { checker -> [String: Any] in
                 ["name": checker.name, "title": checker.title, "id": checker.checkerID, "builtIn": checker.isBuiltIn,
                  "enabled": library.isEnabled(checker), "file": checker.url.path]
             }]
         },
         "set-checker": { arguments in
-            // Turns a checker on or off, as its item in Scripts > Checkers does.
-            guard let name = arguments["name"] as? String else { throw DebugError("Give the name of a checker, such as \"Long Sentences\".") }
+            // Turns a checker script on or off, as its switch in the Checks window does.
+            guard let name = arguments["name"] as? String else { throw DebugError("Give the name of a checker script, such as \"Probe\".") }
             guard let checker = ScriptLibrary.shared.checker(named: name) else {
                 throw DebugError("No checker \(name). Checkers: \(ScriptLibrary.shared.allCheckers.map(\.name).joined(separator: ", "))")
             }
             let enabled = arguments["enabled"] as? Bool ?? true
             ScriptLibrary.shared.setEnabled(checker, enabled)
             return ["checker": checker.checkerID, "enabled": ScriptLibrary.shared.isEnabled(checker)]
+        },
+        "set-check-document": { arguments in
+            // Scripts > Check Document.
+            ChecksLibrary.shared.setCheckDocument(arguments["enabled"] as? Bool ?? true)
+            return ["checkDocument": ChecksLibrary.shared.checkDocument]
+        },
+        "styles": { _ in
+            // The Vale styles of the Checks window with their rules and settings.
+            let checks = ChecksLibrary.shared
+            checks.reload()
+            return ["vale": BuiltInVale.bundledProgram?.path ?? NSNull(),
+                    "root": checks.root?.path ?? NSNull(),
+                    "styles": checks.allStyles.map { style -> [String: Any] in
+                ["name": style.name, "builtIn": style.isBuiltIn, "enabled": checks.settings.isEnabled(style),
+                 "languages": checks.settings.languages(of: style), "folder": style.folder.path,
+                 "rules": style.rules.map { rule -> [String: Any] in
+                     ["id": rule.id, "enabled": checks.settings.isEnabled(rule), "level": checks.settings.level(of: rule).rawValue,
+                      "languages": rule.languages, "example": rule.example]
+                 }]
+            }]
+        },
+        "set-style": { arguments in
+            // A style's switch in the Checks window, and its languages.
+            let checks = ChecksLibrary.shared
+            checks.reload()
+            guard let name = arguments["name"] as? String, let style = checks.allStyles.first(where: { $0.name == name }) else {
+                throw DebugError("Give the name of a style: \(checks.allStyles.map(\.name).joined(separator: ", ")).")
+            }
+            if let enabled = arguments["enabled"] as? Bool { checks.setEnabled(style, enabled) }
+            if let languages = arguments["languages"] as? [String] { checks.setLanguages(languages, of: style) }
+            return ["style": style.name, "enabled": checks.settings.isEnabled(style), "languages": checks.settings.languages(of: style)]
+        },
+        "set-rule": { arguments in
+            // A rule's switch and severity in the Checks window, by "Style.Rule".
+            let checks = ChecksLibrary.shared
+            guard let id = arguments["rule"] as? String, let rule = checks.allStyles.flatMap(\.rules).first(where: { $0.id == id }) else {
+                throw DebugError("Give a rule such as \"DiagramStudio.PassiveVoice\".")
+            }
+            if let enabled = arguments["enabled"] as? Bool { checks.setEnabled(rule, enabled) }
+            if let level = (arguments["level"] as? String).flatMap(ValeLevel.init(rawValue:)) { checks.setLevel(level, of: rule) }
+            return ["rule": rule.id, "enabled": checks.settings.isEnabled(rule), "level": checks.settings.level(of: rule).rawValue]
+        },
+        "vale-config": { arguments in
+            // The app's Vale configuration for a language, as the app writes it.
+            let language = ValeLanguage(code: arguments["language"] as? String ?? "en")
+            guard let url = ChecksLibrary.shared.configuration(for: language) else { return ["config": NSNull()] }
+            return ["config": url.path, "text": (try? String(contentsOf: url, encoding: .utf8)) ?? ""]
+        },
+        "import-style": { arguments in
+            // Import in the Checks window, without the panel. Replaces a style of the same name.
+            guard let path = arguments["path"] as? String else { throw DebugError("Give the path of a style folder or zip.") }
+            let names = try ChecksLibrary.shared.importStyles(from: URL(fileURLWithPath: path))
+            return ["imported": names]
+        },
+        "export-checks": { arguments in
+            // Export in the Checks window, without the panel.
+            guard let path = arguments["path"] as? String else { throw DebugError("Give the path of the zip to write.") }
+            try ChecksLibrary.shared.exportArchive().write(to: URL(fileURLWithPath: path), options: .atomic)
+            return ["exported": path]
+        },
+        "remove-style": { arguments in
+            // Moves a user's style to the Trash, as Remove in the Checks window does.
+            let checks = ChecksLibrary.shared
+            guard let name = arguments["name"] as? String, let style = checks.userStyles.first(where: { $0.name == name }) else { throw DebugError("No such style.") }
+            try checks.remove(style)
+            return ["removed": name]
+        },
+        "checks-window": { arguments in
+            // Opens Scripts > Checks, as the menu does, and selects a style by
+            // name or a checker script by its path.
+            @MainActor func checksWindow() -> NSWindow? { visibleWindows.first { $0.title == String(localized: "Checks") } }
+            if checksWindow() == nil {
+                try perform(try menuItem(["path": ["Scripts", "Checks\u{2026}"]]), in: nil)
+            }
+            for _ in 0..<50 where checksWindow() == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            guard let window = checksWindow() else { throw DebugError("The Checks window did not open.") }
+            var selection: [String: String] = [:]
+            if let style = arguments["style"] as? String { selection["style"] = style }
+            if let script = arguments["script"] as? String { selection["script"] = script }
+            if !selection.isEmpty { NotificationCenter.default.post(name: ChecksWindow.selectNotification, object: nil, userInfo: selection) }
+            try? await Task.sleep(for: .milliseconds(500))
+            return describe(window)
+        },
+        "new-checker-script": { _ in
+            // New Script in the Checks window, without showing Finder.
+            let url = try ChecksLibrary.shared.newScript()
+            return ["file": url.path]
         },
         "findings": { arguments in
             // The findings that the window's editor underlines.

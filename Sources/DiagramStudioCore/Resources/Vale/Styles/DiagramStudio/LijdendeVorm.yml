@@ -1,0 +1,38 @@
+# Lijdende Vorm (Passive Voice): the passive voice in Dutch, with a few
+# simple rules. It underlines the verbs.
+#
+# - A form of "worden" with a participle later in the same clause, such as
+#   "wordt door de afdeling gecontroleerd".
+# - A form of "zijn" with a participle at the end of the clause, such as
+#   "is gisteren besloten".
+# - A participle just before the verb at the end of a clause, as in "dat
+#   het rapport geschreven wordt".
+#
+# A participle starts with "ge", after a separable prefix such as "aan" or
+# "op"; after "worden" it can also start with "be", "ver", "ont", "her" or
+# "er". It has at least six letters and ends in "d", "t" or "en". Verbs
+# that form their perfect tense with "zijn", such as "is gegaan" and "is
+# gebeurd", do not count, and neither do the words that only look like
+# participles, such as "gegevens". Change the lists below to change what
+# counts.
+#
+# Language: nl
+# Example: Het rapport wordt door de commissie geschreven.
+extends: existence
+message: "Lijdende vorm. Zeg wie wat doet, als dat kan."
+level: suggestion
+ignorecase: true
+scope: sentence
+raw:
+  # A participle before a form of "worden" or "zijn" at the end of a clause.
+  - '\b(?:(?=\p{L}{6})(?!(?:gebied|gebieden|gebouwen|gebreken|gebruiken|gedachten|gedeelten|gedicht|gegevens|geheimen|geloven|gelden|gemeenten|gemiddeld|genieten|geraken|gerecht|gerechten|gerucht|geschikt|gesprekken|getuigen|geven|gevecht|gevolgen|gewennen|gewicht|gewoonten|gezicht|gezichten|gezond|geluid|gebeuren)\b)(?!\p{L}*heid\b)'
+  - '(?:(?:aan|af|bij|door|in|mee|na|om|onder|op|over|terug|toe|uit|vast|voor|weg)?ge|be|ver|ont|her|er)\p{L}+(?:d|t|en)\s+(?:word|wordt|worden|werd|werden)'
+  - '|(?=\p{L}{6})(?!(?:gebied|gebieden|gebouwen|gebreken|gebruiken|gedachten|gedeelten|gedicht|gegevens|geheimen|geloven|gelden|gemeenten|gemiddeld|genieten|geraken|gerecht|gerechten|gerucht|geschikt|gesprekken|getuigen|geven|gevecht|gevolgen|gewennen|gewicht|gewoonten|gezicht|gezichten|gezond|geluid|gebeuren)\b)(?!\p{L}*heid\b)(?!\p{L}*(?:gaan|komen|weest|bleven|worden|beurd|lukt|storven|boren|vallen|groeid|stegen|daald|slaagd|vlucht|lopen|vlogen|reden|zwommen|staan|reisd|start|stopt|wend|zakt|land|leden)\b)'
+  - '(?:aan|af|bij|door|in|mee|na|om|onder|op|over|terug|toe|uit|vast|voor|weg)?ge\p{L}+(?:d|t|en)\s+(?:is|zijn|was|waren|ben|bent))(?=\s*(?:[,.;:!?)]|$))'
+  # A form of "worden" with a participle up to eight words later.
+  - '|\b(?:word|wordt|worden|werd|werden)(?:\s+[\p{L}\p{N}''’-]+){0,7}?\s+'
+  - '(?=\p{L}{6})(?!(?:gebied|gebieden|gebouwen|gebreken|gebruiken|gedachten|gedeelten|gedicht|gegevens|geheimen|geloven|gelden|gemeenten|gemiddeld|genieten|geraken|gerecht|gerechten|gerucht|geschikt|gesprekken|getuigen|geven|gevecht|gevolgen|gewennen|gewicht|gewoonten|gezicht|gezichten|gezond|geluid|gebeuren)\b)(?!\p{L}*heid\b)(?:(?:aan|af|bij|door|in|mee|na|om|onder|op|over|terug|toe|uit|vast|voor|weg)?ge|be|ver|ont|her|er)\p{L}+(?:d|t|en)\b'
+  # A form of "zijn" with a participle at the end of the clause.
+  - '|\b(?:is|zijn|was|waren|ben|bent)(?:\s+[\p{L}\p{N}''’-]+){0,7}?\s+'
+  - '(?=\p{L}{6})(?!(?:gebied|gebieden|gebouwen|gebreken|gebruiken|gedachten|gedeelten|gedicht|gegevens|geheimen|geloven|gelden|gemeenten|gemiddeld|genieten|geraken|gerecht|gerechten|gerucht|geschikt|gesprekken|getuigen|geven|gevecht|gevolgen|gewennen|gewicht|gewoonten|gezicht|gezichten|gezond|geluid|gebeuren)\b)(?!\p{L}*heid\b)(?!\p{L}*(?:gaan|komen|weest|bleven|worden|beurd|lukt|storven|boren|vallen|groeid|stegen|daald|slaagd|vlucht|lopen|vlogen|reden|zwommen|staan|reisd|start|stopt|wend|zakt|land|leden)\b)'
+  - '(?:aan|af|bij|door|in|mee|na|om|onder|op|over|terug|toe|uit|vast|voor|weg)?ge\p{L}+(?:d|t|en)(?=\s*(?:[,.;:!?)]|$))'

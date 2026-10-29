@@ -1,0 +1,23 @@
+# Long Sentences: sentences of more than 25 words, in English.
+# It underlines the words after the 25th. Plain language keeps most
+# sentences shorter. Change `limit` in the script to change the number.
+#
+# Language: en
+# Example: A sentence of more than 25 words, such as this one, which goes on and on with one clause after another, is hard to read for many people.
+extends: script
+message: "This sentence has more than 25 words. Try to split it."
+level: warning
+scope: sentence
+script: |
+  text := import("text")
+  fmt := import("fmt")
+  limit := 25
+  matches := []
+  words := text.re_find(`[\p{L}\p{N}][\p{L}\p{N}'’-]*`, scope, -1)
+  if words != undefined && len(words) > limit {
+    matches = append(matches, {
+      begin: words[limit][0].begin,
+      end: words[len(words) - 1][0].end,
+      message: fmt.sprintf("This sentence has %d words. Try to split it: sentences of up to %d words are easier to read.", len(words), limit)
+    })
+  }

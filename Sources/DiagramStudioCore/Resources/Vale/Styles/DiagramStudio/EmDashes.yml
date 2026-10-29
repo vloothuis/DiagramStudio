@@ -1,0 +1,12 @@
+# Em Dashes: the em dash (U+2014), in English and in languages that the
+# style has no rules for. A comma, a colon, brackets or a new sentence are
+# often clearer.
+#
+# Language: en, other
+# Example: This tool \u2014 like others \u2014 is useful.
+extends: existence
+message: "Em dash. Use a comma, a colon, brackets or a new sentence instead."
+level: suggestion
+nonword: true
+raw:
+  - '\x{2014}'
