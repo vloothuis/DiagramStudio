@@ -139,6 +139,11 @@ final class CheckerSession: ObservableObject {
     @Published private(set) var status: ChecksStatus = .waiting
     /// Vale's message when it refused the configuration or a rule.
     @Published private(set) var valeFailure: String?
+    /// The readability of the text that the checkers read last, or nil for
+    /// a diagram file or a text without sentences.
+    @Published private(set) var readability: ReadabilitySummary?
+    /// The text that `readability` is for.
+    private var readabilityRevision: CheckerSnapshot?
     /// Whether the panel shows; it reads the findings again after edits.
     var isPanelVisible = false {
         didSet { if isPanelVisible, !oldValue { refreshPanel() } }
@@ -159,7 +164,11 @@ final class CheckerSession: ObservableObject {
         Self.sessions.removeAll { $0.session == nil }
         Self.sessions.append(WeakCheckerSession(session: self))
         scheduler.checkers = { ChecksLibrary.shared.enabledCheckers }
-        scheduler.read = { [weak self] in await self?.readText() }
+        scheduler.read = { [weak self] in
+            let snapshot = await self?.readText()
+            if let snapshot { await self?.updateReadability(snapshot) }
+            return snapshot
+        }
         scheduler.run = { [weak self] checker, snapshot in await self?.execute(checker, on: snapshot) }
         scheduler.deliver = { [weak self] checker, snapshot, findings in await self?.show(findings, of: checker, for: snapshot) }
     }
@@ -356,16 +365,20 @@ final class CheckerSession: ObservableObject {
 
     /// Reads the findings that the editor shows, which move with edits.
     func refreshPanel() {
-        Task { [weak self] in
-            guard let self, let editor = self.editor,
-                  let list = try? await editor.callAsyncJavaScript("return window.diagramStudio?.findings?.() ?? []", arguments: [:], contentWorld: .page) as? [[String: Any]] else { return }
-            let findings = list.compactMap { item -> PanelFinding? in
-                guard let id = item["id"] as? String, let known = self.delivered[id] else { return nil }
-                return PanelFinding(id: id, checker: known.checker, rule: known.finding.rule, severity: known.finding.severity, message: known.finding.message,
-                                    text: item["text"] as? String ?? known.finding.match ?? "", match: known.finding.match, line: known.finding.line, fixes: known.finding.fixes)
-            }
-            if findings != self.panelFindings { self.panelFindings = findings }
+        Task { [weak self] in await self?.updatePanelFindings() }
+    }
+
+    /// Reads the findings that the editor shows now into `panelFindings`.
+    func updatePanelFindings() async {
+        guard let editor,
+              let list = try? await editor.callAsyncJavaScript("return window.diagramStudio?.findings?.() ?? []", arguments: [:], contentWorld: .page) as? [[String: Any]] else { return }
+        let findings = list.compactMap { item -> PanelFinding? in
+            guard let id = item["id"] as? String, let known = delivered[id] else { return nil }
+            return PanelFinding(id: id, checker: known.checker, rule: known.finding.rule, severity: known.finding.severity, message: known.finding.message,
+                                text: item["text"] as? String ?? known.finding.match ?? "", match: known.finding.match, line: known.finding.line,
+                                column: known.finding.column, fixes: known.finding.fixes)
         }
+        if findings != panelFindings { panelFindings = findings }
     }
 
     // MARK: Runs
@@ -376,14 +389,44 @@ final class CheckerSession: ObservableObject {
         return CheckerSnapshot(text: text, revision: revision)
     }
 
+    /// The language of a text, found once for all checkers of a run.
+    private func languageCode(of snapshot: CheckerSnapshot, kind: DocumentKind) async -> String {
+        if let language, language.snapshot == snapshot { return language.code }
+        let text = snapshot.text
+        let code = await Task.detached(priority: .utility) { DocumentLanguage.detect(text, kind: kind) }.value
+        language = (snapshot, code)
+        return code
+    }
+
+    /// Computes the readability of a Markdown document's text once per text.
+    private func updateReadability(_ snapshot: CheckerSnapshot) async {
+        guard readabilityRevision != snapshot else { return }
+        readabilityRevision = snapshot
+        let kind = document().kind
+        guard kind == .markdown else {
+            readability = nil
+            return
+        }
+        let code = await languageCode(of: snapshot, kind: kind)
+        let text = snapshot.text
+        let summary = await Task.detached(priority: .utility) { Readability.summary(of: text, language: code) }.value
+        // A newer text may have been read meanwhile.
+        if readabilityRevision == snapshot, summary != readability { readability = summary }
+    }
+
+    /// The findings report of the panel's findings.
+    func report(date: Date = Date()) -> FindingsReport {
+        let name = document().fileURL?.lastPathComponent ?? window()?.title ?? String(localized: "Untitled")
+        let items = panelFindings.map { finding in
+            FindingsReport.Item(rule: finding.source, line: finding.line, column: finding.column, severity: finding.severity, message: finding.message,
+                                text: finding.match ?? finding.text, suggestions: finding.replacements)
+        }
+        return FindingsReport(document: name, date: date, profile: status.text ?? String(localized: "Not checked yet"), readability: readability, items: items)
+    }
+
     private func execute(_ checker: Checker, on snapshot: CheckerSnapshot) async -> [CheckerFinding]? {
         let (fileURL, kind) = document()
-        let code: String
-        if let language, language.snapshot == snapshot { code = language.code } else {
-            let text = snapshot.text
-            code = await Task.detached(priority: .utility) { DocumentLanguage.detect(text, kind: kind) }.value
-            language = (snapshot, code)
-        }
+        let code = await languageCode(of: snapshot, kind: kind)
         guard !Task.isCancelled else { return nil }
         let lines = snapshot.text.split(separator: "\n", omittingEmptySubsequences: false).count
         let context = ScriptContext(fileURL: fileURL, kind: kind, isSelection: false, firstLine: 1, lastLine: lines)

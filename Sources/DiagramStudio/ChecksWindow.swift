@@ -17,6 +17,8 @@ struct ChecksWindow: View {
     /// Selects a row: a style by its name under "style", or a checker
     /// script by its path under "script".
     static let selectNotification = Notification.Name("DiagramStudioChecksWindowSelect")
+    /// Opens Get Styles, or closes it with false under "show".
+    static let getStylesNotification = Notification.Name("DiagramStudioChecksWindowGetStyles")
 
     /// A row of the sidebar.
     enum Source: Hashable {
@@ -32,6 +34,7 @@ struct ChecksWindow: View {
     @State private var editing: RuleEditing?
     /// The name that a sheet asks for: of a new style or a profile.
     @State private var naming: NameRequest?
+    @State private var gettingStyles = false
 
     var body: some View {
         NavigationSplitView {
@@ -52,6 +55,8 @@ struct ChecksWindow: View {
             }
             ToolbarItem(placement: .navigation) { profileMenu }
             ToolbarItemGroup(placement: .primaryAction) {
+                Button("Get Styles\u{2026}", systemImage: "arrow.down.circle") { gettingStyles = true }
+                    .help("Download Vale styles that others publish, such as Microsoft, Google and Red Hat.")
                 Button("Import\u{2026}", systemImage: "square.and.arrow.down") { importStyle() }
                     .help("Add a Vale style from a folder or a zip file.")
                 Button("Export\u{2026}", systemImage: "square.and.arrow.up") { export() }
@@ -67,6 +72,12 @@ struct ChecksWindow: View {
         }
         .sheet(item: $naming) { request in
             NameSheet(request: request)
+        }
+        .sheet(isPresented: $gettingStyles) {
+            GetStylesSheet(store: ValePackageStore.shared, checks: checks) { selection = .style($0) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Self.getStylesNotification)) { notification in
+            gettingStyles = notification.userInfo?["show"] as? Bool ?? true
         }
         .alert("The checks could not change", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("OK") { problem = nil }
@@ -141,6 +152,7 @@ struct ChecksWindow: View {
                         .disabled(selectedUserStyle == nil)
                     Divider()
                     Button("New Script") { newScript() }
+                    Button("Get Styles\u{2026}") { gettingStyles = true }
                     Button("Import Style\u{2026}") { importStyle() }
                     Divider()
                     Button("Open Checkers Folder") { scripts.openCheckersFolder() }
@@ -629,6 +641,9 @@ private struct StyleDetail: View {
                 Text(summary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let package = checks.packages.first(where: { $0.style == style.name }) {
+                PackageNote(package: package)
+            }
             if !style.skippedFiles.isEmpty {
                 Label("Left out, because a rule name can have only letters, digits, “-” and “_”: \(style.skippedFiles.formatted(.list(type: .and)))",
                       systemImage: "exclamationmark.triangle")
@@ -686,6 +701,29 @@ private struct StyleDetail: View {
         }
         .fixedSize()
         .help("The languages of the documents that this style checks.")
+    }
+}
+
+/// Where a downloaded style came from.
+private struct PackageNote: View {
+    let package: InstalledPackage
+
+    var body: some View {
+        let date = package.installed.formatted(date: .abbreviated, time: .omitted)
+        let version = package.version ?? String(localized: "unknown version")
+        let licence = package.licence.map(LicenceName.title) ?? String(localized: "licence unknown")
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Downloaded \(version) from \(package.source.title) on \(date). \(licence).")
+                .textSelection(.enabled)
+            if package.verified {
+                Text("The download matched the SHA-256 checksum that GitHub publishes.")
+            } else {
+                Label("Installed without a checksum, so the download was not verified.", systemImage: "exclamationmark.shield")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

@@ -65,6 +65,9 @@ struct DocumentActions {
     var showsFindings = false
     /// Shows the inspector with the findings panel, or hides it.
     var toggleFindings: @MainActor () -> Void = {}
+    /// File > Export > Findings Report: saves the findings and the
+    /// readability summary as Markdown or CSV.
+    var exportFindingsReport: @MainActor () -> Void = {}
 
     func canShare(_ item: DiagramShare.Item) -> Bool {
         switch item {

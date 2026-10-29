@@ -26,6 +26,8 @@ struct PanelFinding: Identifiable, Equatable {
     var match: String?
     /// The line in the Markdown when the checker ran.
     var line: Int
+    /// The column in that line, from 1, in characters.
+    var column: Int = 1
     var fixes: [String]
 
     /// The rule or, for a script, the checker.
@@ -194,6 +196,10 @@ struct FindingsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+            if let readability = session.readability {
+                Divider()
+                ReadabilitySection(summary: readability)
+            }
             Divider()
             if !checks.checkDocument {
                 ContentUnavailableView {
@@ -235,6 +241,10 @@ struct FindingsPanel: View {
                 .pickerStyle(.menu)
                 .fixedSize()
                 .help("Group the findings by rule or by severity")
+                Button("Export Report\u{2026}", systemImage: "square.and.arrow.up") { FindingsReportExporter.run(session) }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("Save the findings and the readability summary as a Markdown or CSV file")
             }
             TextField("Filter", text: $search, prompt: Text("Filter"))
                 .textFieldStyle(.roundedBorder)
@@ -443,6 +453,89 @@ private struct FindingRow: View {
             .controlSize(.small)
             .fixedSize()
             .help("Choose a replacement")
+        }
+    }
+}
+
+/// The readability of the document: its reading level, sentence lengths,
+/// passive voice and word count. Computed from the text that the checks
+/// read; see Readability.swift.
+struct ReadabilitySection: View {
+    let summary: ReadabilitySummary
+    @AppStorage("readabilityExpanded") private var expanded = true
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let score = summary.scoreText {
+                    Text(score)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 2) {
+                    row("Words", String(summary.words))
+                    row("Sentences", String(summary.sentences))
+                    row("Average sentence", String(localized: "\(summary.averageSentenceLength.formatted(.number.precision(.fractionLength(1)))) words"))
+                    row("Longest sentence", String(localized: "\(summary.longestSentence) words"))
+                    if let passive = summary.passiveSentences, let share = summary.passiveShare {
+                        row("Passive voice", String(localized: "\(passive) of \(summary.sentences) sentences (\(share.formatted(.percent.precision(.fractionLength(0)))))"))
+                    }
+                }
+                .font(.caption)
+                distribution
+            }
+            .padding(.top, 4)
+        } label: {
+            HStack {
+                Text("Readability").font(.subheadline.weight(.semibold))
+                if let level = summary.levelText {
+                    Text(level)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Readability")
+    }
+
+    private func row(_ label: LocalizedStringKey, _ value: String) -> some View {
+        GridRow {
+            Text(label).foregroundStyle(.secondary)
+            Text(value)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// A bar per range of sentence lengths, as long as its share.
+    private var distribution: some View {
+        let largest = max(1, summary.distribution.max() ?? 1)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("Sentence lengths")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            ForEach(Array(summary.distribution.enumerated()), id: \.offset) { index, count in
+                HStack(spacing: 6) {
+                    Text(Readability.bucketTitle(index))
+                        .frame(width: 130, alignment: .leading)
+                    GeometryReader { proxy in
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(index == summary.distribution.count - 1 ? Color.orange : Color.accentColor)
+                            .frame(width: max(count > 0 ? 2 : 0, proxy.size.width * CGFloat(count) / CGFloat(largest)))
+                    }
+                    .frame(height: 8)
+                    Text(String(count))
+                        .monospacedDigit()
+                        .frame(width: 28, alignment: .trailing)
+                }
+                .font(.caption2)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(String(localized: "Sentence lengths \(Readability.bucketTitle(index)): \(count) sentences"))
+            }
         }
     }
 }

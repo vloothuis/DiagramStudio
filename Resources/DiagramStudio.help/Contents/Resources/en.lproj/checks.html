@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Check your writing</title>
-<meta name="description" content="Check documents for long sentences, passive voice and difficult words in English and Dutch, choose the rules in the Checks window, add Vale styles and write checker scripts.">
-<meta name="keywords" content="checks, checkers, findings, findings panel, fix, ignore, profiles, new rule, accepted words, vocabulary, plain language, Vale, style, rules, long sentences, passive voice, em dashes, abbreviations, difficult words, Dutch, Nederlands, import, export, LanguageTool, checker script">
+<meta name="description" content="Check documents for long sentences, passive voice and difficult words in English and Dutch, see how readable they are, choose the rules in the Checks window, download or add Vale styles, save a report and write checker scripts.">
+<meta name="keywords" content="checks, checkers, findings, findings panel, fix, ignore, profiles, new rule, get styles, download, update, Microsoft, Google, Red Hat, readability, reading level, B1, report, CSV, accepted words, vocabulary, plain language, Vale, style, rules, long sentences, passive voice, em dashes, abbreviations, difficult words, Dutch, Nederlands, import, export, LanguageTool, checker script">
 <meta name="robots" content="anchors">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="help.css">
@@ -37,6 +37,18 @@
 <li><span class="menu">Turn Off</span> turns the rule off in the profile that checks the document.</li>
 <li><span class="menu">Add to Accepted Words</span> tells the rules that the word is correct. <span class="menu">Add to Rejected Words</span> marks the word everywhere. If a project's <code>.vale.ini</code> checks the document, Diagram Studio asks before it writes in the project's word list.</li>
 </ul>
+
+<h2><a name="readability"></a>See how readable a document is</h2>
+<p>In a Markdown document, the top of the findings panel shows <span class="menu">Readability</span>. Click the arrow to show or hide the figures.</p>
+<ul>
+<li>For English, the reading level is a school grade, such as “Grade 9 (fairly difficult)”. A lower grade is easier to read.</li>
+<li>For Dutch, the level is a language level, such as “About B1”. It is an estimate: the formula only counts the length of words and sentences, and the real level also depends on which words your readers know.</li>
+<li>The panel also shows the number of words and sentences, the average and the longest sentence, how many sentences use the passive voice, and how many sentences have 1 to 10, 11 to 15, 16 to 20, 21 to 25 or more than 25 words.</li>
+</ul>
+<p>The figures leave out the front matter, headings, code and diagrams, like the checks do.</p>
+
+<h2><a name="report"></a>Save a report</h2>
+<p>Choose <span class="menu">File &gt; Export &gt; Findings Report</span>, or click the export button at the top of the findings panel. Choose <span class="menu">Markdown</span> or <span class="menu">CSV</span> as the format. The report has the document’s name, the date, the profile, the readability figures, and the findings by rule with their line, column, severity, message, found text and suggestion. A CSV file opens in a spreadsheet app such as Numbers.</p>
 
 <h2><a name="profiles"></a>Use profiles</h2>
 <p>A profile is a set of styles and rule settings. Diagram Studio comes with two: <span class="menu">Plain Language</span>, with the built-in rules on, and <span class="menu">Everything Off</span>. These cannot change, but you can duplicate them. Your earlier choices are in the profile <span class="menu">My Checks</span>.</p>
@@ -80,6 +92,17 @@
 </ul>
 <p>Your choices are saved in the profile that the toolbar shows. See <a href="#profiles">Use profiles</a>.</p>
 <p>If a document's folder, or a folder above it, has a Vale configuration file named <code>.vale.ini</code>, that file decides which rules check the document. The choices in the Checks window then do not apply to it. Teams can use this to share one set of rules.</p>
+
+<h2><a name="get-styles"></a>Download a style</h2>
+<p>Others publish Vale styles for their writing guides. To download one:</p>
+<ol>
+<li>In the Checks window, click <span class="menu">Get Styles</span> in the toolbar, or click <span class="menu">+</span> below the sidebar and choose <span class="menu">Get Styles</span>.</li>
+<li>Click <span class="menu">Install</span> next to a style, such as Microsoft, Google or Red Hat.</li>
+<li>Read the licence and click <span class="menu">Install</span>.</li>
+</ol>
+<p>The styles are not part of Diagram Studio. It downloads a style from GitHub only when you install it. It checks that the file is the one that the author published, with the SHA-256 checksum that GitHub publishes, and does not install a file that fails. Some styles have no published checksum yet; Diagram Studio then says so and does not install them from the list.</p>
+<p>To add a style that is not in the list, type the address of its GitHub page or of a zip file in the field at the bottom and click <span class="menu">Add from URL</span>. If no checksum is published, Diagram Studio warns you and installs the style only when you click <span class="menu">Install Without Verification</span>. Install it only if you trust the address.</p>
+<p>Click <span class="menu">Check for Updates</span> to look for new versions. Diagram Studio installs nothing by itself: click <span class="menu">Update</span> next to a style to install its new version. Turn on <span class="menu">Check for style updates weekly</span> to look once a week when Diagram Studio opens. To remove a downloaded style, click <span class="menu">Move to Trash</span>.</p>
 
 <h2><a name="add-style"></a>Add a style</h2>
 <p>A Vale style is a folder of rules: text files in YAML. Many organisations publish one for their own writing guide, for example on GitHub. To add one:</p>

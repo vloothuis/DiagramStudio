@@ -390,7 +390,8 @@ struct ContentView: View {
             runScript: { [scriptSession] script in Task { await scriptSession.run(script) } },
             revealFinding: { [checkerSession] direction in Task { await checkerSession.revealFinding(direction) } },
             showsFindings: showsFindings,
-            toggleFindings: { toggleFindings() })
+            toggleFindings: { toggleFindings() },
+            exportFindingsReport: { [checkerSession] in FindingsReportExporter.run(checkerSession) })
     }
 
     /// Whether the inspector shows the findings panel. A diagram file's

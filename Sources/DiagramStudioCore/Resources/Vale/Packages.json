@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "packages": [
+    {
+      "id": "Microsoft",
+      "name": "Microsoft",
+      "description": "Rules from the Microsoft Writing Style Guide, for technical and product writing.",
+      "languages": ["en"],
+      "licence": "MIT",
+      "homepage": "https://learn.microsoft.com/style-guide/welcome/",
+      "repository": "vale-cli/Microsoft",
+      "asset": "Microsoft.zip"
+    },
+    {
+      "id": "Google",
+      "name": "Google",
+      "description": "Rules from the Google developer documentation style guide.",
+      "languages": ["en"],
+      "licence": "MIT",
+      "homepage": "https://developers.google.com/style",
+      "repository": "vale-cli/Google",
+      "asset": "Google.zip"
+    },
+    {
+      "id": "RedHat",
+      "name": "Red Hat",
+      "description": "Rules from the Red Hat supplementary style guide for product documentation.",
+      "languages": ["en"],
+      "licence": "MIT",
+      "homepage": "https://redhat-documentation.github.io/vale-at-red-hat/",
+      "repository": "redhat-documentation/vale-at-red-hat",
+      "asset": "RedHat.zip"
+    },
+    {
+      "id": "proselint",
+      "name": "proselint",
+      "description": "The advice of proselint: clichés, jargon, redundancy and other usage problems.",
+      "languages": ["en"],
+      "licence": "BSD-3-Clause",
+      "homepage": "https://github.com/amperser/proselint",
+      "repository": "vale-cli/proselint",
+      "asset": "proselint.zip"
+    },
+    {
+      "id": "write-good",
+      "name": "write-good",
+      "description": "The checks of write-good: weasel words, wordy phrases, clichés and passive voice.",
+      "languages": ["en"],
+      "licence": "MIT",
+      "homepage": "https://github.com/btford/write-good",
+      "repository": "vale-cli/write-good",
+      "asset": "write-good.zip"
+    },
+    {
+      "id": "alex",
+      "name": "alex",
+      "description": "The checks of alex: insensitive and inconsiderate words.",
+      "languages": ["en"],
+      "licence": "MIT",
+      "homepage": "https://alexjs.com",
+      "repository": "vale-cli/alex",
+      "asset": "alex.zip"
+    },
+    {
+      "id": "Readability",
+      "name": "Readability",
+      "description": "Readability scores as rules: Flesch-Kincaid, Flesch reading ease, Gunning fog, SMOG and others, each with a limit.",
+      "languages": ["en"],
+      "licence": "MIT",
+      "homepage": "https://github.com/vale-cli/readability",
+      "repository": "vale-cli/readability",
+      "asset": "Readability.zip"
+    },
+    {
+      "id": "Joblint",
+      "name": "Joblint",
+      "description": "The checks of Joblint for job adverts: sexism, culture problems and recruiter clichés.",
+      "languages": ["en"],
+      "licence": "MIT",
+      "homepage": "https://github.com/rowanmanning/joblint",
+      "repository": "vale-cli/Joblint",
+      "asset": "Joblint.zip"
+    }
+  ]
+}

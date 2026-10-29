@@ -46,6 +46,11 @@ package enum BuiltInVale {
         stylesFolder?.appendingPathComponent(styleName, isDirectory: true)
     }
 
+    /// The catalogue of Vale packages that Get Styles offers.
+    package static var packageCatalogue: URL? {
+        folder?.appendingPathComponent("Packages.json") // Not localised: file name
+    }
+
     /// The sandbox profile that Vale runs under.
     package static var profile: URL? {
         folder?.appendingPathComponent("vale.sb")
