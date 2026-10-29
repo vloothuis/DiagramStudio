@@ -59,7 +59,7 @@ struct DocumentExporter {
         let engine = await PandocEngine.shared
         let output = "output.\(format.rawValue)"
         do {
-            let tree = try await engine.convert(["from": "markdown", "to": "json"], input: document)
+            let tree = try await Self.pandocTree(of: document, engine: engine)
             let checked = try Self.applying(ExportImagePolicy(baseDirectory: baseDirectory), toPandocJSON: Data(tree.stdout.utf8))
             let (json, files) = try Self.extractingImages(fromPandocJSON: checked)
             let result = try await engine.convert(["from": "json", "to": format.rawValue, "output-file": output],
@@ -68,6 +68,23 @@ struct DocumentExporter {
             try data.write(to: destination, options: .atomic)
         } catch let error as RendererError {
             throw DocumentExportError.pandocFailed(error.localizedDescription)
+        }
+    }
+
+    /// pandoc's syntax tree of the Markdown. pandoc reads YAML front matter
+    /// as the document's metadata, so its title becomes the document's
+    /// title. It cannot read TOML front matter, which is left out, nor YAML
+    /// that is not valid; that front matter is left out when pandoc fails.
+    @MainActor
+    static func pandocTree(of markdown: String, engine: PandocEngine) async throws -> PandocEngine.Result {
+        let frontMatter = MarkdownFrontMatter(markdown)
+        let body = MarkdownFrontMatter.body(of: markdown)
+        if frontMatter?.kind == .toml { return try await engine.convert(["from": "markdown", "to": "json"], input: body) }
+        do {
+            return try await engine.convert(["from": "markdown", "to": "json"], input: markdown)
+        } catch let error as RendererError where frontMatter != nil && error.localizedDescription.contains("YAML") {
+            guard let tree = try? await engine.convert(["from": "markdown", "to": "json"], input: body) else { throw error }
+            return tree
         }
     }
 

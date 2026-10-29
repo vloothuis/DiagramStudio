@@ -43,7 +43,7 @@ package struct MarkdownOutlineTarget: Codable, Equatable {
 /// Finds the headings and diagrams of a Markdown document, line by line.
 /// It reads ATX headings (`# Title`), also in block quotes, and Setext
 /// headings (a paragraph underlined with `=` or `-`). Lines in code fences
-/// are not headings.
+/// and in front matter are not headings.
 package struct MarkdownOutlineParser {
     package init() {}
 
@@ -56,7 +56,8 @@ package struct MarkdownOutlineParser {
         // After a list item, block quote or table, the following lines up to a
         // blank line belong to it, so they do not start a paragraph.
         var inOtherBlock = false
-        var location = 0
+        // The editor shows front matter as a block of its own.
+        var location = MarkdownFrontMatter(markdown).map { NSMaxRange($0.range) } ?? 0
         while location < text.length {
             let lineRange = text.lineRange(for: NSRange(location: location, length: 0))
             location = NSMaxRange(lineRange)

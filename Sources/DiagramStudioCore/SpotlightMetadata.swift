@@ -35,7 +35,7 @@ package struct SpotlightMetadata: Equatable {
             let diagrams = blocks.map { DiagramText(source: $0.code, mermaid: $0.renderer == "mermaid") }
             // Without diagrams, the outline has only the headings.
             let headings = MarkdownOutlineParser().parse(text, diagrams: []).filter { !$0.title.isEmpty }
-            title = Self.frontMatterTitle(in: text) ?? headings.first { $0.level == 1 }?.title ?? headings.first?.title
+            title = MarkdownFrontMatter(text)?.title ?? headings.first { $0.level == 1 }?.title ?? headings.first?.title
                 ?? diagrams.lazy.compactMap(\.title).first
             var document = text as NSString
             // Replace from the end so the ranges of earlier blocks stay valid.
@@ -45,17 +45,6 @@ package struct SpotlightMetadata: Equatable {
             textContent = document as String
             keywords = Self.unique(headings.map(\.title) + diagrams.flatMap { [$0.title].compactMap { $0 } + $0.names })
         }
-    }
-
-    /// The `title` in front matter between `---` lines at the start.
-    private static func frontMatterTitle(in markdown: String) -> String? {
-        let lines = markdown.prefix(4096).components(separatedBy: .newlines)
-        guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return nil }
-        for line in lines.dropFirst() {
-            if line.trimmingCharacters(in: .whitespaces) == "---" { break }
-            if let title = MarkdownOutlineParser.frontMatterTitle(line) { return title }
-        }
-        return nil
     }
 
     /// The words without repeats, ignoring case, in their first order.

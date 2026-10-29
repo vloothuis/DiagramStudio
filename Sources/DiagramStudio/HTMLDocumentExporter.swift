@@ -28,7 +28,8 @@ struct HTMLDocumentExporter {
                 return .text(String(localized: "Diagram \(block.id + 1) could not be rendered: \(message)"))
             }
         }
-        return DocumentHTML.page(title: title, body: body)
+        // The title of the front matter names the page, as in pandoc.
+        return DocumentHTML.page(title: MarkdownFrontMatter(markdown)?.title ?? title, body: body)
     }
 }
 
