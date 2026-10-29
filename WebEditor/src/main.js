@@ -54,6 +54,7 @@ import { applyExpandButtonState, createExpandTracker, expandStrings } from './di
 import { typingStylePlugin } from './typing-style.js'
 import { cellBelow, cellPosAt, inLastCell, insertTable, nextCell, previousCell, tableCommands, tableState } from './table-commands.js'
 import { createTableSource } from './table-source.js'
+import { createFrontMatterSource, frontMatter, inFrontMatter } from './front-matter.js'
 import { tableStrings, watchTableControls } from './table-controls.js'
 import { markdownScriptChange, markdownScriptInput, sourceScriptChange, sourceScriptInput } from './script-text.js'
 import { adjacentFinding, documentRanges, findingsKey, findingsPlugin, keepSourceFindings, proseFindings, setSourceFindings, sourceFindings, sourceFindingsField, textRanges } from './findings.js'
@@ -70,8 +71,18 @@ let sourceRevision = 0
 const killRing = createKillRing()
 // The names of the editor's undo and redo steps, for the Edit menu.
 const undoNames = createUndoNames()
-// The tables of the file keep their text until they are edited. See table-source.js.
-const tableSource = createTableSource(text => crepe.editor.action(ctx => ctx.get(serializerCtx)(ctx.get(parserCtx)(text))))
+// The tables and the front matter of the file keep their text until they
+// are edited. See table-source.js and front-matter.js.
+const normalizeMarkdown = text => crepe.editor.action(ctx => ctx.get(serializerCtx)(ctx.get(parserCtx)(text)))
+const tableSource = createTableSource(normalizeMarkdown)
+const frontMatterSource = createFrontMatterSource(normalizeMarkdown)
+// Milkdown's Markdown with the file's text of untouched tables and front matter.
+const restoreSource = text => frontMatterSource.restore(tableSource.restore(text))
+// Remembers the tables and the front matter of a document's text.
+function rememberSource(text, remark) {
+  tableSource.remember(text, remark)
+  frontMatterSource.remember(text)
+}
 // Tab, Shift-Tab and Return in a table; see table-commands.js. The row that
 // Tab adds in the last cell is an undo step of its own.
 const tableKeys = {
@@ -1028,6 +1039,8 @@ async function initialize() {
     },
   })
   crepe.editor.use(nodeView)
+  // YAML or TOML front matter at the start of the file; see front-matter.js.
+  crepe.editor.use(frontMatter)
   // VoiceOver reads the editor as a text area with this name.
   crepe.editor.config(ctx => ctx.update(editorViewOptionsCtx, options => ({
     ...options,
@@ -1044,7 +1057,8 @@ async function initialize() {
     const $from = selection.$from
     let blockStyle = 'paragraph'
     if ($from.parent.type.name === 'heading') blockStyle = `heading-${$from.parent.attrs.level}`
-    else if ($from.parent.type.name === 'code_block') blockStyle = 'code-block'
+    // Front matter shows as a code block, and the commands leave it alone.
+    else if ($from.parent.type.name === 'code_block' || $from.parent.type.name === 'front_matter') blockStyle = 'code-block'
 
     const ancestors = []
     for (let depth = 0; depth <= $from.depth; depth += 1) ancestors.push($from.node(depth))
@@ -1083,7 +1097,7 @@ async function initialize() {
       // Loading a document re-serializes it; only report real edits.
       const isUndoOrRedo = changedByHistory
       changedByHistory = false
-      const next = tableSource.restore(serialized)
+      const next = restoreSource(serialized)
       if (next === markdown) return
       markdown = next
       notify('markdownChanged', { markdown: next, isUndoOrRedo })
@@ -1302,7 +1316,7 @@ async function initialize() {
       if (value === markdown && !resetsHistory) return
       try {
         crepe.editor.action((ctx) => {
-          tableSource.remember(value, ctx.get(remarkCtx))
+          rememberSource(value, ctx.get(remarkCtx))
           if (!resetsHistory && ctx.get(parserCtx)(value)?.eq(ctx.get(editorViewCtx).state.doc)) return
           replacingFromApp = true
           try { replaceAll(value, true)(ctx) } finally { replacingFromApp = false }
@@ -1310,7 +1324,7 @@ async function initialize() {
           undoNames.reset()
           reportUndoState(undoNames.state(0, 0))
         })
-        markdown = tableSource.restore(crepe.getMarkdown())
+        markdown = restoreSource(crepe.getMarkdown())
         requestAnimationFrame(() => {
           const renderedBlocks = document.querySelector('#editor .ProseMirror')?.childElementCount ?? 0
           notify('milkdownState', { sourceCharacters: value.length, renderedBlocks })
@@ -1331,7 +1345,7 @@ async function initialize() {
         const view = ctx.get(editorViewCtx)
         const revision = findingsKey.getState(view.state).revision
         if (checkedMarkdown?.revision !== revision) {
-          checkedMarkdown = { revision, text: tableSource.restore(ctx.get(serializerCtx)(view.state.doc)) }
+          checkedMarkdown = { revision, text: restoreSource(ctx.get(serializerCtx)(view.state.doc)) }
         }
         return { text: checkedMarkdown.text, revision }
       })
@@ -1345,7 +1359,7 @@ async function initialize() {
         if (payload.revision !== findingsKey.getState(state).revision || checkedMarkdown?.revision !== payload.revision) return { status: 'stale', count: 0 }
         const serialize = ctx.get(serializerCtx)
         const blockText = (node) => {
-          if (!blockMarkdown.has(node)) blockMarkdown.set(node, tableSource.restore(serialize(state.schema.topNodeType.create(null, [node]))))
+          if (!blockMarkdown.has(node)) blockMarkdown.set(node, restoreSource(serialize(state.schema.topNodeType.create(null, [node]))))
           return blockMarkdown.get(node)
         }
         const ranges = documentRanges(state.doc, checkedMarkdown.text, payload.findings, blockText, isDiagramBlock)
@@ -1407,8 +1421,9 @@ async function initialize() {
         if (!view.state.doc.eq(run.doc)) return 'documentChanged'
         const transaction = markdownScriptChange(view.state, run.input, output, ctx.get(parserCtx))
         if (!transaction) return 'unchanged'
-        // Tables in the output keep the script's text until they are edited.
-        if (run.input.mode === 'document') tableSource.remember(output, ctx.get(remarkCtx))
+        // Tables and front matter in the output keep the script's text
+        // until they are edited.
+        if (run.input.mode === 'document') rememberSource(output, ctx.get(remarkCtx))
         // A step of its own, as nameNextChange makes.
         pendingChangeName.set(name)
         view.dispatch(closeHistory(transaction))
@@ -1420,6 +1435,8 @@ async function initialize() {
         const commands = ctx.get(commandsCtx)
         const view = ctx.get(editorViewCtx)
         const node = (schema) => schema.type(ctx)
+        // Formatting and inserting do not apply in front matter.
+        if (inFrontMatter(view.state)) return
         const changeName = commandChangeName(name)
         if (changeName) nameNextChange(view, changeName)
         switch (name) {

@@ -5,13 +5,18 @@
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
+import { frontmatter } from 'micromark-extension-frontmatter'
+import { frontmatterFromMarkdown } from 'mdast-util-frontmatter'
 import { toHast } from 'mdast-util-to-hast'
 import { toHtml } from 'hast-util-to-html'
 
 // Raw HTML in the Markdown is left out, so the export never loads scripts,
-// frames or remote resources.
+// frames or remote resources. YAML or TOML front matter at the start is
+// metadata, as in the editor, so it is left out too.
+const matters = ['yaml', 'toml']
 function tree(markdown) {
-  const mdast = fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] })
+  const mdast = fromMarkdown(markdown, { extensions: [gfm(), frontmatter(matters)], mdastExtensions: [gfmFromMarkdown(), frontmatterFromMarkdown(matters)] })
+  mdast.children = mdast.children.filter(node => !matters.includes(node.type))
   return toHast(mdast)
 }
 
