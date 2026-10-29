@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { EditorState as ProseState } from '@milkdown/kit/prose/state'
 import { EditorState } from '@codemirror/state'
-import { adjacentFinding, documentRanges, findingRange, findingsKey, findingsPlugin, keepSourceFindings, lineStarts, proseFindings, setSourceFindings, sourceFindings, sourceFindingsField, textRanges } from '../src/findings.js'
+import { adjacentFinding, documentRanges, findingRange, findingsKey, findingsPlugin, fixChanges, keepSourceFindings, lineStarts, proseFindings, proseFixTransaction, setSourceFindings, sourceFindings, sourceFindingsField, sourceFixSpec, textRanges } from '../src/findings.js'
 import { milkdown } from './milkdown-headless.js'
 
 const { parse, serialize } = await milkdown()
@@ -187,4 +187,53 @@ test('goes to the next and previous finding, and around', () => {
   assert.equal(adjacentFinding(ranges, { from: 10, to: 12 }, -1), ranges[0])
   assert.equal(adjacentFinding(ranges, { from: 2, to: 4 }, -1), ranges[2])
   assert.equal(adjacentFinding([], { from: 0, to: 0 }, 1), null)
+})
+
+// MARK: Fixes
+
+test('a fix changes only the range of its finding, and only while it holds the reported text', () => {
+  const found = [{ id: 'a', from: 4, to: 9, text: 'utilize' }, { id: 'b', from: 20, to: 24, text: 'very' }, { id: 'c', from: 20, to: 24, text: 'very' }]
+  // Last first, so the earlier range stays where it is.
+  assert.deepEqual(fixChanges(found, [{ id: 'a', text: 'use', expected: 'utilize' }, { id: 'b', text: '' }]),
+    [{ id: 'b', from: 20, to: 24, insert: '' }, { id: 'a', from: 4, to: 9, insert: 'use' }])
+  // A changed text, an unknown id and an overlapping fix are left alone.
+  assert.deepEqual(fixChanges(found, [{ id: 'a', text: 'use', expected: 'utilise' }, { id: 'x', text: 'y' }]), [])
+  assert.deepEqual(fixChanges(found, [{ id: 'b', text: 'quite' }, { id: 'c', text: 'rather' }]).map(change => change.id), ['b'])
+})
+
+test('the source editor fixes findings and drops them', () => {
+  const doc = '---\ntitle: utilize\n---\n\nWe utilize | tables | here.\n\n```mermaid\ngraph TD; utilize\n```\nThen utilize it.\n'
+  let state = EditorState.create({ doc, extensions: [sourceFindingsField] })
+  const text = state.doc.toString()
+  const ranges = textRanges(text, [
+    { ...place(text, 'utilize', 1), message: 'm', id: 'one', fixes: ['use'] },
+    { ...place(text, 'utilize', 3), message: 'm', id: 'two', fixes: ['use'] },
+  ])
+  state = state.update({ effects: setSourceFindings.of({ checker: 'vale', name: 'Vale', ranges }) }).state
+  assert.deepEqual(sourceFindings(state).map(finding => finding.fixes), [['use'], ['use']])
+  const spec = sourceFixSpec(state, [{ id: 'one', text: 'use', expected: 'utilize' }, { id: 'two', text: 'use', expected: 'utilize' }])
+  state = state.update(spec).state
+  assert.equal(state.doc.toString(), doc.replace('We utilize', 'We use').replace('Then utilize', 'Then use'))
+  assert.deepEqual(sourceFindings(state), [])
+})
+
+test('Milkdown fixes a finding in a table and keeps the front matter, the diagram and the marks', () => {
+  const markdown = '---\ntitle: utilize\n---\n\n| Word | Note |\n| --- | --- |\n| **utilize** | x |\n\n```mermaid\ngraph TD; utilize\n```\n\nPlease utilize it.\n'
+  const doc = parse(markdown)
+  const text = serialize(doc)
+  let state = ProseState.create({ doc, plugins: [findingsPlugin()] })
+  const findings = [{ ...place(text, 'utilize', 1), message: 'm', id: 'table' }, { ...place(text, 'utilize', 3), message: 'm', id: 'text' }]
+  const ranges = documentRanges(doc, text, findings, blockText, isDiagram)
+  assert.deepEqual(ranges.map(range => range.id), ['table', 'text'])
+  state = state.apply(state.tr.setMeta(findingsKey, { set: 'vale', name: 'Vale', ranges }))
+  const transaction = proseFixTransaction(state, [{ id: 'table', text: 'use', expected: 'utilize' }, { id: 'text', text: 'use', expected: 'utilize' }])
+  state = state.apply(transaction)
+  // The table pads its columns again, so compare with the fixed Markdown as Milkdown writes it.
+  assert.equal(serialize(state.doc), serialize(parse(markdown.replace('**utilize**', '**use**').replace('Please utilize', 'Please use'))))
+  assert.deepEqual(proseFindings(state), [])
+  // A finding whose text changed is not fixed.
+  const after = serialize(state.doc)
+  const late = documentRanges(state.doc, after, [{ ...place(after, 'use', 0), message: 'm', id: 'late' }], blockText, isDiagram)
+  state = state.apply(state.tr.setMeta(findingsKey, { set: 'vale', name: 'Vale', ranges: late }))
+  assert.equal(proseFixTransaction(state, [{ id: 'late', text: 'apply', expected: 'utilize' }]), null)
 })
