@@ -365,17 +365,20 @@ final class CheckerSession: ObservableObject {
 
     /// Reads the findings that the editor shows, which move with edits.
     func refreshPanel() {
-        Task { [weak self] in
-            guard let self, let editor = self.editor,
-                  let list = try? await editor.callAsyncJavaScript("return window.diagramStudio?.findings?.() ?? []", arguments: [:], contentWorld: .page) as? [[String: Any]] else { return }
-            let findings = list.compactMap { item -> PanelFinding? in
-                guard let id = item["id"] as? String, let known = self.delivered[id] else { return nil }
-                return PanelFinding(id: id, checker: known.checker, rule: known.finding.rule, severity: known.finding.severity, message: known.finding.message,
-                                    text: item["text"] as? String ?? known.finding.match ?? "", match: known.finding.match, line: known.finding.line,
-                                    column: known.finding.column, fixes: known.finding.fixes)
-            }
-            if findings != self.panelFindings { self.panelFindings = findings }
+        Task { [weak self] in await self?.updatePanelFindings() }
+    }
+
+    /// Reads the findings that the editor shows now into `panelFindings`.
+    func updatePanelFindings() async {
+        guard let editor,
+              let list = try? await editor.callAsyncJavaScript("return window.diagramStudio?.findings?.() ?? []", arguments: [:], contentWorld: .page) as? [[String: Any]] else { return }
+        let findings = list.compactMap { item -> PanelFinding? in
+            guard let id = item["id"] as? String, let known = delivered[id] else { return nil }
+            return PanelFinding(id: id, checker: known.checker, rule: known.finding.rule, severity: known.finding.severity, message: known.finding.message,
+                                text: item["text"] as? String ?? known.finding.match ?? "", match: known.finding.match, line: known.finding.line,
+                                column: known.finding.column, fixes: known.finding.fixes)
         }
+        if findings != panelFindings { panelFindings = findings }
     }
 
     // MARK: Runs

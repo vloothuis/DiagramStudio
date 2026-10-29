@@ -492,6 +492,116 @@ final class DebugControlServer {
             try checks.remove(style)
             return ["removed": name]
         },
+        "package-server": { arguments in
+            // Points Get Styles at a local fake of GitHub's API ("api") and,
+            // with "catalogue", at a catalogue file instead of the bundled one.
+            let store = ValePackageStore.shared
+            if let api = arguments["api"] as? String {
+                guard let url = URL(string: api) else { throw DebugError("Give the address of the API.") }
+                store.client.apiBase = url
+                store.client.allowsLoopback = true
+            }
+            if let path = arguments["catalogue"] as? String {
+                store.catalogue = try ValePackageCatalog.read(Data(contentsOf: URL(fileURLWithPath: path)))
+            }
+            return ["api": store.client.apiBase.absoluteString, "catalogue": store.catalogue.packages.map(\.id)]
+        },
+        "packages": { _ in
+            // The installed packages and the updates that Check for Updates found.
+            let store = ValePackageStore.shared
+            return ["installed": store.library.packages.map { package -> [String: Any] in
+                        ["style": package.style, "source": package.source.title, "version": package.version ?? NSNull(), "digest": package.digest,
+                         "verified": package.verified, "licence": package.licence ?? NSNull(), "catalogueID": package.catalogueID ?? NSNull()]
+                    },
+                    "updates": store.updates, "updateFailure": store.updateFailure ?? NSNull(), "weekly": store.checksWeekly]
+        },
+        "install-package": { arguments in
+            // Install in Get Styles: a catalogue entry by "id", or Add from URL with "url" (and "asset").
+            let store = ValePackageStore.shared
+            let download: ValePackageDownload
+            do {
+                if let id = arguments["id"] as? String {
+                    guard let entry = store.catalogue.packages.first(where: { $0.id == id }) else { throw DebugError("No catalogue entry \(id).") }
+                    download = try await store.download(entry)
+                } else if let address = arguments["url"] as? String {
+                    var source = try ValePackageSource.parse(address, allowsLoopback: store.client.allowsLoopback)
+                    if let asset = arguments["asset"] as? String, case .github(let repository, _, let tag) = source { source = .github(repository, asset: asset, tag: tag) }
+                    download = try await store.download(source, requiresDigest: false)
+                } else {
+                    throw DebugError("Give the id of a catalogue entry or a url.")
+                }
+            } catch let error as ValePackageError {
+                return ["installed": [String](), "failure": error.localizedDescription]
+            }
+            let names = try store.install(download)
+            return ["installed": names, "verified": download.isVerified, "version": download.version ?? NSNull(), "licence": download.licence ?? NSNull(),
+                    "hasLicenceText": download.licenceText != nil]
+        },
+        "check-package-updates": { _ in
+            // Check for Updates in Get Styles. It installs nothing.
+            let store = ValePackageStore.shared
+            await store.checkForUpdates()
+            return ["updates": store.updates, "updateFailure": store.updateFailure ?? NSNull()]
+        },
+        "update-package": { arguments in
+            // Update in Get Styles: downloads, checks and installs a package's latest release.
+            let store = ValePackageStore.shared
+            guard let style = arguments["style"] as? String, let package = store.installed(style) else { throw DebugError("No installed package of that name.") }
+            let download = try await store.downloadUpdate(package)
+            return ["installed": try store.install(download), "version": download.version ?? NSNull()]
+        },
+        "uninstall-package": { arguments in
+            // Move to Trash in Get Styles.
+            // Gives the path in the Trash, so a check can empty it.
+            guard let style = arguments["style"] as? String else { throw DebugError("Give the style.") }
+            let library = ChecksLibrary.shared
+            let trash = library.trash
+            var trashed: URL?
+            library.trash = { url in
+                var result: NSURL?
+                try FileManager.default.trashItem(at: url, resultingItemURL: &result)
+                trashed = result as URL?
+            }
+            defer { library.trash = trash }
+            try ValePackageStore.shared.uninstall(style)
+            return ["removed": style, "trashed": trashed?.path ?? NSNull()]
+        },
+        "get-styles": { arguments in
+            // Opens Get Styles in the Checks window, or closes it with "close".
+            @MainActor func checksWindow() -> NSWindow? { visibleWindows.first { $0.title == String(localized: "Checks") } }
+            if checksWindow() == nil {
+                try perform(try menuItem(["path": ["Scripts", "Checks\u{2026}"]]), in: nil)
+            }
+            for _ in 0..<50 where checksWindow() == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            guard let window = checksWindow() else { throw DebugError("The Checks window did not open.") }
+            let show = arguments["close"] as? Bool != true
+            NotificationCenter.default.post(name: ChecksWindow.getStylesNotification, object: nil, userInfo: ["show": show])
+            for _ in 0..<30 where (window.attachedSheet != nil) != show { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .milliseconds(300))
+            return ["sheet": window.attachedSheet != nil, "window": describe(window)]
+        },
+        "readability": { arguments in
+            // The readability summary of the findings panel.
+            let window = try targetWindow(arguments)
+            guard let session = CheckerSession.session(for: window) else { throw DebugError("The window has no document.") }
+            session.refreshPanel()
+            for _ in 0..<30 where session.readability == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            guard let summary = session.readability else { return ["readability": NSNull()] }
+            return ["readability": ["words": summary.words, "sentences": summary.sentences, "syllables": summary.syllables,
+                                    "longest": summary.longestSentence, "distribution": summary.distribution,
+                                    "passive": summary.passiveSentences ?? NSNull(), "level": summary.levelText ?? NSNull(),
+                                    "score": summary.scoreText ?? NSNull()]]
+        },
+        "export-findings-report": { arguments in
+            // File > Export > Findings Report without the save panel: "path" and "format" (markdown or csv).
+            let window = try targetWindow(arguments)
+            guard let session = CheckerSession.session(for: window) else { throw DebugError("The window has no document.") }
+            guard let path = arguments["path"] as? String else { throw DebugError("Give the path of the report.") }
+            let format = (arguments["format"] as? String) == "csv" ? FindingsReport.Format.csv : .markdown
+            await session.updatePanelFindings()
+            try Data(session.report().text(format).utf8).write(to: URL(fileURLWithPath: path), options: .atomic)
+            return ["exported": path]
+        },
         "checks-window": { arguments in
             // Opens Scripts > Checks, as the menu does, and selects a style by
             // name or a checker script by its path.

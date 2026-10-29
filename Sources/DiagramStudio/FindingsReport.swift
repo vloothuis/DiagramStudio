@@ -186,7 +186,14 @@ struct FindingsReport {
 @MainActor
 enum FindingsReportExporter {
     static func run(_ session: CheckerSession) {
-        let report = session.report()
+        // The panel's list is current only while the panel shows.
+        Task { @MainActor in
+            await session.updatePanelFindings()
+            save(session.report(), session: session)
+        }
+    }
+
+    private static func save(_ report: FindingsReport, session: CheckerSession) {
         let panel = NSSavePanel()
         panel.title = String(localized: "Export Findings Report")
         panel.nameFieldStringValue = String(localized: "\((report.document as NSString).deletingPathExtension) Findings.md")

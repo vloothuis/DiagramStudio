@@ -241,6 +241,10 @@ struct FindingsPanel: View {
                 .pickerStyle(.menu)
                 .fixedSize()
                 .help("Group the findings by rule or by severity")
+                Button("Export Report\u{2026}", systemImage: "square.and.arrow.up") { FindingsReportExporter.run(session) }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("Save the findings and the readability summary as a Markdown or CSV file")
             }
             TextField("Filter", text: $search, prompt: Text("Filter"))
                 .textFieldStyle(.roundedBorder)
@@ -284,9 +288,6 @@ struct FindingsPanel: View {
                     .help("Show the findings that Ignore in This Document hid")
             }
             Spacer()
-            Button("Export Report\u{2026}") { FindingsReportExporter.run(session) }
-                .controlSize(.small)
-                .help("Save the findings and the readability summary as a Markdown or CSV file")
             Button("Checks\u{2026}") { openWindow(id: ChecksWindow.id) }
                 .controlSize(.small)
                 .help("Open the Checks window")

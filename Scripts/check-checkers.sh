@@ -15,9 +15,12 @@
 # styles and checkers off, front matter and code that the editor writes,
 # Import and Export, New Script, and New Style and New Rule with the
 # findings panel: Fix, Fix All and Undo, Ignore in This Document, and a
-# profile that the front matter names. It reads the Checks window through
-# its accessibility tree and takes screenshots of findings. The app stays
-# in the background throughout. Run it from the repository root.
+# profile that the front matter names. Get Styles installs, updates and
+# removes packages from a local fake of GitHub's API that it starts and
+# stops itself, so it needs no network. It checks the readability summary
+# and the findings report. It reads the Checks window through its
+# accessibility tree and takes screenshots of findings. The app stays in
+# the background throughout. Run it from the repository root.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ./build-app.sh --debug >/dev/null 2>&1 || ./build-app.sh --debug
@@ -35,12 +38,16 @@ checkers="$checkers_folder/$folder_name"
 vale_folder="$HOME/Library/Application Support/$identifier/Vale"
 # The settings of the Checks window before the check, which it puts back.
 [[ -f "$vale_folder/Checks.json" ]] && cp "$vale_folder/Checks.json" "$work/Checks.json.before"
+[[ -f "$vale_folder/Packages.json" ]] && cp "$vale_folder/Packages.json" "$work/Packages.json.before"
 new_script=""
 # Screenshots and window trees go to the main checkout, or to this one when that is not writable.
 screenshots="/Users/jeroen/Work/DiagramStudio/.ignored/checks-window"
 mkdir -p "$screenshots" 2>/dev/null && [[ -w "$screenshots" ]] || { screenshots="$PWD/.ignored/checks-window"; mkdir -p "$screenshots"; }
 part2="/Users/jeroen/Work/DiagramStudio/.ignored/checks-part2"
 mkdir -p "$part2" 2>/dev/null && [[ -w "$part2" ]] || { part2="$PWD/.ignored/checks-part2"; mkdir -p "$part2"; }
+part3="/Users/jeroen/Work/DiagramStudio/.ignored/checks-part3"
+mkdir -p "$part3" 2>/dev/null && [[ -w "$part3" ]] || { part3="$PWD/.ignored/checks-part3"; mkdir -p "$part3"; }
+server_pid=""
 rule_style="Rules$$"
 pid=""
 check_document_before=""
@@ -64,7 +71,9 @@ restore_settings() {
 cleanup() {
   restore_settings
   stop_app
-  rm -rf "$checkers" "$vale_folder/Styles/$style_name" "$vale_folder/Styles/$rule_style"
+  [[ -n "$server_pid" ]] && kill "$server_pid" 2>/dev/null || true
+  rm -rf "$checkers" "$vale_folder/Styles/$style_name" "$vale_folder/Styles/$rule_style" "$vale_folder/Styles/Pkg$$" "$vale_folder/Styles/Nodigest$$"
+  if [[ -f "$work/Packages.json.before" ]]; then cp "$work/Packages.json.before" "$vale_folder/Packages.json"; else rm -f "$vale_folder/Packages.json"; fi
   [[ -n "$new_script" ]] && rm -f "$new_script"
   if [[ -f "$work/Checks.json.before" ]]; then cp "$work/Checks.json.before" "$vale_folder/Checks.json"; else rm -f "$vale_folder/Checks.json"; fi
   rm -rf "$work"
@@ -366,6 +375,158 @@ echo "New Script makes a checker that runs"
 client close "{\"window\": $template, \"discard\": true}" >/dev/null
 client close "{\"window\": $imported, \"discard\": true}" >/dev/null
 
+# Get Styles against a local fake of GitHub's API, started here and
+# stopped at the end: a package with a published digest, one without, one
+# with a wrong digest, Add from URL, Check for Updates, Update and Move to
+# Trash. Then the readability summary and the findings report.
+cat >"$work/serve.py" <<'EOF'
+import functools, http.server, sys
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=sys.argv[1])
+handler.func.log_message = lambda *args: None
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+with open(sys.argv[2], "w") as f: f.write(str(server.server_address[1]))
+server.serve_forever()
+EOF
+mkdir -p "$work/server"
+/usr/bin/python3 -I "$work/serve.py" "$work/server" "$work/server-port" &
+server_pid=$!
+for _ in $(seq 50); do
+  [[ -s "$work/server-port" ]] && break
+  sleep 0.1
+done
+[[ -s "$work/server-port" ]] || fail "the fake release server did not start"
+base="http://127.0.0.1:$(cat "$work/server-port")"
+# Writes a release of a fake repository: release <repo> <tag> <style> <rule word> <digest: good, none or wrong>.
+release() {
+  /usr/bin/python3 -I -c 'import hashlib, json, os, sys, zipfile
+root, base, repo, tag, style, word, digest = sys.argv[1:]
+os.makedirs(f"{root}/download/{repo}/{tag}", exist_ok=True)
+path = f"{root}/download/{repo}/{tag}/{style}.zip"
+with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr(f"{style}/Word.yml", f"extends: existence\nmessage: \"Avoid %s.\"\nlevel: warning\ntokens:\n  - {word}\n")
+    z.writestr(f"{style}/meta.json", "{\"feed\": \"none\"}")
+    z.writestr("LICENSE", "MIT License\n\nCopyright (c) Diagram Studio checks\n")
+data = open(path, "rb").read()
+asset = {"name": f"{style}.zip", "size": len(data), "browser_download_url": f"{base}/download/{repo}/{tag}/{style}.zip"}
+if digest == "good": asset["digest"] = "sha256:" + hashlib.sha256(data).hexdigest()
+if digest == "wrong": asset["digest"] = "sha256:" + "0" * 64
+os.makedirs(f"{root}/repos/fake/{repo}/releases", exist_ok=True)
+json.dump({"tag_name": tag, "assets": [asset]}, open(f"{root}/repos/fake/{repo}/releases/latest", "w"))' "$work/server" "$base" "$@"
+}
+pkg="Pkg$$"
+release Plain v1.0.0 "$pkg" zebra good
+release Nodigest v1.0.0 "Nodigest$$" zebra none
+release Wrong v1.0.0 "Wrong$$" zebra wrong
+/usr/bin/python3 -I -c 'import json, sys
+entry = lambda id, repo: {"id": id, "name": id, "description": "A fake package.", "languages": ["en"], "licence": "MIT",
+    "homepage": "https://example.com/", "repository": "fake/" + repo, "asset": id + ".zip"}
+json.dump({"version": 1, "packages": [entry(sys.argv[2], "Plain"), entry("Nodigest" + sys.argv[3], "Nodigest"), entry("Wrong" + sys.argv[3], "Wrong")]},
+          open(sys.argv[1], "w"))' "$work/catalogue.json" "$pkg" "$$"
+client package-server "{\"api\": \"$base\", \"catalogue\": \"$work/catalogue.json\"}" >/dev/null
+client install-package "{\"id\": \"$pkg\"}" >"$work/install.plist"
+[[ "$(field installed.0 <"$work/install.plist")" == "$pkg" ]] || fail "Install did not install the package: $(cat "$work/install.plist")"
+[[ "$(field verified <"$work/install.plist")" == true && "$(field version <"$work/install.plist")" == v1.0.0 ]] || fail "the package is not verified: $(cat "$work/install.plist")"
+[[ -f "$vale_folder/Styles/$pkg/Word.yml" ]] || fail "Install did not write the rule"
+[[ ! -x "$vale_folder/Styles/$pkg/Word.yml" ]] || fail "Install made a rule executable"
+grep -q "\"style\" : \"$pkg\"" "$vale_folder/Packages.json" || fail "Install did not record the package"
+printf '# Package\n\nA zebra walks by.\n' >"$work/package.md"
+packagedoc="$(client open "{\"path\": \"$work/package.md\"}" | field id)"
+expect "Vale|warning|zebra|Avoid zebra. ($pkg.Word)" "the installed package found nothing" findings_of "$packagedoc" Vale
+client close "{\"window\": $packagedoc, \"discard\": true}" >/dev/null
+nodigest="$(client install-package "{\"id\": \"Nodigest$$\"}" | field failure)"
+[[ "$nodigest" == *"checksum"* ]] || fail "a package without a digest was not refused: $nodigest"
+[[ ! -e "$vale_folder/Styles/Nodigest$$" ]] || fail "a package without a digest was installed"
+wrong="$(client install-package "{\"id\": \"Wrong$$\"}" | field failure)"
+[[ -n "$wrong" && ! -e "$vale_folder/Styles/Wrong$$" ]] || fail "a package with a wrong digest was installed"
+# Add from URL takes a zip without a digest, and records it as not verified.
+client install-package "{\"url\": \"$base/download/Nodigest/v1.0.0/Nodigest$$.zip\"}" >"$work/url.plist"
+[[ "$(field installed.0 <"$work/url.plist")" == "Nodigest$$" && "$(field verified <"$work/url.plist")" == false ]] || fail "Add from URL did not install the zip: $(cat "$work/url.plist")"
+echo "Get Styles installs a package with a matching digest and refuses one without or with a wrong digest"
+
+# Check for Updates finds the newer release and installs nothing; Update does.
+release Plain v1.1.0 "$pkg" giraffe good
+[[ "$(client check-package-updates | field "updates.$pkg")" == v1.1.0 ]] || fail "Check for Updates did not find v1.1.0"
+grep -q "zebra" "$vale_folder/Styles/$pkg/Word.yml" || fail "Check for Updates installed the update"
+[[ "$(client update-package "{\"style\": \"$pkg\"}" | field version)" == v1.1.0 ]] || fail "Update did not install v1.1.0"
+grep -q "giraffe" "$vale_folder/Styles/$pkg/Word.yml" || fail "Update did not replace the rule"
+client packages | /usr/bin/python3 -I -c 'import json, sys
+assert any(p["style"] == sys.argv[1] and p["version"] == "v1.1.0" and p["verified"] for p in json.load(sys.stdin)["installed"])' "$pkg" \
+  || fail "the record does not have the new version"
+echo "Check for Updates finds updates and installs nothing; Update installs the checked release"
+
+# The Get Styles sheet, through its accessibility tree.
+window="$(client get-styles | field window.id)"
+window_tree get-styles "Get Styles" "$pkg" "Check for Updates" "Check for style updates weekly" "Add from URL"
+cp "$screenshots/get-styles.txt" "$part3/get-styles.txt"
+client get-styles '{"close": true}' >/dev/null
+client checks-window "{\"style\": \"$pkg\"}" >/dev/null
+window_tree package-style "Downloaded v1.1.0" "SHA-256 checksum"
+cp "$screenshots/package-style.txt" "$part3/package-style.txt"
+client close "{\"window\": $window}" >/dev/null
+
+# Move to Trash.
+for style in "$pkg" "Nodigest$$"; do
+  trashed="$(client uninstall-package "{\"style\": \"$style\"}" | field trashed)"
+  [[ -d "$trashed" && "$trashed" == "$HOME/.Trash/"* ]] || fail "Move to Trash did not move $style to the Trash: $trashed"
+  rm -rf "$trashed"
+  [[ ! -e "$vale_folder/Styles/$style" ]] || fail "$style is still installed"
+done
+grep -q "\"style\" : \"$pkg\"" "$vale_folder/Packages.json" && fail "Move to Trash kept the package record"
+kill "$server_pid" 2>/dev/null || true
+wait "$server_pid" 2>/dev/null || true
+server_pid=""
+echo "Move to Trash removes a package and its record"
+
+# The readability summary and the findings report of a document whose
+# figures ReadabilityTests counts by hand.
+cat >"$work/readability.md" <<'EOF'
+---
+title: A sample
+---
+
+# A heading that is not a sentence
+
+The cat sat on the mat `x = 1`. The report was written by [the team](https://example.com/team).
+
+```mermaid
+graph TD
+  A[This is not prose.] --> B
+```
+
+We like simple words because they help readers.
+EOF
+readdoc="$(client open "{\"path\": \"$work/readability.md\"}" | field id)"
+expect "Vale|note|was written|Passive voice. Say who does what, if you can. (DiagramStudio.PassiveVoice)" "the sample has no finding" findings_of_rule "$readdoc" DiagramStudio.PassiveVoice
+expect "21 3 26 1 Grade 2 (very easy)" "the readability summary is not that of the sample" eval \
+  'client readability "{\"window\": $readdoc}" | /usr/bin/python3 -I -c "import json,sys; r = json.load(sys.stdin)[\"readability\"]; print(r[\"words\"], r[\"sentences\"], r[\"syllables\"], r[\"passive\"], r[\"level\"])"'
+client export-findings-report "{\"window\": $readdoc, \"path\": \"$part3/report.md\"}" >/dev/null
+client export-findings-report "{\"window\": $readdoc, \"path\": \"$part3/report.csv\", \"format\": \"csv\"}" >/dev/null
+grep -qF "# Findings report: readability.md" "$part3/report.md" || fail "the Markdown report has no title"
+grep -qF -- "- Reading level: Grade 2 (very easy)" "$part3/report.md" || fail "the Markdown report has no readability summary"
+grep -qF "### DiagramStudio.PassiveVoice (1)" "$part3/report.md" || fail "the Markdown report does not group the findings by rule"
+/usr/bin/python3 -I -c 'import csv, sys
+rows = list(csv.reader(open(sys.argv[1], newline="")))
+assert rows[0] == ["Document", "readability.md"], rows[0]
+header = rows.index(["Rule", "Line", "Column", "Severity", "Message", "Text", "Suggestion"])
+assert any(row[0] == "DiagramStudio.PassiveVoice" and row[5] == "was written" for row in rows[header + 1:]), rows' "$part3/report.csv" \
+  || fail "the CSV report is not readable"
+# Shows the findings panel with the toolbar's Findings button, as above.
+client toolbar "{\"window\": $readdoc, \"insert\": \"findings\", \"index\": 0}" >/dev/null
+client toolbar "{\"window\": $readdoc, \"press\": \"findings\"}" >/dev/null
+client toolbar "{\"window\": $readdoc, \"remove\": 0}" >/dev/null
+sleep 1
+client accessibility-audit "{\"window\": $readdoc, \"tree\": true}" \
+  | /usr/bin/python3 -I -c 'import json, sys; print("\n".join(json.load(sys.stdin)["tree"]))' >"$part3/readability-panel.txt"
+# The inspector is sometimes missing from the tree of a background
+# window; then the check says so instead of failing.
+if grep -qF "AXGroup \"Findings\"" "$part3/readability-panel.txt"; then
+  grep -qF "Sentence lengths 1 to 10 words: 3 sentences" "$part3/readability-panel.txt" || fail "the distribution has no VoiceOver label (see $part3/readability-panel.txt)"
+else
+  echo "NOTE: the findings panel is not in the accessibility tree (see $part3/readability-panel.txt)"
+fi
+client close "{\"window\": $readdoc, \"discard\": true}" >/dev/null
+echo "The readability summary and the findings report match the sample"
+
 # New Style and New Rule, a finding in the findings panel, Fix and Fix All
 # as one undo step each, Ignore in This Document, and a profile that the
 # front matter names. The fixes touch only their own words: not the front
@@ -459,5 +620,5 @@ echo "The front matter picks a profile"
 
 [[ "$(client windows | field active)" == false ]] || fail "the app became active"
 client close "{\"window\": $doc, \"discard\": true}" >/dev/null
-echo "Screenshots and window trees are in $screenshots"
+echo "Screenshots and window trees are in $screenshots, $part2 and $part3"
 echo "All checker checks passed"

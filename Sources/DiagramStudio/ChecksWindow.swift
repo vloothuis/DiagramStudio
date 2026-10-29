@@ -17,7 +17,7 @@ struct ChecksWindow: View {
     /// Selects a row: a style by its name under "style", or a checker
     /// script by its path under "script".
     static let selectNotification = Notification.Name("DiagramStudioChecksWindowSelect")
-    /// Opens Get Styles.
+    /// Opens Get Styles, or closes it with false under "show".
     static let getStylesNotification = Notification.Name("DiagramStudioChecksWindowGetStyles")
 
     /// A row of the sidebar.
@@ -76,8 +76,8 @@ struct ChecksWindow: View {
         .sheet(isPresented: $gettingStyles) {
             GetStylesSheet(store: ValePackageStore.shared, checks: checks) { selection = .style($0) }
         }
-        .onReceive(NotificationCenter.default.publisher(for: Self.getStylesNotification)) { _ in
-            gettingStyles = true
+        .onReceive(NotificationCenter.default.publisher(for: Self.getStylesNotification)) { notification in
+            gettingStyles = notification.userInfo?["show"] as? Bool ?? true
         }
         .alert("The checks could not change", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("OK") { problem = nil }
