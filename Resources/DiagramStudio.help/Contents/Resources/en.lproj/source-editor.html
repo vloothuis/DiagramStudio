@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Edit a diagram file</title>
 <meta name="description" content="Write PlantUML and Mermaid source, see the preview, use completion and templates, fix errors and zoom.">
-<meta name="keywords" content="source editor, preview, PlantUML, Mermaid, completion, templates, Control-Space, error, line number, zoom, fit, actual size, pinch, smart zoom, scroll, pan, move, hand, expand diagram">
+<meta name="keywords" content="source editor, preview, PlantUML, Mermaid, completion, templates, Control-Space, error, line number, zoom, fit, actual size, pinch, smart zoom, scroll, pan, move, hand, expand diagram, spelling, Writing Tools">
 <meta name="robots" content="anchors">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="help.css">
@@ -63,6 +63,10 @@
 <p>A drag on the diagram without <kbd>Space</kbd> still drags the diagram to another app. A diagram smaller than the preview is centred.</p>
 <p>The diagram is drawn again at each zoom, so it stays sharp. Each window keeps its own zoom. When you edit the source, the preview keeps its zoom and scroll position. Zoom In and Zoom Out glide for a moment, unless Reduce Motion is on in System Settings.</p>
 <p>To give the preview the whole window, click the Expand Diagram button in the preview header or choose <span class="menu">View &gt; Expand Diagram</span> (<kbd>⌥⌘E</kbd>). The source editor is hidden, and your text and undo history stay. To show the source again, press <kbd>Escape</kbd>, click the Collapse Diagram button or choose <span class="menu">View &gt; Collapse Diagram</span>.</p>
+
+<h2><a name="text-services"></a>Spelling and Writing Tools</h2>
+<p>The source editor holds code, so it does not check spelling, change quotes or dashes, or offer Writing Tools. A change there would break the diagram. This also applies to the diagram source in the inspector of a Markdown document.</p>
+<p>Look Up, Transformations, Speech and Services work on selected text, as in the Markdown editor. See <a href="markdown-editor.html#text-services">Writing Tools, Look Up and other services</a>.</p>
 
 <h2><a name="choose-renderer"></a>Choose the renderer</h2>
 <p>The file name decides whether PlantUML or Mermaid draws the diagram. To choose another, use <span class="menu">Diagram &gt; Render With</span> or the Renderer button in the toolbar. See <a href="renderers.html">PlantUML and Mermaid</a>.</p>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Write a Markdown document</title>
 <meta name="description" content="Format text, add PlantUML and Mermaid diagrams, edit them in the inspector and move around with the outline.">
-<meta name="keywords" content="Markdown, editor, Milkdown, format, bold, italic, heading, list, table, row, column, alignment, header row, task list, quote, link, insert diagram, inspector, expand diagram, full size, outline, sidebar, spelling, smart quotes, undo">
+<meta name="keywords" content="Markdown, editor, Milkdown, format, bold, italic, heading, list, table, row, column, alignment, header row, task list, quote, link, insert diagram, inspector, expand diagram, full size, outline, sidebar, spelling, grammar, language, Dutch, smart quotes, Writing Tools, Look Up, Services, undo">
 <meta name="robots" content="anchors">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="help.css">
@@ -82,7 +82,24 @@
 <p>PlantUML and Mermaid files have no outline.</p>
 
 <h2><a name="spelling"></a>Spelling and quotes</h2>
-<p>The Markdown editor checks spelling as you type. It follows the system settings for smart quotes, smart dashes and text replacement. To change them, use <span class="menu">Edit &gt; Spelling and Grammar</span> and <span class="menu">Edit &gt; Substitutions</span>. Code gets no spelling checks and keeps straight quotes.</p>
+<p>The Markdown editor checks spelling as you type. A misspelt word gets a red dotted line. Control-click the word to see suggestions, or to choose Learn Spelling or Ignore Spelling.</p>
+<p>macOS finds the language of each sentence, so you can write in Dutch and English in one document. To choose a language yourself, go to <span class="menu">System Settings &gt; Keyboard &gt; Text Input</span> and click Edit next to Input Sources.</p>
+<ul>
+<li>To check the whole document, choose <span class="menu">Edit &gt; Spelling and Grammar &gt; Check Document Now</span> (<kbd>⌘;</kbd>). It selects the next misspelt word.</li>
+<li>To see suggestions in a panel, choose <span class="menu">Edit &gt; Spelling and Grammar &gt; Show Spelling and Grammar</span> (<kbd>⌘:</kbd>).</li>
+<li>To stop the checks as you type, turn off <span class="menu">Edit &gt; Spelling and Grammar &gt; Check Spelling While Typing</span>.</li>
+</ul>
+<p>The editor follows the system settings for smart quotes, smart dashes and text replacement. To change them, use <span class="menu">Edit &gt; Substitutions</span>. Code gets no spelling checks while you type and keeps straight quotes. Check Document Now can still stop at a word in code.</p>
+<p>The checks of <span class="menu">Scripts &gt; Check Document</span> show a wavy line in red, orange or blue. A word can have both lines. See <a href="checks.html">Check your writing</a>.</p>
+
+<h2><a name="text-services"></a>Writing Tools, Look Up and other services</h2>
+<ul>
+<li><strong>Writing Tools.</strong> With Apple Intelligence on, select text and choose <span class="menu">Edit &gt; Writing Tools</span>, or Control-click the selection. Proofread and Rewrite change the text in the document. To undo a change, choose <span class="menu">Edit &gt; Undo</span> (<kbd>⌘Z</kbd>).</li>
+<li><strong>Look Up.</strong> Force click a word, press <kbd>⌃⌘D</kbd>, or Control-click it and choose Look Up.</li>
+<li><strong>Transformations.</strong> Select text and choose <span class="menu">Edit &gt; Transformations &gt; Make Upper Case</span>, Make Lower Case or Capitalize.</li>
+<li><strong>Speech.</strong> Select text and choose <span class="menu">Edit &gt; Speech &gt; Start Speaking</span>.</li>
+<li><strong>Services.</strong> Select text and choose an item from the app menu's Services submenu, or Control-click the selection.</li>
+</ul>
 
 <h2><a name="undo"></a>Undo</h2>
 <p><span class="menu">Edit &gt; Undo</span> (<kbd>⌘Z</kbd>) undoes the last step in the editor you are using. The menu names the step, such as Undo Typing, Undo Paste or Undo Bold. All changes during one visit to a diagram are one step: Undo Diagram Change.</p>
