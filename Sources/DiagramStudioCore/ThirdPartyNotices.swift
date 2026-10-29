@@ -20,6 +20,9 @@ package struct ThirdPartyNotice: Decodable, Hashable, Identifiable, Sendable {
     package let note: String?
     /// False for a program that the app downloads but does not include.
     package let bundled: Bool
+    /// A program outside the resources, relative to the app's Contents
+    /// folder, such as `Helpers/dot`.
+    package let program: String?
     /// The name of the group that ships the component, such as "Mermaid".
     package let group: String
     package let licenseText: String
@@ -136,16 +139,24 @@ package enum ThirdPartyNotices {
     /// The bundled notices in the order of the file, which sorts them by name.
     /// A notice whose folders are all missing from `resources` is left out,
     /// such as pandoc in the App Store build.
-    package static func load(from url: URL? = defaultURL, resources: URL? = Bundle.module.resourceURL) throws -> [ThirdPartyNotice] {
-        try catalog(from: url, resources: resources).notices
+    package static func load(from url: URL? = defaultURL, resources: URL? = Bundle.module.resourceURL,
+                             contents: URL? = Bundle.main.bundleURL.appendingPathComponent("Contents")) throws -> [ThirdPartyNotice] { // Not localised: a folder of the bundle
+        try catalog(from: url, resources: resources, contents: contents).notices
     }
 
     /// The notices with their groups. Notices, groups and licence texts
-    /// without a component in `resources` are left out.
-    package static func catalog(from url: URL? = defaultURL, resources: URL? = Bundle.module.resourceURL) throws -> ThirdPartyCatalog {
+    /// without a component in `resources` are left out. So is a program
+    /// that is not in `contents`, the app's Contents folder, such as `dot`
+    /// on an Intel Mac or in the App Store build.
+    package static func catalog(from url: URL? = defaultURL, resources: URL? = Bundle.module.resourceURL,
+                                contents: URL? = Bundle.main.bundleURL.appendingPathComponent("Contents")) throws -> ThirdPartyCatalog { // Not localised: a folder of the bundle
         guard let url else { throw CocoaError(.fileNoSuchFile) }
         let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
         let notices = file.components.filter { notice in
+            if let program = notice.program {
+                guard let contents else { return true }
+                return FileManager.default.fileExists(atPath: contents.appendingPathComponent(program).path)
+            }
             guard let resources else { return true }
             return notice.folders.isEmpty || notice.folders.contains { FileManager.default.fileExists(atPath: resources.appendingPathComponent($0).path) }
         }
