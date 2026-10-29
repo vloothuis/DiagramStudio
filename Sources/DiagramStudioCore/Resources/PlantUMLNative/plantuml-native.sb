@@ -1,29 +1,40 @@
-;; Spike: sandbox profile for PlantUML's macOS native image, run as one
-;; long-lived process that reads diagrams on stdin and writes SVG to stdout
-;; (plantuml -tsvg -pipe -pipedelimitor ...). See
-;; docs/plantuml-native-sandbox-spike.md.
+;; Sandbox profile for PlantUML's macOS native image, run as one long-lived
+;; process that reads diagrams on stdin and writes SVG to stdout
+;; (plantuml -tsvg -pipe -pipedelimitor ...). PlantUMLNativeEngine starts it
+;; with sandbox-exec. See docs/plantuml-native-sandbox-spike.md.
 ;;
 ;; Everything is denied unless a rule below allows it. The process may read
 ;; its own binary, system libraries and system fonts. It may read and write
-;; its own temporary folder. It gets no network, no user files, no other
-;; programs and no new processes. The allowances were found with a
+;; its own temporary folder. It may start one other program: the Graphviz
+;; dot in the app bundle, which inherits this profile. It gets no network,
+;; no user files and no other programs. The allowances were found with a
 ;; reporting profile and `log stream`; ablate.py then removed each one and
 ;; kept only those without which a render failed or changed.
 ;;
-;; Parameters (sandbox-exec -D NAME=value), both resolved real paths:
+;; Parameters (sandbox-exec -D NAME=value), all resolved real paths:
 ;;   BINARY  the plantuml executable
+;;   DOT     the bundled Graphviz dot, which PlantUML finds in GRAPHVIZ_DOT
 ;;   TMP     a folder for this process only; also its working directory
-;; The host also sets TZ, TMPDIR=TMP and -Djava.io.tmpdir=TMP.
+;; The host also sets TZ, TMPDIR=TMP, GRAPHVIZ_DOT=DOT and
+;; -Djava.io.tmpdir=TMP.
 (version 1)
 (deny default)
 
-;; Start the binary itself, and nothing else. sandbox-exec applies the
-;; profile and then executes BINARY.
+;; Start the binary itself. sandbox-exec applies the profile and then
+;; executes BINARY.
 (allow process-exec (literal (param "BINARY")))
 (allow file-read* (literal (param "BINARY")))
 
-;; dyld walks the path to the binary and opens the root of the file system.
-(allow file-read-metadata (path-ancestors (param "BINARY")) (path-ancestors (param "TMP")))
+;; PlantUML starts Graphviz as `dot -V` and `dot -Tsvg`, with the graph on
+;; stdin. Starting a program needs a fork; the forked process may then
+;; execute DOT and nothing else. dot runs in this sandbox too, so it can
+;; read and write no more than PlantUML.
+(allow process-fork)
+(allow process-exec (literal (param "DOT")))
+(allow file-read* (literal (param "DOT")))
+
+;; dyld walks the path to the binaries and opens the root of the file system.
+(allow file-read-metadata (path-ancestors (param "BINARY")) (path-ancestors (param "DOT")) (path-ancestors (param "TMP")))
 (allow file-read-data (literal "/"))
 
 ;; Java's font scan and AWT text measuring: system fonts only. Without
