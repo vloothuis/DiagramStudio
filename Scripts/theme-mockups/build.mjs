@@ -47,7 +47,12 @@ function plantumlRules (theme, t, indent) {
     // Dark mode paints a background behind class and component diagrams.
     block('document', { BackgroundColor: t.bg ?? 'transparent' }, indent),
     block('element', { BackgroundColor: fillOf(t.fill, t.gradTo), LineColor: t.line, FontColor: t.fillText ?? t.text, FontStyle: bold }, indent),
-    block('title', { FontSize: theme.fontSize + 4, FontStyle: 'bold', FontColor: t.text, BackgroundColor: 'transparent', LineThickness: 0 }, indent),
+    // The diagram's title. A `title` rule outside `document` also matches
+    // the shapes of component, use case and deployment diagrams, which
+    // then lose their fill and outline.
+    `${indent}document {`,
+    block('title', { FontSize: theme.fontSize + 4, FontStyle: 'bold', FontColor: t.text, BackgroundColor: 'transparent', LineThickness: 0 }, indent + '  '),
+    `${indent}}`,
     block('arrow', arrow, indent),
     block('note', note, indent),
     `${indent}sequenceDiagram {`,

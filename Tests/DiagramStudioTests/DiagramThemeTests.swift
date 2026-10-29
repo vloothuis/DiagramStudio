@@ -264,6 +264,137 @@ struct DiagramThemeRenderTests {
         #expect(darkVariables.lowercased().contains("#ff0000") && darkVariables.contains("system-ui"))
     }
 
+    /// Every shape of a description diagram, alone and holding other
+    /// shapes, and the C4 shapes. A top-level `title` rule in a theme once
+    /// matched these shapes too, which drew them without fill and outline.
+    static let shapeSources = [
+        """
+        @startuml
+        title Shapes
+        actor Actor
+        usecase Usecase
+        storage Storage
+        node Node
+        cloud Cloud
+        database Database
+        queue Queue
+        stack Stack
+        frame Frame
+        folder Folder
+        file File
+        card Card
+        agent Agent
+        artifact Artifact
+        boundary Boundary
+        control Control
+        entity Entity
+        collections Collections
+        hexagon Hexagon
+        person Person
+        rectangle Rectangle
+        component Component
+        interface Interface
+        package Package
+        node "Node group" {
+          rectangle InNode
+        }
+        frame "Frame group" {
+          card InFrame
+        }
+        folder "Folder group" {
+          file InFolder
+        }
+        cloud "Cloud group" {
+          storage InCloud
+        }
+        rectangle "Rectangle group" {
+          usecase InRectangle
+        }
+        package "Package group" {
+          component InPackage
+        }
+        Actor --> Usecase
+        @enduml
+        """,
+        """
+        @startuml
+        !include <C4/C4_Container>
+        title C4
+        Person(user, "User")
+        Person_Ext(guest, "Guest")
+        System_Ext(bank, "Bank")
+        System_Boundary(shop, "Shop") {
+          Container(app, "App", "Swift")
+          ContainerDb(db, "Database", "SQLite")
+        }
+        Rel(user, app, "Uses")
+        Rel(app, db, "Reads")
+        Rel(app, bank, "Pays")
+        @enduml
+        """,
+    ]
+
+    /// The names of the shapes in a PlantUML SVG that have neither a
+    /// visible outline nor a fill other than the backdrop.
+    static func invisibleShapes(in svg: String, backdrop: String?) -> [String] {
+        let groups = svg.matches(of: #/<g class="(?:entity|cluster)"[^>]*data-qualified-name="([^"]*)"[^>]*>(.*?)</g>/#.dotMatchesNewlines())
+        func value(_ name: String, in tag: Substring) -> String? {
+            if let match = tag.firstMatch(of: try! Regex("[\\s\"]\(name)=\"([^\"]*)\"")) { return String(match.output[1].substring ?? "") }
+            if let match = tag.firstMatch(of: try! Regex("[;\"]\(name):([^;\"]*)")) { return String(match.output[1].substring ?? "") }
+            return nil
+        }
+        func visible(_ colour: String?) -> Bool {
+            guard let colour = colour?.lowercased().trimmingCharacters(in: .whitespaces), !colour.isEmpty else { return false }
+            if colour == "none" || colour == "transparent" { return false }
+            // #RRGGBBAA and #RGBA with zero alpha.
+            if colour.hasPrefix("#"), colour.count == 9, colour.hasSuffix("00") { return false }
+            if colour.hasPrefix("#"), colour.count == 5, colour.hasSuffix("0") { return false }
+            return true
+        }
+        var names: [String] = []
+        for group in groups {
+            let shapes = group.output.2.matches(of: #/<(?:rect|ellipse|circle|polygon|polyline|path|line)\b[^>]*>/#).map { $0.output[...] }
+            let shown = shapes.contains { tag in
+                let stroke = value("stroke", in: tag)
+                let width = value("stroke-width", in: tag).flatMap { Double($0.replacingOccurrences(of: "px", with: "")) } ?? 1
+                if visible(stroke), width > 0 { return true }
+                let fill = value("fill", in: tag)
+                guard visible(fill), let fill else { return false }
+                return fill.lowercased() != backdrop?.lowercased()
+            }
+            if !shown { names.append(String(group.output.1)) }
+        }
+        return names
+    }
+
+    @Test func findsInvisibleShapes() {
+        let svg = """
+        <g class="entity" data-qualified-name="A"><ellipse fill="#00000000" stroke="#A9CBF2" stroke-width="0"/><text>A</text></g>\
+        <g class="entity" data-qualified-name="B"><rect fill="none"/></g>\
+        <g class="entity" data-qualified-name="C"><rect fill="#FFFFFF"/></g>\
+        <g class="entity" data-qualified-name="D"><rect fill="#EAF3FF" stroke="#A9CBF2" stroke-width="0"/></g>\
+        <g class="cluster" data-qualified-name="E"><path d="M0 0" style="stroke:#D2D2D7;stroke-width:0.75;" fill="none"/></g>
+        """
+        #expect(Self.invisibleShapes(in: svg, backdrop: "#FFFFFF") == ["A", "B", "C"])
+    }
+
+    /// Every theme draws each PlantUML shape with an outline or a fill, in
+    /// both appearances.
+    @Test func everyThemeDrawsEveryPlantUMLShape() async throws {
+        guard try await plantUML("@startuml\nA -> B\n@enduml", theme: .classic) != nil else { return }
+        for theme in DiagramTheme.allCases {
+            for appearance in [DiagramAppearance.light, .dark] {
+                for (index, source) in Self.shapeSources.enumerated() {
+                    guard let svg = try await plantUML(source, theme: theme, appearance: appearance) else { return }
+                    let count = svg.matches(of: #/<g class="(?:entity|cluster)"/#).count
+                    #expect(count >= (index == 0 ? 30 : 6), "\(theme) \(appearance) shapes \(index): \(count) shapes")
+                    let invisible = Self.invisibleShapes(in: svg, backdrop: appearance == .light ? "#FFFFFF" : nil)
+                    #expect(invisible.isEmpty, "\(theme) \(appearance) shapes \(index) without fill or outline: \(invisible)")
+                }
+            }
+        }
+    }
+
     /// Every theme renders the common diagram kinds in both engines and
     /// both appearances.
     @Test func everyThemeRenders() async throws {

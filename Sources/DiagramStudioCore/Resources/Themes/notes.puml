@@ -18,12 +18,14 @@ element {
   LineColor #DDD5C3
   FontColor #2B2A27
 }
-title {
-  FontSize 17
-  FontStyle bold
-  FontColor #2B2A27
-  BackgroundColor transparent
-  LineThickness 0
+document {
+  title {
+    FontSize 17
+    FontStyle bold
+    FontColor #2B2A27
+    BackgroundColor transparent
+    LineThickness 0
+  }
 }
 arrow {
   LineColor #9C9486
@@ -194,12 +196,14 @@ componentDiagram {
     LineColor #4D483F
     FontColor #ECE7DC
   }
-  title {
-    FontSize 17
-    FontStyle bold
-    FontColor #ECE7DC
-    BackgroundColor transparent
-    LineThickness 0
+  document {
+    title {
+      FontSize 17
+      FontStyle bold
+      FontColor #ECE7DC
+      BackgroundColor transparent
+      LineThickness 0
+    }
   }
   arrow {
     LineColor #8A8378
