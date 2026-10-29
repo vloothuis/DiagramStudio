@@ -444,7 +444,7 @@ enum ValeConfiguration {
         // check knows English only.
         if let vocabulary { lines.append("Vocab = \(vocabulary.name)") }
         lines += ["IgnoredScopes = \(ignoredScopes)", "", "[*]",
-                  "BasedOnStyles = " + ((vocabulary?.rejects == true ? ["Vale"] : []) + included.map(\.name)).joined(separator: ", ")]
+                  "BasedOnStyles = " + ((vocabulary?.rejects == true ? ["Vale"] : []) + included.map(\.name)).joined(separator: ", ")] // Not localised: Vale configuration
         if vocabulary?.rejects == true {
             lines += ["Vale.Spelling = NO", "Vale.Terms = NO", "Vale.Repetition = NO"]
         }

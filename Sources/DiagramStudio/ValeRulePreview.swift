@@ -14,7 +14,7 @@ enum ValeRulePreview {
     }
 
     /// The name of the style that holds the rule in the preview.
-    static let styleName = "Preview"
+    static let styleName = "Preview" // Not localised: a style name
 
     static func run(yaml: String, ruleName: String, sample: String, program: URL? = BuiltInVale.bundledProgram,
                     profile: URL? = BuiltInVale.profile, timeout: Duration = .seconds(5)) async -> Outcome {
@@ -22,12 +22,12 @@ enum ValeRulePreview {
         let manager = FileManager.default
         let folder = manager.temporaryDirectory.appendingPathComponent("DiagramStudioRulePreview-\(UUID().uuidString)", isDirectory: true)
         defer { try? manager.removeItem(at: folder) }
-        let style = folder.appendingPathComponent("Styles/\(styleName)", isDirectory: true)
+        let style = folder.appendingPathComponent("Styles/\(styleName)", isDirectory: true) // Not localised: a folder
         do {
             try manager.createDirectory(at: style, withIntermediateDirectories: true)
             try Data(yaml.utf8).write(to: style.appendingPathComponent(ruleName + ".yml"))
             let configuration = [
-                "StylesPath = \(folder.appendingPathComponent("Styles").path)",
+                "StylesPath = \(folder.appendingPathComponent("Styles").path)", // Not localised: Vale configuration
                 "MinAlertLevel = suggestion", "IgnoredScopes = \(ValeConfiguration.ignoredScopes)", "", "[*]",
                 "BasedOnStyles = \(styleName)",
             ].joined(separator: "\n") + "\n"

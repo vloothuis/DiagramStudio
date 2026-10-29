@@ -55,7 +55,7 @@ struct RuleEditor: View {
         .task(id: previewKey) {
             try? await Task.sleep(for: Self.previewDelay)
             guard !Task.isCancelled else { return }
-            let name = ValeStyle.isValidName(draft.name) ? draft.name : "Rule"
+            let name = ValeStyle.isValidName(draft.name) ? draft.name : "Rule" // Not localised: a file name
             let outcome = await ValeRulePreview.run(yaml: draft.yaml, ruleName: name, sample: sample)
             guard !Task.isCancelled else { return }
             preview = outcome

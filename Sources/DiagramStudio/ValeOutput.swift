@@ -17,7 +17,7 @@ enum ValeOutput {
             var name: String?
             var params: [String]?
 
-            private enum CodingKeys: String, CodingKey { case name = "Name", params = "Params" }
+            private enum CodingKeys: String, CodingKey { case name = "Name", params = "Params" } // Not localised: JSON keys
         }
 
         var check: String
@@ -30,8 +30,8 @@ enum ValeOutput {
         var suggestions: [String]?
 
         private enum CodingKeys: String, CodingKey {
-            case check = "Check", message = "Message", severity = "Severity", line = "Line", span = "Span", match = "Match"
-            case action = "Action", suggestions = "Suggestions"
+            case check = "Check", message = "Message", severity = "Severity", line = "Line", span = "Span", match = "Match" // Not localised: JSON keys
+            case action = "Action", suggestions = "Suggestions" // Not localised: JSON keys
         }
     }
 
@@ -42,7 +42,7 @@ enum ValeOutput {
         var path: String?
         var line: Int?
 
-        private enum CodingKeys: String, CodingKey { case code = "Code", text = "Text", path = "Path", line = "Line" }
+        private enum CodingKeys: String, CodingKey { case code = "Code", text = "Text", path = "Path", line = "Line" } // Not localised: JSON keys
 
         /// The text for people: the message, with the rule file and line when Vale names them.
         var description: String {

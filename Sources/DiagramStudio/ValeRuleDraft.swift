@@ -370,7 +370,7 @@ struct ValeRuleDraft: Equatable {
                 let code = line.dropFirst("language:".count).trimmingCharacters(in: .whitespaces).lowercased()
                 guard ["en", "nl"].contains(code) else { return nil }
                 draft.language = code
-            } else if line.hasPrefix("Made with the rule form") || line.isEmpty {
+            } else if line.hasPrefix("Made with the rule form") || line.isEmpty { // Not localised: a comment in the rule file
                 continue
             } else {
                 summary.append(line)
