@@ -101,6 +101,9 @@ final class DiagramDocumentModel: ObservableObject {
     /// as edited. `restoresSavedFile` is true when an undo or redo made the
     /// text the same as the saved file again, so the document is not edited.
     var onEdit: @MainActor (_ restoresSavedFile: Bool) -> Void = { _ in }
+    /// Called when the document is about to be saved, so the checkers of
+    /// Scripts > Checkers run again.
+    var onSave: @MainActor () -> Void = {}
     /// The text the document opened with. An untitled document that returns
     /// to it is not edited.
     private let openedData: Data

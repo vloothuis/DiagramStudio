@@ -380,6 +380,38 @@ final class DebugControlServer {
             session.stop()
             return ["stopped": running ?? NSNull(), "progress": session.showsProgress]
         },
+        "checkers": { _ in
+            // The checkers of Scripts > Checkers and whether they are on.
+            let library = ScriptLibrary.shared
+            library.reload()
+            return ["checkers": library.allCheckers.map { checker -> [String: Any] in
+                ["name": checker.name, "title": checker.title, "id": checker.checkerID, "builtIn": checker.isBuiltIn,
+                 "enabled": library.isEnabled(checker), "file": checker.url.path]
+            }]
+        },
+        "set-checker": { arguments in
+            // Turns a checker on or off, as its item in Scripts > Checkers does.
+            guard let name = arguments["name"] as? String else { throw DebugError("Give the name of a checker, such as \"Long Sentences\".") }
+            guard let checker = ScriptLibrary.shared.checker(named: name) else {
+                throw DebugError("No checker \(name). Checkers: \(ScriptLibrary.shared.allCheckers.map(\.name).joined(separator: ", "))")
+            }
+            let enabled = arguments["enabled"] as? Bool ?? true
+            ScriptLibrary.shared.setEnabled(checker, enabled)
+            return ["checker": checker.checkerID, "enabled": ScriptLibrary.shared.isEnabled(checker)]
+        },
+        "findings": { arguments in
+            // The findings that the window's editor underlines.
+            let window = try targetWindow(arguments)
+            guard let session = CheckerSession.session(for: window) else { throw DebugError("The window has no document.") }
+            return ["findings": jsonValue(await session.findings())]
+        },
+        "reveal-finding": { arguments in
+            // Scripts > Next Finding (direction 1) or Previous Finding (-1).
+            let window = try targetWindow(arguments)
+            guard let session = CheckerSession.session(for: window) else { throw DebugError("The window has no document.") }
+            await session.revealFinding(arguments["direction"] as? Int ?? 1)
+            return ["announcements": Array(AccessibilityAnnouncer.history.suffix(1))]
+        },
         "intent": { arguments in
             // Runs a Shortcuts action with the parameters that Shortcuts would pass.
             let path = (arguments["path"] as? String).map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }

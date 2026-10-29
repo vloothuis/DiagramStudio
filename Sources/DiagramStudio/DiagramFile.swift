@@ -24,7 +24,10 @@ final class DiagramFile: @preconcurrency ReferenceFileDocument, @unchecked Senda
     }
 
     /// SwiftUI takes snapshots on the main thread before it writes them.
-    @MainActor func snapshot(contentType: UTType) throws -> DiagramDocument { model.document }
+    @MainActor func snapshot(contentType: UTType) throws -> DiagramDocument {
+        model.onSave()
+        return model.document
+    }
 
     func fileWrapper(snapshot: DiagramDocument, configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: snapshot.data)
