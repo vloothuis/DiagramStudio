@@ -388,7 +388,7 @@ Done on 2026-10-29, the first part:
 - **Built-in style (done).** `DiagramStudio` has ten rules: `LongSentences`, `PassiveVoice`, `EmDashes`, `Abbreviations` and `DifficultWords`, and the Dutch `LangeZinnen`, `LijdendeVorm`, `LangStreepje`, `Afkortingen` and `MoeilijkeWoorden`. They port the awk checkers and their word lists; the long sentences and abbreviations use `script` rules, and the difficult words `substitution` rules. The app turns off the rules of the other language with `DIAGRAM_STUDIO_LANGUAGE`, so one style serves both. The tests run the awk samples and more, in both languages, with the pinned Vale.
 - **Configuration (done).** A project's Vale configuration wins. Otherwise the app writes `vale-<language>.ini` in Application Support, with the app's and the user's styles paths, and runs Vale with `--no-global`. Style and rule names that would go into the file must be ASCII letters, digits, `-` and `_`.
 - **The Checks window (done).** A sidebar with the built-in style, the user's styles and the checker scripts, each with a switch; a table of rules with a switch, severity, languages, example and link; New Script, Import (a folder or zip, validated, nothing runs), Export (a zip), Remove, and Help, which opens the new Checks page. Scripts > Check Document, Checks…, Next Finding and Previous Finding replace the Checkers submenu. The old `enabledCheckers` setting moves to the new settings once.
-- **Not done yet.** Package downloads, the readability summary and reports.
+- **Done in the third part.** Package downloads, the readability summary and reports.
 
 Done on 2026-10-29, the second part (details in the README under Checks):
 
@@ -406,6 +406,22 @@ Known limits of the second part:
 - Scripts > Show Findings needs a key window, so the end-to-end check opens the panel with the toolbar button.
 - The rule form reads only the YAML it can write; other rules open in a text editor.
 
+Done on 2026-10-29, the third part, which completes Step 1c (details in the README under Checks):
+
+- **Get Styles (done).** A sheet in the Checks window with a catalogue in the app: Microsoft, Google, Red Hat, proselint, write-good, alex, Readability and Joblint, all MIT except proselint (BSD 3-Clause). Install takes the latest release from GitHub's API, not a pinned tag, and compares the file's SHA-256 with the digest that the API publishes; without a digest a catalogue install is refused. The download goes through Import's checks. The sheet shows the licence and its text before Install. `Packages.json` records the version, source, SHA-256 and whether it was verified. Check for Updates runs on request, or weekly when the user turns that on (off at first), and installs nothing. Move to Trash removes a package. Add from URL takes a GitHub repository, a release file or any HTTPS zip, and warns when no digest checks it. Requests use an ephemeral `URLSession` without cookies, with timeouts and HTTPS only. Packages are downloaded, not bundled, so the Acknowledgements do not change.
+- **Readability summary (done).** A section above the findings with the reading level (Flesch-Kincaid grade with the reading-ease label for English; Flesch-Douma as an estimated language level for Dutch), the words, the average and longest sentence, a sentence-length distribution and the passive share from the built-in rules' patterns. Computed in Swift on the text that the checks read, because Vale's `metric` rules give only a pass or fail.
+- **Findings report (done).** File > Export > Findings Report… and a button in the panel save Markdown or CSV with the document, date, configuration, readability summary and the findings grouped by rule.
+
+Known limits of the third part:
+
+- GitHub publishes digests only for release files uploaded since June 2025. On 2026-10-29 proselint, write-good, alex and Joblint had none, so the catalogue cannot install them; Add from URL installs them unverified after a warning. They install from the catalogue once a new release has a digest.
+- Without a GitHub account the API allows 60 requests an hour per address; the sheet shows the limit when it is reached.
+- An update follows the latest release, also when the user first added a specific tag through Add from URL.
+- The weekly check shows updates only in the sheet; there is no notification.
+- The catalogue's descriptions are in English.
+- Syllables are counted by rules of thumb, so the levels are approximate; the language levels for Dutch are a rule of thumb on the Flesch-Douma score, not a CEFR assessment.
+- The end-to-end check cannot always read the inspector in the accessibility tree of a background window, so it reads the readability summary through the debug server.
+
 Known limits. The Checks window cannot be captured in a screenshot by the debug server while the app is in the background: SwiftUI's lists and tables draw nothing through `cacheDisplay` or `CALayer.render`, and a window server capture needs screen recording permission. `Scripts/check-checkers.sh` reads the window's accessibility tree instead.
 
 - **Vale in the app.** Vale is MIT licensed and is one program. `build-app.sh` adds a pinned version, checked by SHA-256, like the bundled `dot`. The app runs it like a checker script: the text on standard input, findings in Vale's line format.
@@ -419,9 +435,10 @@ Known limits. The Checks window cannot be captured in a screenshot by the debug 
   - A Help button that opens the Checks page of the Help book.
 - **Findings panel.** Findings grouped by rule or severity, with a filter. Click to jump to one. Fix a finding that has a suggestion, or fix all findings of one rule as one undo step. Ignore a finding once, in this document, or the whole rule. Add a word to the accepted or rejected vocabulary.
 - **Profiles.** Named sets of styles and rules, such as Technical writing, Plain English, Eenvoudig Nederlands (B1) and Editorial. A profile applies to the app, a folder (through `.vale.ini`) or a document (through front matter).
-- **Later.** Browse and download Vale packages (Microsoft, Google, Red Hat, proselint, write-good, alex, Readability) with checksums, and offer updates without installing them silently. A readability summary: reading level, an estimate of B1 for Dutch, sentence lengths, and the share of passive sentences. Export the findings as Markdown or CSV. A rule type that asks a language model, opt-in, through the provider layer.
+- **Downloads, readability and reports (done).** Browse and download Vale packages with checksums, and offer updates without installing them silently. A readability summary with the reading level, an estimated language level for Dutch, sentence lengths and the share of passive sentences. Export the findings as Markdown or CSV.
+- **Later.** A rule type that asks a language model, opt-in, through the provider layer.
 
-Order: first Vale in the app, the built-in style, and the Checks window with sources, rules, New Script, import, export and Help (done). Then New Rule with the live sample, the findings panel and profiles (done). Then downloads, the readability summary and reports.
+Order: first Vale in the app, the built-in style, and the Checks window with sources, rules, New Script, import, export and Help (done). Then New Rule with the live sample, the findings panel and profiles (done). Then downloads, the readability summary and reports (done). Step 1c is done.
 
 #### Dutch rules: sources
 
