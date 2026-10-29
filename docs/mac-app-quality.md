@@ -388,7 +388,23 @@ Done on 2026-10-29, the first part:
 - **Built-in style (done).** `DiagramStudio` has ten rules: `LongSentences`, `PassiveVoice`, `EmDashes`, `Abbreviations` and `DifficultWords`, and the Dutch `LangeZinnen`, `LijdendeVorm`, `LangStreepje`, `Afkortingen` and `MoeilijkeWoorden`. They port the awk checkers and their word lists; the long sentences and abbreviations use `script` rules, and the difficult words `substitution` rules. The app turns off the rules of the other language with `DIAGRAM_STUDIO_LANGUAGE`, so one style serves both. The tests run the awk samples and more, in both languages, with the pinned Vale.
 - **Configuration (done).** A project's Vale configuration wins. Otherwise the app writes `vale-<language>.ini` in Application Support, with the app's and the user's styles paths, and runs Vale with `--no-global`. Style and rule names that would go into the file must be ASCII letters, digits, `-` and `_`.
 - **The Checks window (done).** A sidebar with the built-in style, the user's styles and the checker scripts, each with a switch; a table of rules with a switch, severity, languages, example and link; New Script, Import (a folder or zip, validated, nothing runs), Export (a zip), Remove, and Help, which opens the new Checks page. Scripts > Check Document, Checks…, Next Finding and Previous Finding replace the Checkers submenu. The old `enabledCheckers` setting moves to the new settings once.
-- **Not done yet.** New Style and New Rule, the findings panel, profiles, package downloads, the readability summary and reports.
+- **Not done yet.** Package downloads, the readability summary and reports.
+
+Done on 2026-10-29, the second part (details in the README under Checks):
+
+- **Vale's JSON output (done).** The app runs Vale with `--output=JSON` instead of a template. The JSON gives the found text and the rule's `Action` with its suggestions, which become fixes, and the end of each finding. Vale writes a refused rule or configuration as JSON on standard error. Checker scripts keep the line format.
+- **New Style and New Rule (done).** A form per rule type: `existence`, `substitution`, `occurrence`, `consistency`, `capitalization` and `metric`. The metric type fits: Vale computes the formula on the whole document. The form writes the YAML, quoted and escaped so typed text cannot add keys, and shows it read-only, with Edit in Text Editor. A sample field runs the bundled Vale with only the rule, 0.4 seconds after the last change. Users edit and delete their rules; built-in rules can be duplicated into a user style. Words get `\b` only next to letters and digits, with `nonword: true`, because Vale's own word boundaries never match "e.g.".
+- **Findings panel (done).** A Findings tab of the inspector, toggled with Scripts > Show Findings (`⌥⌘'`) and a toolbar item in the palette. Grouping by rule or severity, a filter, the count and the configuration line. Fix and Fix All are one named undo step each and check the text before they change it. Ignore Once is kept per window; Ignore in This Document is an extended attribute on the file, so the Markdown never changes. Vale's comment syntax is not offered. Turn Off Rule changes the document's profile. Accepted and rejected words go to the app's vocabulary, or to a project's `Vocab` after the user confirms.
+- **Profiles (done).** Plain Language and Everything Off ship read-only; the old settings became My Checks. Users create, duplicate, rename and delete profiles and pick a default. Order: a project's `.vale.ini`, then `checks:` in front matter, then the default. Export and import carry the profiles and the vocabulary.
+
+Known limits of the second part:
+
+- Ignore in This Document is lost when another app, Git or a sync service copies the file without its extended attributes. It matches the rule, the found text and the text of the line, so an edit to that line shows the finding again.
+- Fix needs the found text from Vale's JSON, so checker scripts get no Fix. Fix All fixes only findings with one suggestion.
+- Rejected words need Vale's own `Vale` style for `Vale.Avoid`; its spelling, terms and repetition rules stay off.
+- A readability limit for Dutch is an estimate, because Vale counts syllables with English rules.
+- Scripts > Show Findings needs a key window, so the end-to-end check opens the panel with the toolbar button.
+- The rule form reads only the YAML it can write; other rules open in a text editor.
 
 Known limits. The Checks window cannot be captured in a screenshot by the debug server while the app is in the background: SwiftUI's lists and tables draw nothing through `cacheDisplay` or `CALayer.render`, and a window server capture needs screen recording permission. `Scripts/check-checkers.sh` reads the window's accessibility tree instead.
 
@@ -405,7 +421,7 @@ Known limits. The Checks window cannot be captured in a screenshot by the debug 
 - **Profiles.** Named sets of styles and rules, such as Technical writing, Plain English, Eenvoudig Nederlands (B1) and Editorial. A profile applies to the app, a folder (through `.vale.ini`) or a document (through front matter).
 - **Later.** Browse and download Vale packages (Microsoft, Google, Red Hat, proselint, write-good, alex, Readability) with checksums, and offer updates without installing them silently. A readability summary: reading level, an estimate of B1 for Dutch, sentence lengths, and the share of passive sentences. Export the findings as Markdown or CSV. A rule type that asks a language model, opt-in, through the provider layer.
 
-Order: first Vale in the app, the built-in style, and the Checks window with sources, rules, New Script, import, export and Help. Then New Rule with the live sample, the findings panel and profiles. Then downloads, the readability summary and reports.
+Order: first Vale in the app, the built-in style, and the Checks window with sources, rules, New Script, import, export and Help (done). Then New Rule with the live sample, the findings panel and profiles (done). Then downloads, the readability summary and reports.
 
 #### Dutch rules: sources
 
