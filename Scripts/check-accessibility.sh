@@ -136,19 +136,23 @@ wait_for sh -c "Scripts/debug-client.sh document '{\"window\": $notes}' | /usr/b
 wait_for ready "$notes" source "document.querySelector('.cm-content') !== null" || fail "the inspector's editor did not load"
 audit "$notes" "notes.md with the inspector"
 
-client perform-menu '{"path": ["Diagram Studio", "Settings…"]}' >/dev/null
+# Each tab of Settings. The window takes the title of its tab. The check
+# puts back the tab that the debug build had.
+tab_before="$(client settings | field tab)"
+for tab in general diagrams checks; do
+  settings="$(client settings "{\"tab\": \"$tab\"}" | field id)"
+  [[ -n "$settings" ]] || fail "Settings did not open at $tab"
+  audit "$settings" "Settings, $tab"
+done
+client settings "{\"tab\": \"$tab_before\"}" >/dev/null
 client perform-menu '{"path": ["Diagram Studio", "Acknowledgements…"]}' >/dev/null
-settings=""
 acknowledgements=""
 for _ in $(seq 50); do
-  settings="$(window_titled "Diagram Studio Settings" || true)"
   acknowledgements="$(window_titled Acknowledgements || true)"
-  [[ -n "$settings" && -n "$acknowledgements" ]] && break
+  [[ -n "$acknowledgements" ]] && break
   sleep 0.2
 done
-[[ -n "$settings" ]] || fail "Settings did not open"
 [[ -n "$acknowledgements" ]] || fail "Acknowledgements did not open"
-audit "$settings" Settings
 audit "$acknowledgements" Acknowledgements
 
 [[ "$(client windows | field active)" == false ]] || fail "the app became active"
