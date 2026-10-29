@@ -59,6 +59,8 @@ struct DocumentActions {
     var insertTable: @MainActor (MarkdownTableSize) -> Void = { _ in }
     /// Runs a script on the selection, or on the whole document.
     var runScript: @MainActor (TextScript) -> Void = { _ in }
+    /// Selects the next (1) or previous (-1) finding of the checkers.
+    var revealFinding: @MainActor (Int) -> Void = { _ in }
 
     func canShare(_ item: DiagramShare.Item) -> Bool {
         switch item {

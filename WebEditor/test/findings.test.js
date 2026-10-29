@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { EditorState as ProseState } from '@milkdown/kit/prose/state'
+import { EditorState } from '@codemirror/state'
+import { adjacentFinding, documentRanges, findingRange, findingsKey, findingsPlugin, keepSourceFindings, lineStarts, proseFindings, setSourceFindings, sourceFindings, sourceFindingsField, textRanges } from '../src/findings.js'
+import { milkdown } from './milkdown-headless.js'
+
+const { parse, serialize } = await milkdown()
+
+// The text of each range that a finding at `line` and `column` underlines.
+const underlined = (text, finding) => {
+  const range = findingRange(text, lineStarts(text), finding)
+  return range && text.slice(range.from, range.to)
+}
+
+test('finds a word from its line and column', () => {
+  const text = 'First line\nSecond word here\n'
+  assert.equal(underlined(text, { line: 2, column: 8 }), 'word')
+  assert.equal(underlined(text, { line: 1, column: 1 }), 'First')
+  // A column on a space underlines that space.
+  assert.equal(underlined(text, { line: 1, column: 6 }), ' ')
+})
+
+test('counts columns in characters, not in UTF-16 units', () => {
+  const text = 'A 😀 émoji café\n'
+  assert.equal(underlined(text, { line: 1, column: 5 }), 'émoji')
+  assert.equal(underlined(text, { line: 1, column: 3, endColumn: 3 }), '😀')
+  assert.equal(underlined(text, { line: 1, column: 11 }), 'café')
+})
+
+test('takes the end column as part of the finding', () => {
+  const text = 'one two three\nfour five\n'
+  assert.equal(underlined(text, { line: 1, column: 5, endColumn: 7 }), 'two')
+  assert.equal(underlined(text, { line: 1, column: 5, endLine: 2, endColumn: 4 }), 'two three\nfour')
+  // An end past the line stops at the end of the line.
+  assert.equal(underlined(text, { line: 2, column: 6, endColumn: 99 }), 'five')
+})
+
+test('ignores places that the text does not have', () => {
+  const text = 'short\n'
+  assert.equal(underlined(text, { line: 3, column: 1 }), null)
+  assert.equal(underlined(text, { line: 1, column: 40 }), null)
+  assert.equal(underlined(text, { line: 0, column: 1 }), null)
+  // The column after the last character is the end of the line: nothing to underline.
+  assert.equal(underlined(text, { line: 1, column: 6 }), null)
+})
+
+test('keeps Windows line endings out of the range', () => {
+  assert.equal(underlined('one\r\ntwo\r\n', { line: 1, column: 1, endColumn: 9 }), 'one')
+})
+
+test('sorts the findings and drops those without a message', () => {
+  const ranges = textRanges('b a\n', [
+    { line: 1, column: 3, message: 'second', severity: 'note' },
+    { line: 1, column: 1, message: 'first', severity: 'odd' },
+    { line: 1, column: 1, message: '' },
+  ])
+  assert.deepEqual(ranges.map(range => [range.from, range.message, range.severity]), [[0, 'first', 'warning'], [2, 'second', 'note']])
+})
+
+// MARK: Milkdown
+
+const blockText = node => serialize(node.type.schema.topNodeType.create(null, [node]))
+const isDiagram = node => node.type.name === 'code_block' && ['plantuml', 'mermaid'].includes(node.attrs.language)
+
+// The document text of each finding in the Markdown of a document.
+function documentTexts(markdown, findings) {
+  const doc = parse(markdown)
+  const text = serialize(doc)
+  const ranges = documentRanges(doc, text, findings, blockText, isDiagram)
+  return { text, found: ranges.map(range => doc.textBetween(range.from, range.to, '\n')) }
+}
+
+// The line and column of the first `word` in a text.
+function place(text, word, occurrence = 0) {
+  let index = -1
+  for (let count = 0; count <= occurrence; count += 1) index = text.indexOf(word, index + 1)
+  const before = text.slice(0, index)
+  const line = before.split('\n').length
+  return { line, column: [...before.slice(before.lastIndexOf('\n') + 1)].length + 1, endColumn: [...before.slice(before.lastIndexOf('\n') + 1)].length + [...word].length, message: word }
+}
+
+test('maps findings in Markdown to the document', () => {
+  const markdown = '# The title\n\nSome **bold** text and a [link](https://example.com/target) here.\n\n* first item\n* second item\n\n> quoted words\n'
+  const doc = parse(markdown)
+  const text = serialize(doc)
+  const words = ['title', 'bold', 'text', 'link', 'here', 'second', 'quoted']
+  const { found } = documentTexts(markdown, words.map(word => place(text, word)))
+  assert.deepEqual(found, words)
+})
+
+test('skips the link target after the link text', () => {
+  const markdown = 'See [the docs](https://example.com/docs) for docs.\n'
+  const text = serialize(parse(markdown))
+  // The second "docs" in the text is in the target; the third is after the link.
+  const { found } = documentTexts(markdown, [place(text, 'docs', 2)])
+  assert.deepEqual(found, ['docs'])
+  const doc = parse(markdown)
+  const [range] = documentRanges(doc, text, [place(text, 'docs', 2)], blockText)
+  assert.equal(doc.textBetween(range.from, doc.content.size), 'docs.')
+})
+
+test('drops findings in Markdown that the document does not show', () => {
+  const markdown = '# Title\n\nText.\n'
+  const text = serialize(parse(markdown))
+  // The `#` of the heading.
+  const { found } = documentTexts(markdown, [{ line: 1, column: 1, endColumn: 1, message: 'hash' }])
+  assert.deepEqual(found, [])
+  assert.equal(text.startsWith('# Title'), true)
+})
+
+test('keeps findings in code blocks and drops those in diagrams', () => {
+  const markdown = 'Intro.\n\n```js\nconst value = 1\n```\n\n```plantuml\nA -> B : hello\n```\n\nAfter the diagram.\n'
+  const text = serialize(parse(markdown))
+  const { found } = documentTexts(markdown, [place(text, 'value'), place(text, 'hello'), place(text, 'After')])
+  assert.deepEqual(found, ['value', 'After'])
+})
+
+test('maps findings in tables and with escaped characters', () => {
+  const markdown = '| Name | Note |\n| --- | --- |\n| alpha | 2 * 3 is six |\n\nA star \\* and more words.\n'
+  const text = serialize(parse(markdown))
+  const { found } = documentTexts(markdown, [place(text, 'alpha'), place(text, 'six'), place(text, 'more')])
+  assert.deepEqual(found, ['alpha', 'six', 'more'])
+})
+
+test('maps a finding over several lines and inline code', () => {
+  const markdown = 'One `code` two\nthree four.\n'
+  const doc = parse(markdown)
+  const text = serialize(doc)
+  const start = place(text, 'two'), end = place(text, 'three')
+  const { found } = documentTexts(markdown, [{ line: start.line, column: start.column, endLine: end.line, endColumn: end.endColumn, message: 'm' }])
+  assert.equal(found[0].replace(/\s+/g, ' '), 'two three')
+})
+
+test('the plugin keeps findings per checker, moves them with edits and drops them on request', () => {
+  const doc = parse('Alpha beta gamma.\n')
+  let state = ProseState.create({ doc, plugins: [findingsPlugin()] })
+  assert.equal(findingsKey.getState(state).revision, 0)
+  const position = word => {
+    let found = null
+    state.doc.descendants((node, pos) => { if (node.isText && found === null && node.text.includes(word)) found = pos + node.text.indexOf(word) })
+    return found
+  }
+  const range = (word, severity = 'warning') => ({ from: position(word), to: position(word) + word.length, severity, message: `about ${word}` })
+  state = state.apply(state.tr.setMeta(findingsKey, { set: 'one', name: 'One', ranges: [range('beta')] }))
+  state = state.apply(state.tr.setMeta(findingsKey, { set: 'two', name: 'Two', ranges: [range('gamma', 'note')] }))
+  assert.deepEqual(proseFindings(state).map(f => [f.checker, state.doc.textBetween(f.from, f.to)]), [['one', 'beta'], ['two', 'gamma']])
+  // A new run of a checker replaces its findings.
+  state = state.apply(state.tr.setMeta(findingsKey, { set: 'one', name: 'One', ranges: [range('Alpha')] }))
+  assert.deepEqual(proseFindings(state).map(f => state.doc.textBetween(f.from, f.to)), ['Alpha', 'gamma'])
+  // An edit moves them and changes the revision.
+  state = state.apply(state.tr.insertText('New ', 1))
+  assert.equal(findingsKey.getState(state).revision, 1)
+  assert.deepEqual(proseFindings(state).map(f => state.doc.textBetween(f.from, f.to)), ['Alpha', 'gamma'])
+  state = state.apply(state.tr.setMeta(findingsKey, { keep: ['two'] }))
+  assert.deepEqual(proseFindings(state).map(f => f.checker), ['two'])
+  // The decorations carry the classes and the hover text.
+  const [decoration] = findingsKey.getState(state).decorations.find()
+  assert.equal(decoration.type.attrs.class, 'finding finding-note')
+  assert.equal(decoration.type.attrs.title, 'about gamma (Two)')
+})
+
+// MARK: Source editor
+
+test('the source editor keeps findings per checker', () => {
+  let state = EditorState.create({ doc: 'one two\nthree\n', extensions: [sourceFindingsField] })
+  const ranges = textRanges(state.doc.toString(), [{ line: 2, column: 1, message: 'three', severity: 'error' }, { line: 1, column: 5, message: 'two' }])
+  state = state.update({ effects: setSourceFindings.of({ checker: 'a', name: 'A', ranges }) }).state
+  state = state.update({ effects: setSourceFindings.of({ checker: 'b', name: 'B', ranges: textRanges(state.doc.toString(), [{ line: 1, column: 1, message: 'one' }]) }) }).state
+  assert.deepEqual(sourceFindings(state).map(f => [f.checker, state.sliceDoc(f.from, f.to)]), [['b', 'one'], ['a', 'two'], ['a', 'three']])
+  state = state.update({ changes: { from: 0, insert: 'zero ' } }).state
+  assert.deepEqual(sourceFindings(state).map(f => state.sliceDoc(f.from, f.to)), ['one', 'two', 'three'])
+  state = state.update({ effects: keepSourceFindings.of(['b']) }).state
+  assert.deepEqual(sourceFindings(state).map(f => f.message), ['one'])
+})
+
+// MARK: Next and previous
+
+test('goes to the next and previous finding, and around', () => {
+  const ranges = [{ from: 2, to: 4 }, { from: 10, to: 12 }, { from: 20, to: 25 }]
+  assert.equal(adjacentFinding(ranges, { from: 0, to: 0 }, 1), ranges[0])
+  // A cursor at the start of a finding goes to that finding.
+  assert.equal(adjacentFinding(ranges, { from: 10, to: 10 }, 1), ranges[1])
+  // A selected finding goes to the next one.
+  assert.equal(adjacentFinding(ranges, { from: 10, to: 12 }, 1), ranges[2])
+  assert.equal(adjacentFinding(ranges, { from: 20, to: 25 }, 1), ranges[0])
+  assert.equal(adjacentFinding(ranges, { from: 10, to: 12 }, -1), ranges[0])
+  assert.equal(adjacentFinding(ranges, { from: 2, to: 4 }, -1), ranges[2])
+  assert.equal(adjacentFinding([], { from: 0, to: 0 }, 1), null)
+})

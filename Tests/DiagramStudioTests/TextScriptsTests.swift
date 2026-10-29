@@ -63,7 +63,7 @@ struct TextScriptsTests {
 
     @Test func listsTheBuiltInScripts() throws {
         let folder = try #require(BuiltInScripts.folder)
-        let scripts = ScriptFolder.entries(in: folder, isBuiltIn: true).flatMap(\.scripts)
+        let scripts = ScriptFolder.entries(in: folder, isBuiltIn: true, excluding: [ScriptFolder.checkersFolderName]).flatMap(\.scripts)
         #expect(scripts.map(\.title) == ["Number Headings", "Remove Heading Numbers", "Table of Contents"])
         #expect(scripts.allSatisfy { $0.isBuiltIn })
     }

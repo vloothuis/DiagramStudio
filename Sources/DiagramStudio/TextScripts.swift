@@ -104,10 +104,18 @@ enum ScriptFolder {
     /// that links to itself.
     static let maximumDepth = 4
 
+    /// The folder of checkers in a scripts folder, which is not a submenu
+    /// of text filters. See CheckerScripts.swift.
+    static let checkersFolderName = "Checkers" // Not localised: folder name
+    /// The folder of example checkers in the built-in Checkers folder. The
+    /// examples are not built-in checkers; Copy Built-in Scripts to Folder
+    /// copies them.
+    static let examplesFolderName = "Examples" // Not localised: folder name
+
     /// The menu entries for the files and folders in `folder`, in menu
-    /// order. Hidden files and empty folders are left out. Packages, such as
-    /// apps, count as files.
-    static func entries(in folder: URL, isBuiltIn: Bool = false, parents: [String] = []) -> [ScriptMenuEntry] {
+    /// order. Hidden files, empty folders and the folders named in
+    /// `excluding` are left out. Packages, such as apps, count as files.
+    static func entries(in folder: URL, isBuiltIn: Bool = false, excluding: Set<String> = [], parents: [String] = []) -> [ScriptMenuEntry] {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .isRegularFileKey]
         guard let urls = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { return [] }
         var items: [(parsed: ScriptMenuName.Parsed, entry: ScriptMenuEntry)] = []
@@ -115,6 +123,7 @@ enum ScriptFolder {
             // Symbolic links count as what they point to.
             let values = try? url.resolvingSymlinksInPath().resourceValues(forKeys: Set(keys))
             let isFolder = values?.isDirectory == true && values?.isPackage != true
+            if isFolder && excluding.contains(url.lastPathComponent) { continue }
             let parsed = ScriptMenuName.parse(url.lastPathComponent, isFolder: isFolder)
             guard !parsed.title.isEmpty else { continue }
             if isFolder {
@@ -141,14 +150,20 @@ enum ScriptFolder {
     }
 }
 
-/// The titles of the built-in scripts in the user's language. Their files
-/// have the English titles, which a copy in the scripts folder keeps.
+/// The titles of the built-in scripts and checkers in the user's language.
+/// Their files have the English titles, which a copy in the scripts folder
+/// keeps.
 enum BuiltInScriptTitle {
     static func localized(_ title: String) -> String {
         switch title {
         case "Number Headings": String(localized: "Number Headings") // Not localised: the case is the file name
         case "Remove Heading Numbers": String(localized: "Remove Heading Numbers") // Not localised: the case is the file name
         case "Table of Contents": String(localized: "Table of Contents") // Not localised: the case is the file name
+        case "Long Sentences": String(localized: "Long Sentences") // Not localised: the case is the file name
+        case "Passive Voice": String(localized: "Passive Voice") // Not localised: the case is the file name
+        case "Em Dashes": String(localized: "Em Dashes") // Not localised: the case is the file name
+        case "Abbreviations": String(localized: "Abbreviations") // Not localised: the case is the file name
+        case "Difficult Words": String(localized: "Difficult Words") // Not localised: the case is the file name
         default: title
         }
     }

@@ -40,6 +40,7 @@ struct ContentView: View {
     @StateObject private var copier = DiagramCopier()
     /// Runs the scripts of the Scripts menu on this window's document.
     @StateObject private var scriptSession = ScriptSession()
+    @StateObject private var checkerSession = CheckerSession()
     @State private var printer = DocumentPrinter()
     @State private var printError: String?
     @State private var sharer = DiagramSharer()
@@ -153,7 +154,10 @@ struct ContentView: View {
                         DiagramDrag.make(diagram.in(model.includeFolder), fileName: DiagramDragName.forMarkdownDiagram(diagram, index: index, fileURL: model.fileURL), registry: model.registry, reusing: current)
                     }, onViewState: { editorViewState = $0 }, expandedDiagram: expandedDiagram, focusRequest: markdownFocusRequest, onDiagramExpand: { expandDiagram($0) }, onExpandTarget: { reportedExpandTarget = $0 },
                     onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) },
-                    onWebView: { [scriptSession] in scriptSession.editor = $0 })
+                    onWebView: { [scriptSession, checkerSession] in
+                        scriptSession.editor = $0
+                        checkerSession.editor = $0
+                    })
                     // The editor stays, hidden, under an expanded diagram.
                     .accessibilityHidden(expandedDiagram != nil)
                     .overlay {
@@ -168,7 +172,10 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     paneHeader(String(localized: "Source"), detail: model.fileURL?.lastPathComponent ?? String(localized: "Untitled") + (model.document.kind == .mermaid ? ".mmd" : ".puml"))
                     SourceCodeEditor(text: model.source, historyID: model.historyID, language: model.selectedRenderer, diagnostic: model.sourceDiagnostic, viewState: editorViewState, onViewState: { editorViewState = $0 }, textScale: editorTextSize,
-                                     onWebView: { [scriptSession] in scriptSession.editor = $0 }) { text, isUndoOrRedo in
+                                     onWebView: { [scriptSession, checkerSession] in
+                        scriptSession.editor = $0
+                        checkerSession.editor = $0
+                    }) { text, isUndoOrRedo in
                         model.editSource(text, isUndoOrRedo: isUndoOrRedo)
                     }
                     .onChange(of: model.source) { _, value in model.scheduleRender(value) }
@@ -373,7 +380,8 @@ struct ContentView: View {
             share: { share($0) },
             runTableCommand: { sendMarkdownCommand($0.rawValue) },
             insertTable: { sendMarkdownCommand("insertTable", payload: $0.payload) },
-            runScript: { [scriptSession] script in Task { await scriptSession.run(script) } })
+            runScript: { [scriptSession] script in Task { await scriptSession.run(script) } },
+            revealFinding: { [checkerSession] direction in Task { await checkerSession.revealFinding(direction) } })
     }
 
     /// What the table commands can do at the Markdown editor's cursor, or nil
@@ -452,8 +460,12 @@ struct ContentView: View {
             .alert(scriptSession.failure?.title ?? "", isPresented: Binding(get: { scriptSession.failure != nil }, set: { if !$0 { scriptSession.failure = nil } })) {
                 Button("OK") { scriptSession.failure = nil }
             } message: { Text(scriptSession.failure?.message ?? "") }
-            // A script stops with its window.
-            .onDisappear { scriptSession.stop() }
+            // Scripts and checkers stop with their window.
+            .onDisappear {
+                scriptSession.stop()
+                checkerSession.stop()
+            }
+            .onChange(of: model.source) { checkerSession.textChanged() }
     }
 
     @ViewBuilder
@@ -502,6 +514,10 @@ struct ContentView: View {
         let hostWindow = hostWindow
         scriptSession.window = { hostWindow.window }
         scriptSession.document = { [model] in (model.fileURL, model.document.kind) }
+        checkerSession.window = { hostWindow.window }
+        checkerSession.document = { [model] in (model.fileURL, model.document.kind) }
+        model.onSave = { [checkerSession] in checkerSession.documentSaved() }
+        checkerSession.documentOpened()
         // Web editors keep their own undo history, so edits mark the document
         // as edited directly instead of through the window's undo manager.
         // An undo or redo back to the saved text clears the edited state.

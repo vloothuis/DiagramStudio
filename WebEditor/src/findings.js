@@ -1,0 +1,307 @@
+// The findings of the checkers of Scripts > Checkers: underlines with the
+// message on hover, in both editors. A checker reads the document's text
+// and names lines and columns in it; see CheckerScripts.swift. The source
+// editor shows that text itself. Milkdown shows a document that it writes
+// as Markdown, so the findings go from the Markdown back to the document.
+//
+// Lines count from 1. Columns count characters (Unicode code points) from
+// 1. A finding without an end column underlines the word at its column.
+import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
+import { Decoration as ProseDecoration, DecorationSet as ProseDecorationSet } from '@milkdown/kit/prose/view'
+import { StateEffect, StateField } from '@codemirror/state'
+import { Decoration, EditorView } from '@codemirror/view'
+
+export const severities = ['error', 'warning', 'note']
+const severityOf = value => severities.includes(value) ? value : 'warning'
+
+// What the hover shows: the message and the checker's name.
+export const findingTitle = (message, name) => name ? `${message} (${name})` : message
+
+// MARK: Lines and columns
+
+// The offsets where the lines of a text start.
+export function lineStarts(text) {
+  const starts = [0]
+  for (let index = text.indexOf('\n'); index >= 0; index = text.indexOf('\n', index + 1)) starts.push(index + 1)
+  return starts
+}
+
+// The end of a line, before its line break.
+function lineEnd(text, starts, line) {
+  let end = line + 1 < starts.length ? starts[line + 1] - 1 : text.length
+  if (end > starts[line] && text[end - 1] === '\r') end -= 1
+  return end
+}
+
+// The offset of a column in a line, or null past the end of the line. The
+// column after the last character is the end of the line.
+function columnOffset(text, starts, line, column) {
+  const end = lineEnd(text, starts, line)
+  let offset = starts[line]
+  for (let count = 1; count < column; count += 1) {
+    if (offset >= end) return null
+    offset += text.codePointAt(offset) > 0xffff ? 2 : 1
+  }
+  return offset
+}
+
+const wordCharacter = /[\p{L}\p{N}\p{M}_'’-]/u
+
+// The range of text offsets that a finding underlines, or null when it
+// names a place that the text does not have.
+export function findingRange(text, starts, finding) {
+  const line = Number(finding.line) - 1
+  const column = Math.max(1, Number(finding.column) || 1)
+  if (!Number.isInteger(line) || line < 0 || line >= starts.length) return null
+  const from = columnOffset(text, starts, line, column)
+  if (from === null) return null
+  const end = lineEnd(text, starts, line)
+  let to
+  if (Number.isInteger(finding.endColumn)) {
+    const endLine = Math.min(starts.length - 1, Math.max(line, (finding.endLine ?? finding.line) - 1))
+    const last = columnOffset(text, starts, endLine, finding.endColumn)
+    const lastEnd = lineEnd(text, starts, endLine)
+    // The end column belongs to the finding.
+    to = last === null ? lastEnd : Math.min(lastEnd, last + (text.codePointAt(last) > 0xffff ? 2 : 1))
+  } else {
+    to = from
+    while (to < end && wordCharacter.test(String.fromCodePoint(text.codePointAt(to)))) to += text.codePointAt(to) > 0xffff ? 2 : 1
+    if (to === from && from < end) to = from + (text.codePointAt(from) > 0xffff ? 2 : 1)
+  }
+  return to > from ? { from, to } : null
+}
+
+// The findings with their ranges in the text, in text order. `findings`
+// come from the app: { line, column, endLine?, endColumn?, severity, message }.
+export function textRanges(text, findings) {
+  const starts = lineStarts(text)
+  const ranges = []
+  for (const finding of findings ?? []) {
+    if (typeof finding?.message !== 'string' || !finding.message) continue
+    const range = findingRange(text, starts, finding)
+    if (range) ranges.push({ ...range, severity: severityOf(finding.severity), message: finding.message })
+  }
+  return ranges.sort((a, b) => a.from - b.from || a.to - b.to)
+}
+
+// MARK: Markdown to document
+
+// The positions of a Milkdown document's characters in its Markdown, so a
+// range in the Markdown can find its place in the document. `blockText`
+// gives the Markdown of one top-level block as the editor writes it.
+//
+// Each top-level block is found in the Markdown in order. In a block, each
+// text node's text is found after the previous one, skipping the Markdown
+// around it, such as `**`, `](target)` and escapes. Blocks that are not
+// found share the Markdown between the blocks that are.
+export function markdownPositions(doc, text, blockText) {
+  const markdown = []
+  const positions = []
+  let cursor = 0
+  let pending = []
+  const add = (offset, position) => { markdown.push(offset); positions.push(position) }
+
+  // Matches the text nodes of `blocks` in the Markdown from `start` to `end`.
+  function mapBlocks(blocks, start, end) {
+    let at = start
+    const skip = (pattern) => {
+      pattern.lastIndex = at
+      const match = pattern.exec(text)
+      if (match && match.index === at && match.index + match[0].length <= end) at += match[0].length
+    }
+    const mapText = (value, position) => {
+      const exact = text.indexOf(value, at)
+      if (exact >= 0 && exact + value.length <= end && exact - at <= 64) {
+        for (let index = 0; index < value.length; index += 1) add(exact + index, position + index)
+        at = exact + value.length
+        return
+      }
+      // Escapes and other Markdown between the characters.
+      for (let index = 0; index < value.length; index += 1) {
+        const found = text.indexOf(value[index], at)
+        if (found < 0 || found >= end || found - at > 12) continue
+        add(found, position + index)
+        at = found + 1
+      }
+    }
+    const walk = (node, position) => {
+      if (!node.isTextblock) {
+        node.forEach((child, offset) => walk(child, position + 1 + offset))
+        return
+      }
+      node.forEach((child, offset, index) => {
+        const childPosition = position + 1 + offset
+        if (child.isText) {
+          mapText(child.text, childPosition)
+          // A link's target follows its text.
+          const link = child.marks.find(mark => mark.type.name === 'link')
+          const next = index + 1 < node.childCount ? node.child(index + 1) : null
+          if (link && !(next && link.isInSet(next.marks))) skip(/\]\((?:<[^>\n]*>|[^)\s]*)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\)/y)
+        } else if (child.type.name === 'image') {
+          skip(/!\[[^\]\n]*\]\([^)\n]*\)/y)
+        }
+      })
+    }
+    for (const { node, position } of blocks) walk(node, position)
+  }
+
+  doc.forEach((node, offset) => {
+    const block = { node, position: offset }
+    let own = ''
+    try { own = blockText(node).replace(/\n+$/, '') } catch { own = '' }
+    const index = own ? text.indexOf(own, cursor) : -1
+    if (index < 0) {
+      pending.push(block)
+      return
+    }
+    if (pending.length) mapBlocks(pending, cursor, index)
+    mapBlocks([block], index, index + own.length)
+    pending = []
+    cursor = index + own.length
+  })
+  if (pending.length) mapBlocks(pending, cursor, text.length)
+  return { markdown, positions }
+}
+
+// The document range of a Markdown range, or null when no character of
+// the document is in it, as for a range in a heading's `#`.
+export function documentRange(map, from, to) {
+  const { markdown, positions } = map
+  let low = 0, high = markdown.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (markdown[middle] < from) low = middle + 1
+    else high = middle
+  }
+  const first = low
+  if (first >= markdown.length || markdown[first] >= to) return null
+  low = first; high = markdown.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (markdown[middle] < to) low = middle + 1
+    else high = middle
+  }
+  const last = low - 1
+  const start = positions[first], end = positions[last] + 1
+  return end > start ? { from: start, to: end } : null
+}
+
+// The findings with their ranges in a Milkdown document. Findings in the
+// nodes that `isExcluded` names, such as diagram blocks, which show a
+// diagram rather than their text, are left out.
+export function documentRanges(doc, text, findings, blockText, isExcluded = () => false) {
+  const map = markdownPositions(doc, text, blockText)
+  const ranges = []
+  for (const range of textRanges(text, findings)) {
+    const mapped = documentRange(map, range.from, range.to)
+    if (!mapped) continue
+    const $from = doc.resolve(mapped.from)
+    let excluded = false
+    for (let depth = $from.depth; depth > 0 && !excluded; depth -= 1) excluded = isExcluded($from.node(depth))
+    if (!excluded) ranges.push({ ...range, ...mapped })
+  }
+  return ranges
+}
+
+// MARK: Next and previous finding
+
+// The finding after (direction 1) or before (-1) the selection, from the
+// other end of the document when there is none. A finding that starts at
+// the cursor counts as after it. `ranges` are in order.
+export function adjacentFinding(ranges, selection, direction) {
+  if (!ranges.length) return null
+  if (direction < 0) return ranges.findLast(range => range.from < selection.from) ?? ranges[ranges.length - 1]
+  const empty = selection.from === selection.to
+  return ranges.find(range => empty ? range.from >= selection.from : range.from > selection.from) ?? ranges[0]
+}
+
+// MARK: Milkdown
+
+export const findingsKey = new PluginKey('checkerFindings')
+
+const proseDecoration = (range, checker, name) => ProseDecoration.inline(range.from, range.to, {
+  class: `finding finding-${range.severity}`,
+  title: findingTitle(range.message, name),
+}, { checker, name, severity: range.severity, message: range.message })
+
+// Keeps the findings of each checker as decorations that move with edits.
+// The revision changes with each change of the document, so findings for
+// an older text are not shown. Transactions set them with meta values:
+// { set: checker, name, ranges } or { keep: [checker] }.
+export function findingsPlugin() {
+  return new Plugin({
+    key: findingsKey,
+    state: {
+      init: () => ({ revision: 0, decorations: ProseDecorationSet.empty }),
+      apply(transaction, value, _old, state) {
+        let { revision, decorations } = value
+        if (transaction.docChanged) {
+          revision += 1
+          decorations = decorations.map(transaction.mapping, transaction.doc)
+        }
+        const meta = transaction.getMeta(findingsKey)
+        if (meta?.set) {
+          decorations = decorations.remove(decorations.find(undefined, undefined, spec => spec.checker === meta.set))
+          decorations = decorations.add(state.doc, meta.ranges.map(range => proseDecoration(range, meta.set, meta.name)))
+        }
+        if (meta?.keep) {
+          const keep = new Set(meta.keep)
+          decorations = decorations.remove(decorations.find(undefined, undefined, spec => !keep.has(spec.checker)))
+        }
+        return revision === value.revision && decorations === value.decorations ? value : { revision, decorations }
+      },
+    },
+    props: { decorations: state => findingsKey.getState(state)?.decorations },
+  })
+}
+
+// The findings that a Milkdown state shows, in document order.
+export function proseFindings(state) {
+  const decorations = findingsKey.getState(state)?.decorations ?? ProseDecorationSet.empty
+  return decorations.find().map(({ from, to, spec }) => ({ from, to, checker: spec.checker, name: spec.name, severity: spec.severity, message: spec.message }))
+    .sort((a, b) => a.from - b.from || a.to - b.to)
+}
+
+// MARK: Source editor
+
+export const setSourceFindings = StateEffect.define()
+export const keepSourceFindings = StateEffect.define()
+
+const sourceDecoration = (range, checker, name) => Decoration.mark({
+  class: `finding finding-${range.severity}`,
+  attributes: { title: findingTitle(range.message, name) },
+  checker, name, severity: range.severity, message: range.message,
+}).range(range.from, range.to)
+
+// The findings of the source editor, as marks that move with edits.
+export const sourceFindingsField = StateField.define({
+  create: () => Decoration.none,
+  update(decorations, transaction) {
+    decorations = decorations.map(transaction.changes)
+    for (const effect of transaction.effects) {
+      if (effect.is(setSourceFindings)) {
+        const { checker, name, ranges } = effect.value
+        decorations = decorations.update({
+          filter: (_from, _to, value) => value.spec.checker !== checker,
+          add: ranges.map(range => sourceDecoration(range, checker, name)),
+          sort: true,
+        })
+      } else if (effect.is(keepSourceFindings)) {
+        const keep = new Set(effect.value)
+        decorations = decorations.update({ filter: (_from, _to, value) => keep.has(value.spec.checker) })
+      }
+    }
+    return decorations
+  },
+  provide: field => EditorView.decorations.from(field),
+})
+
+// The findings that a CodeMirror state shows, in document order.
+export function sourceFindings(state) {
+  const found = []
+  state.field(sourceFindingsField, false)?.between(0, state.doc.length, (from, to, value) => {
+    const { checker, name, severity, message } = value.spec
+    found.push({ from, to, checker, name, severity, message })
+  })
+  return found
+}
