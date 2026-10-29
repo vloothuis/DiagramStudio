@@ -131,15 +131,24 @@ struct CheckerSchedulerTests {
         await scheduler.waitForRuns()
     }
 
+    /// Waits until `condition` holds, for at most 5 seconds, so the tests
+    /// also pass on a busy machine.
+    private func wait(until condition: () -> Bool) async {
+        let end = ContinuousClock.now + .seconds(5)
+        while !condition(), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
     @Test func waitsForAPauseInTyping() async {
         let probe = Probe()
         let scheduler = scheduler(probe)
+        scheduler.pause = .milliseconds(400)
         for revision in 1...5 {
             probe.revision = revision
             scheduler.textChanged()
             try? await Task.sleep(for: .milliseconds(15))
         }
         #expect(probe.runs.isEmpty)
+        await wait { !probe.delivered.isEmpty }
         await settle(scheduler)
         #expect(probe.runs == [5])
         #expect(probe.delivered == [5])
@@ -147,15 +156,16 @@ struct CheckerSchedulerTests {
 
     @Test func dropsFindingsForTextThatChanged() async {
         let probe = Probe()
-        let scheduler = scheduler(probe, duration: .milliseconds(100))
+        let scheduler = scheduler(probe, duration: .milliseconds(500))
         probe.revision = 1
         scheduler.runSoon()
-        try? await Task.sleep(for: .milliseconds(40))
+        await wait { probe.running == 1 }
         #expect(probe.runs == [1])
         // Typing while the checker runs stops it, and its findings never show.
         probe.revision = 2
         scheduler.textChanged()
-        await settle(scheduler, for: .milliseconds(250))
+        await wait { !probe.delivered.isEmpty }
+        await settle(scheduler)
         #expect(probe.runs == [1, 2])
         #expect(probe.delivered == [2])
     }
@@ -183,6 +193,7 @@ struct CheckerSchedulerTests {
             return reads < 3 ? nil : CheckerSnapshot(text: "ready", revision: 7)
         }
         scheduler.runSoon()
+        await wait { !probe.delivered.isEmpty }
         await settle(scheduler)
         #expect(reads == 3)
         #expect(probe.delivered == [7])
