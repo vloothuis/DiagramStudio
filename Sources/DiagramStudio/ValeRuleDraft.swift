@@ -154,6 +154,13 @@ struct ValeRuleDraft: Equatable {
     /// metric
     var formula: Formula = .fleschKincaid
     var limit: Double = Formula.fleschKincaid.defaultLimit
+    /// Whether accepted words hide the rule's findings, as Vale does by
+    /// default for every rule: a finding whose text contains an accepted
+    /// word is dropped. New rules write `vocab: false`, so Add to Accepted
+    /// Words does not turn them off. A rule file without the key keeps
+    /// Vale's default when the form saves it again. Only for the types in
+    /// `vocabularyKinds`.
+    var usesVocabulary = false
 
     // MARK: Checking
 
@@ -215,6 +222,7 @@ struct ValeRuleDraft: Equatable {
         // word that ends in a full stop, such as "e.g.", never matches. The
         // form writes the boundaries itself, only next to letters and digits.
         if !usesPatterns, Self.boundedKinds.contains(kind) { lines.append("nonword: true") }
+        if !usesVocabulary, Self.vocabularyKinds.contains(kind) { lines.append("vocab: false") }
         switch kind {
         case .existence:
             lines.append("ignorecase: \(ignoreCase)")
@@ -251,6 +259,11 @@ struct ValeRuleDraft: Equatable {
 
     /// The types whose words Vale matches as whole words.
     static let boundedKinds: Set<Kind> = [.existence, .substitution, .consistency]
+
+    /// The types that get `vocab: false`. Vale refuses the key for
+    /// occurrence and metric rules. A capitalisation rule keeps the
+    /// vocabulary, because Vale uses accepted words as its exceptions.
+    static let vocabularyKinds: Set<Kind> = [.existence, .substitution, .consistency]
 
     private func pattern(_ word: String) -> String {
         if usesPatterns { return word }
@@ -345,8 +358,8 @@ struct ValeRuleDraft: Equatable {
     /// in a text editor instead, so editing it in the form loses nothing.
     private static let commonKeys: Set<String> = ["extends", "message", "level", "link", "ignorecase"]
     private static let kindKeys: [Kind: Set<String>] = [
-        .existence: ["tokens", "nonword"], .substitution: ["swap", "action", "nonword"], .occurrence: ["token", "max", "scope"],
-        .consistency: ["either", "nonword"], .capitalization: ["match", "style", "scope", "exceptions"], .metric: ["formula", "condition"],
+        .existence: ["tokens", "nonword", "vocab"], .substitution: ["swap", "action", "nonword", "vocab"], .occurrence: ["token", "max", "scope"],
+        .consistency: ["either", "nonword", "vocab"], .capitalization: ["match", "style", "scope", "exceptions"], .metric: ["formula", "condition"],
     ]
 
     /// The draft of a rule file, or nil when the form cannot show it.
@@ -363,6 +376,12 @@ struct ValeRuleDraft: Equatable {
         draft.link = document.scalars["link"] ?? ""
         // Vale's default is false; the form does not write it for types that have no words.
         draft.ignoreCase = document.scalars["ignorecase"].map { $0 == "true" } ?? [.capitalization, .metric].contains(kind)
+        // Rules that the form wrote before 2026-10-29 have no `vocab` key.
+        switch document.scalars["vocab"] {
+        case nil, "true": draft.usesVocabulary = vocabularyKinds.contains(kind)
+        case "false": draft.usesVocabulary = false
+        default: return nil
+        }
         var summary: [String] = []
         for line in document.header {
             let lower = line.lowercased()

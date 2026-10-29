@@ -5,6 +5,8 @@
 # Language: en
 # Example: We utilize numerous tools in order to facilitate the work.
 extends: substitution
+# Accepted words do not hide findings of this rule; see the README.
+vocab: false
 message: "'%[2]s' is a difficult word. Try %[1]s."
 level: suggestion
 ignorecase: true

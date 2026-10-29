@@ -8,6 +8,8 @@
 # Language: en
 # Example: The report was written by the team.
 extends: existence
+# Accepted words do not hide findings of this rule; see the README.
+vocab: false
 message: "Passive voice. Say who does what, if you can."
 level: suggestion
 ignorecase: true

@@ -357,6 +357,7 @@ struct FindingsPanel: View {
             if ValeVocabulary.isValidWord(word) {
                 Divider()
                 Button(String(localized: "Add “\(word)” to Accepted Words")) { addToVocabulary(word, .accept) }
+                    .help("Spelling checks and the rules of other styles accept the word. The built-in rules still flag it.")
                 Button(String(localized: "Add “\(word)” to Rejected Words")) { addToVocabulary(word, .reject) }
             }
         }

@@ -45,7 +45,10 @@ struct BuiltInStyleTests {
 
     /// The findings of the built-in style, with only the rules in `rules`
     /// when it is not empty.
-    private func run(_ input: String, language: String, rules: Set<String> = [], settings: ChecksSettings = ChecksSettings()) async throws -> [CheckerFinding] {
+    /// `accepted` are the words of a vocabulary, as Add to Accepted Words
+    /// writes them.
+    private func run(_ input: String, language: String, rules: Set<String> = [], settings: ChecksSettings = ChecksSettings(),
+                     accepted: [String] = []) async throws -> [CheckerFinding] {
         let folder = try ValeTestSupport.temporaryFolder("BuiltInStyleTests")
         defer { try? FileManager.default.removeItem(at: folder) }
         let style = try style()
@@ -53,9 +56,19 @@ struct BuiltInStyleTests {
         if !rules.isEmpty {
             for rule in style.rules where !rules.contains(rule.name) { settings.setRule(rule, enabled: false) }
         }
+        var stylesPaths = [try #require(BuiltInVale.stylesFolder).path]
+        var vocabulary: ValeConfiguration.Vocabulary?
+        if !accepted.isEmpty {
+            let styles = folder.appendingPathComponent("Styles", isDirectory: true)
+            let words = ValeVocabulary.folder(stylesFolder: styles, name: "Test")
+            try FileManager.default.createDirectory(at: words, withIntermediateDirectories: true)
+            try (accepted.joined(separator: "\n") + "\n").write(to: words.appendingPathComponent("accept.txt"), atomically: true, encoding: .utf8)
+            stylesPaths.append(styles.path)
+            vocabulary = ValeConfiguration.Vocabulary(name: "Test", rejects: false)
+        }
         let configuration = folder.appendingPathComponent("vale.ini")
         guard let text = ValeConfiguration.text(for: ValeLanguage(code: language), styles: [style], settings: settings,
-                                                stylesPaths: [try #require(BuiltInVale.stylesFolder).path]) else { return [] }
+                                                stylesPaths: stylesPaths, vocabulary: vocabulary) else { return [] }
         try text.write(to: configuration, atomically: true, encoding: .utf8)
         let invocation = ValeInvocation(program: try #require(ValeTestSupport.program), profile: try #require(BuiltInVale.profile),
                                         configuration: configuration, isProject: false, directory: folder, environment: ["HOME": folder.path])
@@ -254,6 +267,25 @@ struct BuiltInStyleTests {
         let dutch = "De schijf heeft 16GB en 2 TB, ongeveer 1,5TB in MB en KB, op 3 GHz in 20ms. De SDK is nieuw."
         let dutchFindings = try await run(dutch, language: "nl", rules: ["Afkortingen"])
         #expect(dutchFindings.map { text(of: $0, in: dutch) } == ["SDK"])
+    }
+
+    /// Vale drops a finding whose text contains an accepted word, for any
+    /// rule. The built-in rules other than scripts have `vocab: false`, so
+    /// an accepted word does not turn them off.
+    @Test func keepsFindingsOfAcceptedWords() async throws {
+        let english = "We utilize the tool. The file was written by Alice. It works \(Self.emDash) mostly."
+        let findings = try await run(english, language: "en", rules: ["DifficultWords", "PassiveVoice", "EmDashes"],
+                                     accepted: ["utilize", "written", "works"])
+        #expect(Set(findings.compactMap(\.rule)) == ["DiagramStudio.DifficultWords", "DiagramStudio.PassiveVoice", "DiagramStudio.EmDashes"])
+        let dutch = "Wij gebruiken het indien nodig. Het rapport wordt geschreven. Het werkt \(Self.emDash) meestal."
+        let dutchFindings = try await run(dutch, language: "nl", rules: ["MoeilijkeWoorden", "LijdendeVorm", "LangStreepje"],
+                                          accepted: ["indien", "geschreven", "werkt"])
+        #expect(Set(dutchFindings.compactMap(\.rule)) == ["DiagramStudio.MoeilijkeWoorden", "DiagramStudio.LijdendeVorm", "DiagramStudio.LangStreepje"])
+        // Each rule has the key, except scripts, for which Vale refuses it.
+        for rule in try style().rules {
+            let text = try String(contentsOf: rule.file, encoding: .utf8)
+            #expect(text.contains("\nvocab: false\n") == !text.contains("\nextends: script\n"), "\(rule.name)")
+        }
     }
 
     @Test func findsDifficultWordsWithSuggestions() async throws {
