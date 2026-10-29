@@ -3,7 +3,9 @@
 // reads the text and cursor back. It covers the Emacs-style keys, the Option
 // and Command arrow and delete keys, and smart quotes and dashes, which must
 // apply in Markdown text but not in code or the diagram source editor. It
-// also checks the typing style of ⌘B and ⌘I and Use Selection for Find (⌘E).
+// also checks the typing style of ⌘B and ⌘I, Use Selection for Find (⌘E),
+// that the Services menu gets the selected text, and that Check Spelling
+// While Typing is on.
 //
 // Run it from the repository root with `swift Scripts/check-text-bindings.swift`.
 // It opens a window off the screen for a few seconds and does not take the
@@ -251,6 +253,49 @@ for editor in ["code", "markdown"] {
     count += 1
     if result != "world" { failures += 1 }
     print("\(result == "world" ? "ok  " : "FAIL") \(editor) ⌘E puts the selection in the find field\(result == "world" ? "" : ": \(result)")")
+}
+
+/// The Services menu asks the view with the keyboard focus for the selected
+/// text, as AppKit does for each service that takes text, and reads it from
+/// a private pasteboard. Look Up and Speech read the selection in the same way.
+func selectionForServices(_ editor: String) -> String {
+    load(editor)
+    if editor == "code" {
+        _ = js("window.diagramStudio.setSourceEditor({index: 1, source: 'hello world', language: 'plantuml'})")
+        spin(0.2)
+        _ = js("const view = document.querySelector('.cm-content').cmTile.root.view; view.focus(); view.dispatch({selection: {anchor: 6, head: 11}})")
+    } else {
+        _ = js("window.diagramStudio.setMarkdown('hello world')")
+        spin(0.2)
+        _ = js("""
+        const root = document.querySelector('.ProseMirror'); root.focus();
+        const text = root.querySelector('p').firstChild; getSelection().setBaseAndExtent(text, 6, text, 11);
+        """)
+    }
+    spin(0.3)
+    // WebKit offers text under the older name of the plain text type, which
+    // AppKit matches with services that take `public.utf8-plain-text`.
+    let text = NSPasteboard.PasteboardType("NSStringPboardType")
+    // WebKit learns of the selection from the page a moment later.
+    var found: Any?
+    for _ in 0..<40 {
+        found = webView.validRequestor(forSendType: text, returnType: text)
+        if found != nil { break }
+        spin(0.05)
+    }
+    // WKWebView has the requestor's methods without declaring the protocol.
+    guard let requestor = found as AnyObject? else { return "no requestor" }
+    let pasteboard = NSPasteboard(name: NSPasteboard.Name("DiagramStudio.check-text-bindings.services"))
+    defer { pasteboard.releaseGlobally() }
+    pasteboard.clearContents()
+    guard requestor.writeSelection?(to: pasteboard, types: [text]) == true else { return "nothing written" }
+    return pasteboard.string(forType: .string) ?? "no text"
+}
+for editor in ["code", "markdown"] {
+    let result = selectionForServices(editor)
+    count += 1
+    if result != "world" { failures += 1 }
+    print("\(result == "world" ? "ok  " : "FAIL") \(editor) Services get the selection\(result == "world" ? "" : ": \(result)")")
 }
 
 let spellingItem = NSMenuItem(title: "", action: NSSelectorFromString("toggleContinuousSpellChecking:"), keyEquivalent: "")
