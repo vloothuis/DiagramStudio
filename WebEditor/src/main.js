@@ -56,12 +56,16 @@ import { cellBelow, cellPosAt, inLastCell, insertTable, nextCell, previousCell, 
 import { createTableSource } from './table-source.js'
 import { tableStrings, watchTableControls } from './table-controls.js'
 import { markdownScriptChange, markdownScriptInput, sourceScriptChange, sourceScriptInput } from './script-text.js'
+import { adjacentFinding, documentRanges, findingsKey, findingsPlugin, keepSourceFindings, proseFindings, setSourceFindings, sourceFindings, sourceFindingsField, textRanges } from './findings.js'
 
 let crepe
 let markdown = ''
 let sourceEditor
 let sourceEditorIndex = 0
 let sourceEditorLanguage = 'plantuml'
+// Changes with each change of the source editor's text, so findings of
+// Scripts > Checkers for an older text are not shown. See findings.js.
+let sourceRevision = 0
 // The text that ⌃K deleted, for ⌃Y. Each editor page has its own.
 const killRing = createKillRing()
 // The names of the editor's undo and redo steps, for the Edit menu.
@@ -181,7 +185,7 @@ function sourceEditorState(source, selection) {
       // Edit > Find shows the shared find bar as CodeMirror's search panel.
       // The menu has the Find keys, so the page leaves them to it.
       lineNumbers(), history(), sourceSearch, sourceNamedChanges, sourceReadOnly.of(EditorState.readOnly.of(sourceIsReadOnly())), keymap.of([...codeMirrorKillKeymap(killRing), ...sourceSearchKeymap, ...defaultKeymap, ...historyKeymap]),
-      highlightSpecialChars(), highlightActiveLine(), diagnosticLineField, lintGutter(),
+      highlightSpecialChars(), highlightActiveLine(), diagnosticLineField, lintGutter(), sourceFindingsField,
       // The standard completion keys: Ctrl-Space opens the list, Return
       // accepts, Escape closes, and Tab moves between snippet fields. Snippet
       // fields with the same name are edited together with multiple cursors.
@@ -193,6 +197,7 @@ function sourceEditorState(source, selection) {
       EditorView.updateListener.of(update => {
         if (update.selectionSet) reportSourceViewState()
         if (!update.docChanged) return
+        sourceRevision += 1
         const isUserEvent = event => update.transactions.some(transaction => transaction.isUserEvent(event))
         const kind = isUserEvent('undo') ? 'undo' : isUserEvent('redo') ? 'redo' : 'edit'
         const change = update.transactions.find(transaction => transaction.docChanged)
@@ -358,6 +363,7 @@ function initializeSourceEditor() {
         else sourceEditor.dispatch({ effects: scroll })
       }
       if (typeof payload.source === 'string') {
+        sourceRevision += 1
         undoNames.reset()
         reportUndoState(undoNames.state(0, 0))
       }
@@ -395,6 +401,42 @@ function initializeSourceEditor() {
       sourceLockedByApp = Boolean(readOnly)
       applySourceReadOnly()
     },
+    // Scripts > Checkers: the text that the checkers read, and the
+    // findings they give for it. See findings.js and CheckerSession.swift.
+    checkText() {
+      return sourceEditor ? { text: sourceEditor.state.sliceDoc(), revision: sourceRevision } : null
+    },
+    // Shows a checker's findings, unless the text changed since the
+    // checker read it. Returns { status: 'applied' or 'stale', count }.
+    setFindings(payload) {
+      if (!sourceEditor || payload.revision !== sourceRevision) return { status: 'stale', count: 0 }
+      // CodeMirror counts a Windows line ending as one character.
+      const ranges = textRanges(sourceEditor.state.doc.toString(), payload.findings)
+      sourceEditor.dispatch({ effects: setSourceFindings.of({ checker: payload.checker, name: payload.name, ranges }) })
+      return { status: 'applied', count: ranges.length }
+    },
+    // Removes the findings of the checkers that are not in `checkers`.
+    keepFindings(checkers) {
+      sourceEditor?.dispatch({ effects: keepSourceFindings.of(checkers ?? []) })
+      return true
+    },
+    // Scripts > Next Finding and Previous Finding.
+    revealFinding(direction) {
+      if (!sourceEditor) return null
+      const finding = adjacentFinding(sourceFindings(sourceEditor.state), sourceEditor.state.selection.main, direction)
+      if (!finding) return null
+      sourceEditor.dispatch({ selection: EditorSelection.single(finding.from, finding.to), effects: EditorView.scrollIntoView(finding.from, { y: 'center' }), userEvent: 'select.finding' })
+      sourceEditor.focus()
+      return { message: finding.message, name: finding.name, severity: finding.severity }
+    },
+    findings() {
+      if (!sourceEditor) return []
+      const { state } = sourceEditor
+      return sourceFindings(state).map(finding => {
+        const line = state.doc.lineAt(finding.from)
+        return { ...finding, line: line.number, column: finding.from - line.from + 1, text: state.sliceDoc(finding.from, finding.to) }
+      })
+    },
     // Runs a command of Edit > Find. See createFinder.
     find(action, sharedSearch = null) {
       return sourceEditor ? sourceFinder.perform(action, sharedSearch) : null
@@ -424,6 +466,14 @@ let changedByHistory = false
 // meanwhile, and whether the app replaces the text, as it does when the file
 // changed on disk; see beginScript.
 let markdownScriptRun = null
+// The Markdown that the checkers of Scripts > Checkers read last, with the
+// revision of the document it came from, and whether the app has given the
+// editor its text yet. See findings.js.
+let checkedMarkdown = null
+let hasMarkdownFromApp = false
+// The Markdown of each top-level block, which stays the same while the
+// block does.
+const blockMarkdown = new WeakMap()
 let replacingFromApp = false
 
 // Keeps the Markdown editor from changing while a script runs: no typing,
@@ -1049,7 +1099,7 @@ async function initialize() {
   crepe.editor.use((ctx) => async () => {
     await ctx.wait(SchemaReady)
     // WebKit handles the other Emacs-style keys of Cocoa text, such as ⌃T and ⌃O.
-    ctx.update(prosePluginsCtx, plugins => [scriptLockPlugin(), markdownUndoPlugin(), typingStylePlugin(), ...diagramBlockPlugins(isDiagramBlock), proseKeymap({ ...proseMirrorKillBindings(killRing), ...tableKeys, 'Mod-e': () => useSelectionForFind(markdownFinder) }), markdownSearch(), ...plugins, new Plugin({
+    ctx.update(prosePluginsCtx, plugins => [scriptLockPlugin(), findingsPlugin(), markdownUndoPlugin(), typingStylePlugin(), ...diagramBlockPlugins(isDiagramBlock), proseKeymap({ ...proseMirrorKillBindings(killRing), ...tableKeys, 'Mod-e': () => useSelectionForFind(markdownFinder) }), markdownSearch(), ...plugins, new Plugin({
       view: () => ({
         update: (view, previous) => {
           reportFormattingState(ctx)
@@ -1248,6 +1298,7 @@ async function initialize() {
     // by another app, replaces the document and starts a new undo history.
     // Text that gives the same document is ignored, unless `resetsHistory`.
     setMarkdown(value, resetsHistory = false) {
+      hasMarkdownFromApp = true
       if (value === markdown && !resetsHistory) return
       try {
         crepe.editor.action((ctx) => {
@@ -1270,6 +1321,62 @@ async function initialize() {
       } catch (error) {
         notify('milkdownFailed', String(error?.stack || error))
       }
+    },
+    // Scripts > Checkers: the document's Markdown as the editor writes it,
+    // and the findings of the checkers that read it. See findings.js and
+    // CheckerSession.swift.
+    checkText() {
+      if (!hasMarkdownFromApp) return null
+      return crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        const revision = findingsKey.getState(view.state).revision
+        if (checkedMarkdown?.revision !== revision) {
+          checkedMarkdown = { revision, text: tableSource.restore(ctx.get(serializerCtx)(view.state.doc)) }
+        }
+        return { text: checkedMarkdown.text, revision }
+      })
+    },
+    // Shows a checker's findings, unless the document changed since the
+    // checker read it. Returns { status: 'applied' or 'stale', count }.
+    setFindings(payload) {
+      return crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        const { state } = view
+        if (payload.revision !== findingsKey.getState(state).revision || checkedMarkdown?.revision !== payload.revision) return { status: 'stale', count: 0 }
+        const serialize = ctx.get(serializerCtx)
+        const blockText = (node) => {
+          if (!blockMarkdown.has(node)) blockMarkdown.set(node, tableSource.restore(serialize(state.schema.topNodeType.create(null, [node]))))
+          return blockMarkdown.get(node)
+        }
+        const ranges = documentRanges(state.doc, checkedMarkdown.text, payload.findings, blockText, isDiagramBlock)
+        view.dispatch(state.tr.setMeta(findingsKey, { set: payload.checker, name: payload.name, ranges }).setMeta('addToHistory', false))
+        return { status: 'applied', count: ranges.length }
+      })
+    },
+    // Removes the findings of the checkers that are not in `checkers`.
+    keepFindings(checkers) {
+      crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        view.dispatch(view.state.tr.setMeta(findingsKey, { keep: checkers ?? [] }).setMeta('addToHistory', false))
+      })
+      return true
+    },
+    // Scripts > Next Finding and Previous Finding.
+    revealFinding(direction) {
+      return crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        const finding = adjacentFinding(proseFindings(view.state), view.state.selection, direction)
+        if (!finding) return null
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, finding.from, finding.to)).scrollIntoView())
+        view.focus()
+        return { message: finding.message, name: finding.name, severity: finding.severity }
+      })
+    },
+    findings() {
+      return crepe.editor.action((ctx) => {
+        const { state } = ctx.get(editorViewCtx)
+        return proseFindings(state).map(finding => ({ ...finding, text: state.doc.textBetween(finding.from, finding.to, ' ') }))
+      })
     },
     undo() { crepe.editor.action(ctx => { const view = ctx.get(editorViewCtx); proseUndo(view.state, view.dispatch) }) },
     redo() { crepe.editor.action(ctx => { const view = ctx.get(editorViewCtx); proseRedo(view.state, view.dispatch) }) },

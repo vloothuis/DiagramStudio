@@ -125,6 +125,29 @@ body.find-bar-open #editor { padding-top: calc(28px + var(--find-bar-height, 0px
   .plantuml-card.has-error .plantuml-image { outline-color: #ff6b6b; }
   .cm-source-editor .cm-comment { color: #c0c0c0; }
 }
+/* Findings of Scripts > Checkers: a wavy underline in the system's red,
+   orange or blue, as for spelling in Mac apps. The message shows on hover.
+   Increase Contrast makes the line thicker and darker. See findings.js. */
+.finding { text-decoration-line: underline; text-decoration-style: wavy; text-decoration-color: var(--finding-color); text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-skip-ink: none; }
+.finding-error { --finding-color: #ff3b30; }
+.finding-warning { --finding-color: #ff9500; }
+.finding-note { --finding-color: #007aff; }
+@media (prefers-color-scheme: dark) {
+  .finding-error { --finding-color: #ff453a; }
+  .finding-warning { --finding-color: #ff9f0a; }
+  .finding-note { --finding-color: #0a84ff; }
+}
+@media (prefers-contrast: more) {
+  .finding { text-decoration-thickness: 2px; }
+  .finding-error { --finding-color: #d70015; }
+  .finding-warning { --finding-color: #c93400; }
+  .finding-note { --finding-color: #0040dd; }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  .finding-error { --finding-color: #ff6961; }
+  .finding-warning { --finding-color: #ffb340; }
+  .finding-note { --finding-color: #409cff; }
+}
 /* Reduce Motion: no animated scrolling, transitions or animations. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
