@@ -310,6 +310,38 @@ Backlog, in priority order. The model suggests and the writer decides: results s
 
 Not planned: agents that edit through the app. Agents can edit the Markdown file directly, and the app reloads it.
 
+### Scripts
+
+A script is a command in a Scripts menu that changes the document. Examples: number the headings, add a table of contents, sort a list, turn a CSV selection into a table. A script reads the document or the selection and returns new text. Each run is one named undo step, such as "Undo Number Headings". Writing help with a language model can later run on the same base.
+
+There are two kinds. Text filters come first, because they need no API design.
+
+#### Step 1: text filters
+
+A text filter works like a BBEdit text filter: any executable file that reads text on standard input and writes the result to standard output. It can be a shell, awk, Python or Swift script, or a compiled program.
+
+- **Where they live.** In `~/Library/Application Scripts/<bundle id>/`. The app runs them with `NSUserUnixTask`. This is the macOS mechanism for user scripts, and it keeps working when the app runs in the App Sandbox. Scripts > Open Scripts Folder shows the folder in Finder.
+- **The menu.** A Scripts menu between Format and Window, or a scroll icon menu as in other Mac apps. It lists the files by name, without the extension. Subfolders become submenus. The menu updates when the folder changes. A number prefix such as `10 Number Headings.sh` sets the order and is not shown. Users can give a script a shortcut in System Settings > Keyboard > Keyboard Shortcuts > App Shortcuts, as with any menu item.
+- **Input.** The selection, or the whole document when nothing is selected. In a Markdown document that is the Markdown text, with diagram fences as text. In a diagram file it is the diagram source.
+- **Context.** Environment variables: the file path (empty for an untitled document), the document kind (`markdown`, `plantuml`, `mermaid`), whether the input is the selection or the whole document, and the selected range in lines.
+- **Output.** Exit code 0: the output replaces the input. Any other exit code: nothing changes, and an alert shows the first lines of standard error. Output that is the same as the input changes nothing and adds no undo step.
+- **Time.** A script that runs longer than 10 seconds shows a progress sheet with a Stop button. The document cannot be edited while a script runs.
+- **Built-in scripts.** The app ships a few, in a separate section of the menu: Number Headings, Remove Heading Numbers and Table of Contents. They are written in zsh and awk, which macOS includes. Scripts > Copy Built-in Scripts to Folder copies them, so users can read and change them. Number Headings skips code and diagram fences and the document title, and renumbers existing numbers.
+- **Safety.** Scripts are the user's own programs and run with the user's rights. The app never runs a script that it did not get from the user or ship itself. Nothing is downloaded.
+- **Automation.** A Shortcuts action and the debug server can run a script by name, so a script can also be tested without the GUI.
+
+#### Step 2: JavaScript scripts
+
+These run in an isolated JavaScriptCore context, with no file or network access. They get an API instead of plain text, which makes some scripts easier and safer to write. This needs a design of its own before any code. Open questions:
+
+- The document model: plain text with helpers, or a parsed Markdown tree (headings, lists, tables, diagram blocks) with stable ranges.
+- Changes: return new text, or a list of edits to ranges. Edits keep the cursor and the rest of the undo history intact.
+- Questions to the user: a small set of native dialogs (choose from a list, enter text), so scripts need no own UI.
+- Diagrams: read and change a diagram's source, and render it to check that it works.
+- Language models: `llm.complete()` through the provider layer under [Writing help with a language model](#writing-help-with-a-language-model). The app shows what is sent where and asks before the first send. Writing help items such as Fix a Diagram and Text to Diagram could then be built-in JavaScript scripts.
+- Where these scripts live, and whether text filters and JavaScript scripts share one folder and one menu.
+- How a script declares its name, its shortcut and whether it needs a selection.
+
 ### Click a diagram to find its source
 
 Clicking an element in a rendered diagram places the cursor at that element in the source.
