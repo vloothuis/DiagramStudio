@@ -137,6 +137,8 @@ private struct ExportMenu: View {
                     .keyboardShortcut(kind == primary ? KeyboardShortcut("e", modifiers: [.command, .shift]) : nil)
                     .disabled(!kind.isAvailable(isMarkdownDocument: isMarkdownDocument))
             }
+            Divider()
+            Button("Findings Report\u{2026}") { actions?.exportFindingsReport() }
         }
         .disabled(actions == nil)
     }
@@ -204,6 +206,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Lets scripts drive a debug build; see DebugControlServer.
         DebugControlServer.startIfRequested()
         #endif
+        // Only when the user turned on "Check for style updates weekly".
+        ValePackageStore.shared.checkWeeklyIfDue()
         let launchDocuments = NSDocumentController.shared.documents.filter { $0.fileURL == nil }
         guard !launchDocuments.isEmpty else { return }
         let closeLaunchDocuments = {
