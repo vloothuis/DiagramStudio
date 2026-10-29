@@ -1,5 +1,6 @@
 import DiagramStudioCore
 import Foundation
+import os
 
 // The app bundles Vale (https://vale.sh), a prose linter, and runs it as a
 // checker: the document on standard input, findings on standard output, in
@@ -92,14 +93,21 @@ struct ValeStyle: Identifiable, Equatable {
     var summary: String?
     /// A page about the style, from meta.json.
     var homepage: URL?
+    /// Rule files that the app leaves out, because their names are not
+    /// valid names (see isValidName).
+    var skippedFiles: [String] = []
 
     var id: String { name }
+
+    private static let log = Logger(subsystem: "com.adaptiveconstant.diagramstudio", category: "Checkers") // Not localised: log
 
     /// Vale's own rules, which a style must not shadow, the folder of Vale's
     /// vocabularies, and the built-in style.
     static let reservedNames: Set<String> = ["vale", "config", BuiltInVale.styleName.lowercased()]
 
-    /// Whether `name` can name a style folder: letters, digits, `-` and `_`.
+    /// Whether `name` can name a style folder or a rule file: ASCII letters,
+    /// digits, `-` and `_`. The app writes these names into Vale's
+    /// configuration, so they must not hold `=`, brackets or line breaks.
     static func isValidName(_ name: String) -> Bool {
         guard let first = name.unicodeScalars.first, CharacterSet.alphanumerics.contains(first), name.count <= 64 else { return false }
         return name.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_") }
@@ -109,8 +117,13 @@ struct ValeStyle: Identifiable, Equatable {
     static func read(_ folder: URL, isBuiltIn: Bool = false) -> ValeStyle? {
         let name = folder.lastPathComponent
         guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) else { return nil }
-        let rules = files.filter { ["yml", "yaml"].contains($0.pathExtension.lowercased()) }
+        let ruleFiles = files.filter { ["yml", "yaml"].contains($0.pathExtension.lowercased()) }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        let skipped = ruleFiles.filter { !isValidName($0.deletingPathExtension().lastPathComponent) }.map(\.lastPathComponent)
+        for file in skipped {
+            log.error("The rule file \(file, privacy: .public) of the style \(name, privacy: .public) is left out: a rule name has only letters, digits, - and _.") // Not localised: log
+        }
+        let rules = ruleFiles.filter { isValidName($0.deletingPathExtension().lastPathComponent) }
             .compactMap { ValeRuleFile.rule(at: $0, style: name) }
         guard !rules.isEmpty else { return nil }
         let meta = ValeStyleMeta.read(folder.appendingPathComponent("meta.json"))
@@ -120,7 +133,8 @@ struct ValeStyle: Identifiable, Equatable {
             languages = ValeLanguage.allCases.map(\.rawValue).filter { code in code != ValeLanguage.other.rawValue && rules.contains { $0.languages.contains(code) } }
         }
         return ValeStyle(name: name, folder: folder, isBuiltIn: isBuiltIn, rules: rules, languages: languages,
-                         version: meta?.version, summary: meta?.description, homepage: meta?.homepage.flatMap(URL.init(string:)))
+                         version: meta?.version, summary: meta?.description, homepage: meta?.homepage.flatMap(URL.init(string:)),
+                         skippedFiles: skipped)
     }
 
     /// The styles in a styles folder, by name. Folders that are no style
@@ -369,8 +383,12 @@ enum ValeConfiguration {
     /// applies. `stylesPaths` are the folders that hold the styles: the
     /// app's folder with the built-in style first, then the user's.
     static func text(for language: ValeLanguage, styles: [ValeStyle], settings: ChecksSettings, stylesPaths: [String]) -> String? {
+        // A value with a line break, `=` or a bracket could add lines or
+        // sections to the file. ValeStyle leaves such names out already;
+        // this keeps them out of the file in any case.
+        guard stylesPaths.allSatisfy(isSafe) else { return nil }
         let included = styles.filter { style in
-            guard settings.isEnabled(style) else { return false }
+            guard isSafe(style.name), settings.isEnabled(style) else { return false }
             let languages = settings.languages(of: style)
             if style.isBuiltIn { return style.rules.contains { $0.applies(to: language) && settings.isEnabled($0) } }
             return languages.isEmpty || languages.contains(language.rawValue)
@@ -384,7 +402,7 @@ enum ValeConfiguration {
         lines += ["MinAlertLevel = suggestion", "IgnoredScopes = \(ignoredScopes)", "", "[*]",
                   "BasedOnStyles = " + included.map(\.name).joined(separator: ", ")]
         for style in included {
-            for rule in style.rules {
+            for rule in style.rules where isSafe(rule.id) {
                 if style.isBuiltIn, !rule.applies(to: language) || !settings.isEnabled(rule) {
                     lines.append("\(rule.id) = NO")
                 } else if !settings.isEnabled(rule) {
@@ -395,6 +413,11 @@ enum ValeConfiguration {
             }
         }
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Whether a value can go into the configuration as it is.
+    static func isSafe(_ value: String) -> Bool {
+        !value.isEmpty && !value.unicodeScalars.contains { "\n\r=[]".unicodeScalars.contains($0) || CharacterSet.newlines.contains($0) }
     }
 
     /// The name of the file for `language` in the app's Vale folder.

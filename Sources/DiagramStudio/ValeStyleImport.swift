@@ -19,6 +19,9 @@ enum ValeStyleImport {
         /// The files of the style by name, without folders.
         var files: [String: Data]
         var ruleCount: Int
+        /// Rule files that are not copied, because their names are not valid
+        /// names (see ValeStyle.isValidName).
+        var skippedFiles: [String] = []
     }
 
     struct Result: Equatable {
@@ -31,6 +34,7 @@ enum ValeStyleImport {
         case noStyle
         case link(String)
         case invalidName(String)
+        case invalidRuleName(String)
         case tooLarge
 
         var errorDescription: String? {
@@ -41,6 +45,8 @@ enum ValeStyleImport {
                 String(localized: "The folder has a symbolic link: \(path). Styles cannot have links.")
             case .invalidName(let name):
                 String(localized: "“\(name)” cannot be the name of a style. Use letters, digits, “-” and “_”, and not the names DiagramStudio, Vale or config.")
+            case .invalidRuleName(let name):
+                String(localized: "“\(name)” cannot be the name of a rule. Use letters, digits, “-” and “_”.")
             case .tooLarge:
                 String(localized: "The folder is too large. A style can be at most 10 MB per file and 50 MB in all.")
             }
@@ -94,8 +100,15 @@ enum ValeStyleImport {
         }
         var styles: [Style] = []
         for (folder, contents) in folders.sorted(by: { $0.key < $1.key }) {
-            let rules = contents.filter { isRule($0.key, $0.value) }
-            guard !rules.isEmpty else { continue }
+            let allRules = contents.filter { isRule($0.key, $0.value) }
+            // The app writes rule names into Vale's configuration, so a rule
+            // with another name is left out.
+            let rules = allRules.filter { ValeStyle.isValidName(($0.key as NSString).deletingPathExtension) }
+            let skipped = allRules.keys.filter { rules[$0] == nil }.sorted()
+            guard !rules.isEmpty else {
+                if let first = skipped.first { throw Failure.invalidRuleName(first) }
+                continue
+            }
             // The folder's name, or the archive's for rules at the top.
             let styleName = folder.isEmpty ? name : String(folder.split(separator: "/").last!)
             // Vale's own vocabularies and the built-in style are not styles to import.
@@ -104,7 +117,7 @@ enum ValeStyleImport {
                 throw Failure.invalidName(styleName)
             }
             var kept: [String: Data] = [:]
-            for (file, data) in contents where file.first != "." {
+            for (file, data) in contents where file.first != "." && !skipped.contains(file) {
                 let pathExtension = (file as NSString).pathExtension.lowercased()
                 let base = (file as NSString).deletingPathExtension.uppercased()
                 if rules[file] != nil || otherFiles.contains(pathExtension) || ["LICENSE", "LICENCE", "COPYING", "NOTICE", "README"].contains(base) {
@@ -113,9 +126,9 @@ enum ValeStyleImport {
             }
             if let index = styles.firstIndex(where: { $0.name == styleName }) {
                 // Two folders of the same name: the one with more rules wins.
-                if styles[index].ruleCount < rules.count { styles[index] = Style(name: styleName, files: kept, ruleCount: rules.count) }
+                if styles[index].ruleCount < rules.count { styles[index] = Style(name: styleName, files: kept, ruleCount: rules.count, skippedFiles: skipped) }
             } else {
-                styles.append(Style(name: styleName, files: kept, ruleCount: rules.count))
+                styles.append(Style(name: styleName, files: kept, ruleCount: rules.count, skippedFiles: skipped))
             }
         }
         guard !styles.isEmpty else { throw Failure.noStyle }

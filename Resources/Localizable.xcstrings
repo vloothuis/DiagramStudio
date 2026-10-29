@@ -453,6 +453,7 @@
     "Large": {},
     "Larger": {},
     "Largest": {},
+    "Left out, because a rule name can have only letters, digits, “-” and “_”: %@": {},
     "License": {},
     "License text": {},
     "Licenses": {},
@@ -782,6 +783,7 @@
     "wireframe": {},
     "work breakdown structure": {},
     "“%@”": {},
+    "“%@” cannot be the name of a rule. Use letters, digits, “-” and “_”.": {},
     "“%@” cannot be the name of a style. Use letters, digits, “-” and “_”, and not the names DiagramStudio, Vale or config.": {},
     "“%@” could not start: %@.": {
       "localizations": {

@@ -378,6 +378,12 @@ private struct StyleDetail: View {
                 Text(summary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if !style.skippedFiles.isEmpty {
+                Label("Left out, because a rule name can have only letters, digits, “-” and “_”: \(style.skippedFiles.formatted(.list(type: .and)))",
+                      systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 16) {
                 if style.isBuiltIn {
                     Text(ChecksText.details(of: style, settings: checks.settings))

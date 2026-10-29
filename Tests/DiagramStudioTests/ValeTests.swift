@@ -374,6 +374,47 @@ struct ValeConfigurationTests {
         #expect(ValeConfiguration.text(for: .english, styles: [style, user], settings: settings, stylesPaths: ["/a"]) == nil)
     }
 
+    @Test func leavesOutRuleNamesThatCouldChangeTheConfiguration() throws {
+        let folder = try ValeTestSupport.temporaryFolder("ValeConfigurationTests")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let mine = folder.appendingPathComponent("Mine")
+        try FileManager.default.createDirectory(at: mine, withIntermediateDirectories: true)
+        let rule = "extends: existence\nmessage: x\nlevel: warning\ntokens:\n  - foo\n"
+        let names = ["Foo", "A\nStylesPath = evil", "B = error", "[*.md]", "C]", "D\rE"]
+        for name in names {
+            try rule.write(to: mine.appendingPathComponent(name + ".yml"), atomically: true, encoding: .utf8)
+        }
+        let style = try #require(ValeStyle.styles(in: folder).first)
+        #expect(style.rules.map(\.name) == ["Foo"])
+        #expect(Set(style.skippedFiles) == Set(names.dropFirst().map { $0 + ".yml" }))
+        // Rules that are off write their names; only Foo may appear.
+        var settings = ChecksSettings()
+        settings.styleLanguages["Mine"] = []
+        for rule in style.rules { settings.setRule(rule, enabled: false) }
+        let text = try #require(ValeConfiguration.text(for: .english, styles: [style], settings: settings, stylesPaths: ["/a"]))
+        #expect(text.contains("Mine.Foo = NO"))
+        #expect(!text.contains("evil") && !text.contains("[*.md]") && !text.contains("B = error"))
+    }
+
+    @Test func refusesValuesThatCouldChangeTheConfiguration() throws {
+        // Names that ValeStyle would leave out, given straight to the writer.
+        let file = URL(fileURLWithPath: "/x/Foo.yml")
+        func style(_ name: String, rule: String) -> ValeStyle {
+            let rule = ValeRule(style: name, name: rule, kind: "existence", message: "", level: .warning, link: nil, summary: "", languages: [], example: "", file: file)
+            return ValeStyle(name: name, folder: URL(fileURLWithPath: "/x"), isBuiltIn: false, rules: [rule], languages: [], version: nil, summary: nil, homepage: nil)
+        }
+        var settings = ChecksSettings()
+        let bad = style("Mine", rule: "Foo\nStylesPath = /tmp")
+        settings.setRule(try #require(bad.rules.first), enabled: false)
+        let text = try #require(ValeConfiguration.text(for: .english, styles: [bad], settings: settings, stylesPaths: ["/a"]))
+        #expect(!text.contains("/tmp"))
+        #expect(ValeConfiguration.text(for: .english, styles: [style("Mine]\n[*", rule: "Foo")], settings: settings, stylesPaths: ["/a"]) == nil)
+        for path in ["/a\nBasedOnStyles = Evil", "/a=b", "/[a]", "/a\rb"] {
+            #expect(ValeConfiguration.text(for: .english, styles: [style("Mine", rule: "Foo")], settings: settings, stylesPaths: [path]) == nil)
+        }
+        #expect(ValeConfiguration.isSafe("/Users/me/Library/Application Support/x/Vale/Styles"))
+    }
+
     @Test func findsTheProjectConfigurationAbove() throws {
         let folder = try ValeTestSupport.temporaryFolder("ValeProject")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -446,6 +487,24 @@ struct ValeStyleImportTests {
         #expect(throws: ValeStyleImport.Failure.noStyle) { try ValeStyleImport.styles(in: ["notes.txt": Data(), "x.yml": Data("a: b\n".utf8)], name: "x") }
         #expect(throws: ValeStyleImport.Failure.invalidName("Vale")) { try ValeStyleImport.styles(in: ["Vale/Very.yml": rule], name: "x") }
         #expect(throws: ValeStyleImport.Failure.invalidName("My Style")) { try ValeStyleImport.styles(in: ["My Style/Very.yml": rule], name: "x") }
+    }
+
+    @Test func leavesOutRulesWithUnsafeNames() throws {
+        // Names that could add lines or sections to the app's .vale.ini.
+        let zip = ZipArchive.write([(path: "Plain/Very.yml", data: rule), (path: "Plain/X\nStylesPath = evil.yml", data: rule),
+                                    (path: "Plain/Y = error.yml", data: rule), (path: "Plain/[Z].yml", data: rule),
+                                    (path: "Plain/words.txt", data: Data("a".utf8))])
+        let result = try ValeStyleImport.styles(in: ZipArchive.read(zip), name: "x")
+        let style = try #require(result.styles.first)
+        #expect(style.files.keys.sorted() == ["Very.yml", "words.txt"])
+        #expect(style.ruleCount == 1)
+        #expect(style.skippedFiles == ["X\nStylesPath = evil.yml", "Y = error.yml", "[Z].yml"].sorted())
+        // A style with only such rules is refused.
+        let only = ZipArchive.write([(path: "Plain/A=B.yml", data: rule)])
+        #expect(throws: ValeStyleImport.Failure.invalidRuleName("A=B.yml")) { try ValeStyleImport.styles(in: ZipArchive.read(only), name: "x") }
+        // And so is a style folder with such a name.
+        let folderName = ZipArchive.write([(path: "Plain]\n[*/Very.yml", data: rule)])
+        #expect(throws: ValeStyleImport.Failure.invalidName("Plain]\n[*")) { try ValeStyleImport.styles(in: ZipArchive.read(folderName), name: "x") }
     }
 
     @Test func refusesPathsOutsideTheArchive() throws {

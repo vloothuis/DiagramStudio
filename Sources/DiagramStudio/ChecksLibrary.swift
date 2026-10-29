@@ -1,6 +1,7 @@
 import AppKit
 import DiagramStudioCore
 import Foundation
+import os
 
 /// A checker that runs on documents: Vale with its styles, or a checker
 /// script from the Checkers folder.
@@ -40,6 +41,7 @@ final class ChecksLibrary: ObservableObject {
 
     /// Scripts > Check Document: whether checkers run at all.
     static let checkDocumentKey = "checkDocument"
+    private static let log = Logger(subsystem: "com.adaptiveconstant.diagramstudio", category: "Checkers") // Not localised: log
     /// Set once the old settings of Scripts > Checkers have been moved over.
     static let migratedKey = "checksMigrated"
 
@@ -188,7 +190,12 @@ final class ChecksLibrary: ObservableObject {
         let result = try ValeStyleImport.read(url)
         let existing = result.styles.map(\.name).filter { name in userStyles.contains { $0.name == name } }
         guard existing.isEmpty || confirm(existing) else { return [] }
-        for style in result.styles { try ValeStyleImport.install(style, in: stylesFolder) }
+        for style in result.styles {
+            try ValeStyleImport.install(style, in: stylesFolder)
+            for file in style.skippedFiles {
+                Self.log.error("Import left out the rule file \(file, privacy: .public) of the style \(style.name, privacy: .public): a rule name has only letters, digits, - and _.") // Not localised: log
+            }
+        }
         reload()
         change { settings in
             let names = Set(result.styles.map(\.name))
