@@ -260,6 +260,9 @@ struct DiagramStudioApp: App {
                 NewMermaidDiagramButton()
             }
             CommandGroup(after: .pasteboard) { CopyDiagramButton() }
+            // Edit > Writing Checks, after Spelling and Grammar and the
+            // other text items of TextEditingCommands.
+            CommandGroup(after: .textEditing) { WritingChecksMenu() }
             CommandGroup(replacing: .printItem) { PrintButtons() }
             CommandGroup(before: .sidebar) { ShowOutlineButton() }
             CommandGroup(after: .sidebar) {
@@ -280,8 +283,9 @@ struct DiagramStudioApp: App {
             CommandMenu("Table") { TableMenu() }
             CommandMenu("Scripts") { ScriptsMenu() }
         }
+        // Its tabs remember the last one; see SettingsView.
         Settings {
-            SettingsView().frame(width: 520, height: 660)
+            SettingsView()
         }
         // The app menu opens it, so the Window menu does not list it. The
         // link in the About panel opens it through its URL; see Credits.rtf.
@@ -291,12 +295,5 @@ struct DiagramStudioApp: App {
         .defaultSize(width: 900, height: 620)
         .commandsRemoved()
         .handlesExternalEvents(matching: [AcknowledgementsView.urlHost])
-        // Scripts > Checks opens it, so the Window menu does not list it.
-        Window("Checks", id: ChecksWindow.id) {
-            ChecksWindow()
-        }
-        .defaultSize(width: 900, height: 560)
-        .commandsRemoved()
-        .handlesExternalEvents(matching: [])
     }
 }

@@ -108,7 +108,7 @@ enum DebugAccessibilityAudit {
         let role = string(element, "AXRole")
         let name = label(of: element)
         report.elements += 1
-        let summary = describe(element, role: role, name: name)
+        let summary = describe(element, role: role, name: name) + (role == "AXRow" && isSelected(element) ? " (selected)" : "")
         report.tree.append(String(repeating: "  ", count: path.count) + summary)
         if let problem = problem(element, role: role, name: name) {
             var entry: [String: Any] = ["problem": problem, "role": role, "path": path.joined(separator: " > ")]
@@ -124,6 +124,14 @@ enum DebugAccessibilityAudit {
         for child in attribute(element, "AXChildren") as? [Any] ?? [] {
             walk(child, path: path + [summary], report: &report, visited: &visited)
         }
+    }
+
+    /// Whether a row of a list, outline or table is selected.
+    private static func isSelected(_ element: NSObject) -> Bool {
+        if let element = element as? NSAccessibilityProtocol, element.responds(to: #selector(NSAccessibilityProtocol.isAccessibilitySelected)) {
+            return element.isAccessibilitySelected()
+        }
+        return (attribute(element, "AXSelected") as? NSNumber)?.boolValue ?? false
     }
 
     /// What VoiceOver reads as the element's name: its description, its

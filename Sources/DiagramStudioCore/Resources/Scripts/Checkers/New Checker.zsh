@@ -1,7 +1,7 @@
 #!/bin/zsh
-# A checker for Diagram Studio. Scripts > Checks > New Script made it from a
-# template; change it to check what you need. Turn it on in the Checks
-# window.
+# A checker for Diagram Studio. New Script in Settings > Checks made it from
+# a template; change it to check what you need. Turn it on in Settings >
+# Checks.
 #
 # A checker reads the whole document on standard input and prints one
 # finding per line, in one of these forms:

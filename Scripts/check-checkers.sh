@@ -1,6 +1,6 @@
 #!/bin/bash
-# Checks the checks of the Scripts menu through the debug control server:
-# Check Document, the Checks window, Vale with the built-in style, the
+# Checks the checks of Edit > Writing Checks through the debug control
+# server: Check Document, Settings > Checks, Vale with the built-in style, the
 # user's styles and a project's .vale.ini, and checker scripts. It builds
 # the debug app and puts test checkers in a folder of their own in the
 # Checkers folder of the debug build's scripts folder,
@@ -8,7 +8,7 @@
 # removes at the end. It keeps the debug build's Checks settings in
 # ~/Library/Application Support/<debug bundle id>/Vale and puts them back.
 #
-# It checks the menu, findings in the Markdown editor and in the source
+# It checks the menus, findings in the Markdown editor and in the source
 # editor of a diagram file, the language and the file that a checker gets,
 # findings that move with typing and come back after the pause, a checker
 # that takes too long, Next Finding with its announcement, turning rules,
@@ -18,7 +18,7 @@
 # profile that the front matter names. Get Styles installs, updates and
 # removes packages from a local fake of GitHub's API that it starts and
 # stops itself, so it needs no network. It checks the readability summary
-# and the findings report. It reads the Checks window through its
+# and the findings report. It reads the Checks tab of Settings through its
 # accessibility tree and takes screenshots of findings. The app stays in
 # the background throughout. Run it from the repository root.
 set -euo pipefail
@@ -36,13 +36,13 @@ checkers_folder="$HOME/Library/Application Scripts/$identifier/Checkers"
 [[ -d "$checkers_folder" ]] && made_checkers_folder=false || made_checkers_folder=true
 checkers="$checkers_folder/$folder_name"
 vale_folder="$HOME/Library/Application Support/$identifier/Vale"
-# The settings of the Checks window before the check, which it puts back.
+# The settings of the Checks tab before the check, which it puts back.
 [[ -f "$vale_folder/Checks.json" ]] && cp "$vale_folder/Checks.json" "$work/Checks.json.before"
 [[ -f "$vale_folder/Packages.json" ]] && cp "$vale_folder/Packages.json" "$work/Packages.json.before"
 new_script=""
 # Screenshots and window trees go to the main checkout, or to this one when that is not writable.
-screenshots="/Users/jeroen/Work/DiagramStudio/.ignored/checks-window"
-mkdir -p "$screenshots" 2>/dev/null && [[ -w "$screenshots" ]] || { screenshots="$PWD/.ignored/checks-window"; mkdir -p "$screenshots"; }
+screenshots="/Users/jeroen/Work/DiagramStudio/.ignored/settings-tabs"
+mkdir -p "$screenshots" 2>/dev/null && [[ -w "$screenshots" ]] || { screenshots="$PWD/.ignored/settings-tabs"; mkdir -p "$screenshots"; }
 part2="/Users/jeroen/Work/DiagramStudio/.ignored/checks-part2"
 mkdir -p "$part2" 2>/dev/null && [[ -w "$part2" ]] || { part2="$PWD/.ignored/checks-part2"; mkdir -p "$part2"; }
 part3="/Users/jeroen/Work/DiagramStudio/.ignored/checks-part3"
@@ -51,6 +51,7 @@ server_pid=""
 rule_style="Rules$$"
 pid=""
 check_document_before=""
+tab_before=""
 stop_app() {
   [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null || return 0
   Scripts/debug-client.sh quit >/dev/null 2>&1 || true
@@ -67,6 +68,7 @@ restore_settings() {
   done
   [[ -n "$new_script" ]] && Scripts/debug-client.sh set-checker "{\"name\": \"$(basename "$new_script" .zsh)\", \"enabled\": false}" >/dev/null 2>&1 || true
   [[ -n "$check_document_before" ]] && Scripts/debug-client.sh set-check-document "{\"enabled\": $check_document_before}" >/dev/null 2>&1 || true
+  [[ -n "$tab_before" ]] && Scripts/debug-client.sh settings "{\"tab\": \"$tab_before\"}" >/dev/null 2>&1 || true
 }
 cleanup() {
   restore_settings
@@ -82,7 +84,7 @@ cleanup() {
 trap cleanup EXIT
 
 client() { Scripts/debug-client.sh "$@"; }
-# Saves the accessibility tree of the Checks window and checks that it has
+# Saves the accessibility tree of the Settings window and checks that it has
 # each of the given texts.
 window_tree() {
   local name="$1" text
@@ -91,7 +93,7 @@ window_tree() {
   client accessibility-audit "{\"window\": $window, \"tree\": true}" \
     | /usr/bin/python3 -I -c 'import json, sys; print("\n".join(json.load(sys.stdin)["tree"]))' >"$screenshots/$name.txt"
   for text in "$@"; do
-    grep -qF -- "$text" "$screenshots/$name.txt" || fail "the Checks window does not show $text (see $screenshots/$name.txt)"
+    grep -qF -- "$text" "$screenshots/$name.txt" || fail "Settings does not show $text (see $screenshots/$name.txt)"
   done
 }
 field() { /usr/bin/plutil -extract "$1" raw -o - -- -; }
@@ -179,24 +181,37 @@ done
 [[ -s "$work/port" ]] || { cat "$work/log" >&2; fail "the server did not start"; }
 
 check_document_before="$(client checkers | field checkDocument)"
+tab_before="$(client settings | field tab)"
 
-# The menu has Check Document, Checks… and Next and Previous Finding, and
-# no Checkers submenu.
-items="$(client menus | /usr/bin/plutil -extract menus json -o - -- - | /usr/bin/python3 -c 'import json,sys
+# Edit > Writing Checks has Check Document, the findings and Checks
+# Settings, with their shortcuts. The Scripts menu has only scripts.
+menu_items() {
+  client menus | /usr/bin/plutil -extract menus json -o - -- - | /usr/bin/python3 -c 'import json,sys
 def walk(items, prefix=""):
     for item in items:
         print(prefix + item["title"])
         walk(item.get("items", []), prefix + item["title"] + "/")
-menu = next(m for m in json.load(sys.stdin) if m["title"] == "Scripts")
-walk(menu["items"])')"
-for item in "Check Document" "Checks…" "Next Finding" "Previous Finding"; do
-  grep -qxF "$item" <<<"$items" || fail "the Scripts menu has no item $item: $items"
+menu = next(m for m in json.load(sys.stdin) if m["title"] == sys.argv[1])
+walk(menu["items"])' "$1"
+}
+items="$(menu_items Edit)"
+for item in "Check Document" "Show Findings" "Next Finding" "Previous Finding" "Checks Settings…"; do
+  grep -qxF "Writing Checks/$item" <<<"$items" || fail "Edit > Writing Checks has no item $item: $items"
 done
-grep -q "^Checkers" <<<"$items" && fail "the Scripts menu still has the Checkers submenu"
-grep -q "^$folder_name/" <<<"$items" && fail "the checkers show as text filters"
-echo "The Scripts menu has Check Document, Checks… and Next and Previous Finding"
+grep -B1 -xF "Writing Checks" <<<"$items" | grep -q "^Speech" || fail "Writing Checks does not follow the text items of the Edit menu: $items"
+for item in "Show Findings" "Next Finding" "Previous Finding"; do
+  key="$(client menu "{\"path\": [\"Edit\", \"Writing Checks\", \"$item\"]}" | field keyEquivalent)"
+  [[ "$key" == "'" ]] || fail "$item has the key '$key'"
+done
+scripts_items="$(menu_items Scripts)"
+for item in "Check Document" "Checks…" "Show Findings" "Next Finding" "Previous Finding"; do
+  grep -qxF "$item" <<<"$scripts_items" && fail "the Scripts menu still has $item"
+done
+grep -q "^Checkers" <<<"$scripts_items" && fail "the Scripts menu still has the Checkers submenu"
+grep -q "^$folder_name/" <<<"$scripts_items" && fail "the checkers show as text filters"
+echo "Edit > Writing Checks has the checks, and the Scripts menu only scripts"
 
-# The Checks window lists the built-in style with its rules and the test scripts.
+# The Checks tab lists the built-in style with its rules and the test scripts.
 client set-check-document '{"enabled": true}' >/dev/null
 set_style DiagramStudio true
 styles="$(client styles)"
@@ -211,7 +226,7 @@ sys.exit(0 if any(c["name"] == sys.argv[1] for c in json.load(sys.stdin)["checke
 config="$(client vale-config '{"language": "nl"}' | field text)"
 grep -qx "BasedOnStyles = DiagramStudio" <<<"$config" || fail "the Dutch configuration has no built-in style: $config"
 grep -qx "DiagramStudio.LongSentences = NO" <<<"$config" || fail "the Dutch configuration has the English rules: $config"
-echo "The Checks window has the built-in style, its rules and the scripts"
+echo "The Checks tab has the built-in style, its rules and the scripts"
 
 set_checker "$folder_name/Probe" true
 set_checker "$folder_name/Slow" true
@@ -354,18 +369,22 @@ client import-style "{\"path\": \"$work/evil.zip\"}" >/dev/null 2>&1 && fail "Im
 [[ -e "$vale_folder/Evil" || -e "$vale_folder/Styles/Evil" ]] && fail "Import wrote outside the styles folder"
 echo "Import and Export take style folders and zips, and refuse unsafe zips"
 
-# The Checks window with the built-in style and the imported one. Captures
-# of the window are blank without screen recording permission, so the check
+# The Checks tab of Settings with the built-in style and the imported one.
+# Captures of the window are blank without screen recording permission, so the check
 # reads its accessibility tree and keeps it as text.
-window="$(client checks-window '{"style": "DiagramStudio"}' | field id)"
+window="$(client settings '{"tab": "checks", "style": "DiagramStudio"}' | field id)"
 window_tree checks-built-in "Plain Language, English and Dutch" "AXCheckBox \"LangeZinnen\"" "AXPopUpButton \"PassiveVoice\""
-client checks-window "{\"style\": \"$style_name\"}" >/dev/null
+[[ "$(client settings | field title)" == Checks ]] || fail "Settings does not show the Checks tab"
+client settings '{"tab": "checks", "rule": "DiagramStudio.PassiveVoice"}' >/dev/null
+window_tree checks-rule "Plain Language, English and Dutch"
+grep -A3 "AXRow.*selected" "$screenshots/checks-rule.txt" | grep -qF "PassiveVoice" || fail "the rule PassiveVoice is not selected (see $screenshots/checks-rule.txt)"
+client settings "{\"tab\": \"checks\", \"style\": \"$style_name\"}" >/dev/null
 window_tree checks-imported-style "AXCheckBox \"Really\"" "AXCheckBox/AXToggle \"$style_name"
 
 # New Script makes a checker from the template and turns it on.
 new_script="$(client new-checker-script | field file)"
 [[ -x "$new_script" ]] || fail "New Script did not make an executable script"
-client checks-window "{\"script\": \"$new_script\"}" >/dev/null
+client settings "{\"tab\": \"checks\", \"script\": \"$new_script\"}" >/dev/null
 window_tree checks-script "Show in Finder" "$(basename "$new_script" .zsh)"
 client close "{\"window\": $window}" >/dev/null
 printf '# Template\n\nTODO finish this.\n' >"$work/template.md"
@@ -459,7 +478,7 @@ window="$(client get-styles | field window.id)"
 window_tree get-styles "Get Styles" "$pkg" "Check for Updates" "Check for style updates weekly" "Add from URL"
 cp "$screenshots/get-styles.txt" "$part3/get-styles.txt"
 client get-styles '{"close": true}' >/dev/null
-client checks-window "{\"style\": \"$pkg\"}" >/dev/null
+client settings "{\"tab\": \"checks\", \"style\": \"$pkg\"}" >/dev/null
 window_tree package-style "Downloaded v1.1.0" "SHA-256 checksum"
 cp "$screenshots/package-style.txt" "$part3/package-style.txt"
 client close "{\"window\": $window}" >/dev/null
@@ -554,7 +573,7 @@ We utilize it. They utilize them too.
 EOF
 fixdoc="$(client open "{\"path\": \"$work/fix.md\"}" | field id)"
 expect true "the Markdown editor did not load" js "$fixdoc" markdown "return window.diagramStudio?.ready === true && document.querySelector('.ProseMirror')?.textContent.includes('Fixes')"
-# Scripts > Show Findings needs the key window, which a background app
+# Edit > Writing Checks > Show Findings needs the key window, which a background app
 # does not have, so the check clicks the Findings button of the toolbar
 # and then takes it out again.
 client toolbar "{\"window\": $fixdoc, \"insert\": \"findings\", \"index\": 0}" >/dev/null

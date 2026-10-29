@@ -6,7 +6,7 @@ import os
 // checker: the document on standard input, findings on standard output, in
 // the form that CheckerOutput reads. The built-in style DiagramStudio has
 // the plain language rules in English and Dutch. Users add their own Vale
-// styles in the Checks window. A .vale.ini in the document's folder or a
+// styles in Settings > Checks. A .vale.ini in the document's folder or a
 // folder above it wins over the app's own configuration.
 // docs/mac-app-quality.md has the design; README.md and the Help book
 // describe it for users.
@@ -30,7 +30,7 @@ enum ValeLevel: String, CaseIterable, Codable, Identifiable {
     }
 }
 
-/// The languages that the Checks window knows by name. A document in
+/// The languages that the Checks tab knows by name. A document in
 /// another language gets the rules for `other`.
 enum ValeLanguage: String, CaseIterable {
     case english = "en"
@@ -153,7 +153,7 @@ struct ValeStyle: Identifiable, Equatable {
 }
 
 /// The optional meta.json of a style. Vale's packages have one with a few
-/// of these keys; the others are for the Checks window.
+/// of these keys; the others are for the Checks tab.
 struct ValeStyleMeta: Decodable, Equatable {
     var languages: [String]?
     var version: String?
@@ -186,7 +186,7 @@ struct ValeStyleMeta: Decodable, Equatable {
     }
 }
 
-/// Reads the parts of a rule's YAML file that the Checks window shows. It
+/// Reads the parts of a rule's YAML file that the Checks tab shows. It
 /// reads top-level `key: value` lines and the first entry of a list or
 /// map, not all of YAML; Vale reads the whole file when it runs.
 enum ValeRuleFile {
@@ -313,7 +313,7 @@ enum ValeRuleFile {
     }
 }
 
-/// The settings of the Checks window for Vale: which styles and rules are
+/// The settings of Settings > Checks for Vale: which styles and rules are
 /// on, and the levels and languages that the user chose. The app keeps
 /// them in Checks.json next to the user's styles, so Export can take them.
 struct ChecksSettings: Codable, Equatable {
@@ -434,7 +434,7 @@ enum ValeConfiguration {
         guard !included.isEmpty else { return nil }
         let vocabulary = vocabulary.flatMap { ValeStyle.isValidName($0.name) ? $0 : nil }
         var lines = [
-            "# Written by Diagram Studio from its Checks window, for text in \(language.rawValue).", // Not localised: file for Vale
+            "# Written by Diagram Studio from its Checks settings, for text in \(language.rawValue).", // Not localised: file for Vale
             "# The app writes it again when the settings change.", // Not localised: file for Vale
         ]
         lines += stylesPaths.map { "StylesPath = \($0)" }
@@ -517,7 +517,7 @@ struct ValeInvocation: Equatable {
 
     /// A project's configuration is read as Vale reads it on the command
     /// line, with the user's global configuration. The app's own leaves the
-    /// global configuration and Vale's variables out, so the Checks window
+    /// global configuration and Vale's variables out, so the Checks tab
     /// decides.
     init(program: URL, profile: URL, configuration: URL, isProject: Bool, directory: URL, environment: [String: String]) {
         let program = program.resolvingSymlinksInPath()

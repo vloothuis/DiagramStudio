@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Get Styles in the Checks window: the catalogue of Vale packages, Add
+/// Get Styles in Settings > Checks: the catalogue of Vale packages, Add
 /// from URL, Check for Updates and the installed packages. A download is
 /// checked and read first; the user then sees its licence and whether a
 /// published checksum checked it, and installs it or not. See
@@ -9,7 +9,7 @@ import SwiftUI
 struct GetStylesSheet: View {
     @ObservedObject var store: ValePackageStore
     @ObservedObject var checks: ChecksLibrary
-    /// Selects an installed style in the Checks window.
+    /// Selects an installed style in Settings > Checks.
     var select: (String) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
 
@@ -341,7 +341,7 @@ private struct PackageState: View {
                     .foregroundStyle(.secondary)
                 HStack(spacing: 8) {
                     Button("Show", action: show)
-                        .accessibilityLabel(String(localized: "Show \(name) in the Checks window"))
+                        .accessibilityLabel(String(localized: "Show \(name) in Settings > Checks"))
                     Button("Move to Trash", action: remove)
                         .accessibilityLabel(String(localized: "Move \(name) to the Trash"))
                 }

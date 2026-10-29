@@ -5,6 +5,8 @@
 # Language: en, other
 # Example: This tool \u2014 like others \u2014 is useful.
 extends: existence
+# Accepted words do not hide findings of this rule; see the README.
+vocab: false
 message: "Em dash. Use a comma, a colon, brackets or a new sentence instead."
 level: suggestion
 nonword: true

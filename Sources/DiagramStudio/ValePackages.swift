@@ -3,7 +3,7 @@ import DiagramStudioCore
 import Foundation
 import os
 
-// Get Styles in the Checks window: Vale packages from GitHub. The app ships
+// Get Styles in Settings > Checks: Vale packages from GitHub. The app ships
 // a catalogue (Resources/Vale/Packages.json) and downloads a package only
 // when the user asks. It takes the latest release of the package's GitHub
 // repository and checks the zip file against the SHA-256 digest that
@@ -482,7 +482,7 @@ struct InstalledPackage: Codable, Equatable {
     var installed: Date
 }
 
-/// The package part of the Checks window: the catalogue, downloads, the
+/// The package part of Settings > Checks: the catalogue, downloads, the
 /// installed packages and their updates.
 @MainActor
 final class ValePackageStore: ObservableObject {

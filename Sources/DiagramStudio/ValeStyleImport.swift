@@ -11,7 +11,7 @@ import Foundation
 /// - a style folder, or a zip with one, such as Vale's package zips
 /// - a folder or zip with rules at the top, named after the folder or zip
 /// - a Vale package with a `styles` folder, or a project with a .vale.ini
-/// - the zip of Export in the Checks window, with Checks.json
+/// - the zip of Export in Settings > Checks, with Checks.json
 enum ValeStyleImport {
     /// A style that Import found.
     struct Style: Equatable {
@@ -176,7 +176,7 @@ enum ValeStyleImport {
     }
 }
 
-/// Export in the Checks window: a zip with the user's styles, the built-in
+/// Export in Settings > Checks: a zip with the user's styles, the built-in
 /// style, the settings and a .vale.ini, so the same checks can run with
 /// Vale on the command line and Import can take the zip back.
 enum ChecksExport {

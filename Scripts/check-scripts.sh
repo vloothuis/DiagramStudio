@@ -19,6 +19,7 @@ export DIAGRAMSTUDIO_DEBUG_PORT=0 DIAGRAMSTUDIO_DEBUG_PORT_FILE="$work/port"
 folder_name="Check $$"
 scripts="$HOME/Library/Application Scripts/$identifier/$folder_name"
 pid=""
+check_document_before=""
 stop_app() {
   [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null || return 0
   Scripts/debug-client.sh quit >/dev/null 2>&1 || true
@@ -29,6 +30,9 @@ stop_app() {
   kill "$pid" 2>/dev/null || true
 }
 cleanup() {
+  if [[ -n "$check_document_before" && -s "$work/port" ]]; then
+    Scripts/debug-client.sh set-check-document "{\"enabled\": $check_document_before}" >/dev/null 2>&1 || true
+  fi
   stop_app
   rm -rf "$work" "$scripts"
 }
@@ -78,6 +82,10 @@ for _ in $(seq 100); do
   sleep 0.1
 done
 [[ -s "$work/port" ]] || { cat "$work/log" >&2; fail "the server did not start"; }
+# The underlines of the writing checks split the text into more nodes than
+# the selections below expect, so the checks are off while this runs.
+check_document_before="$(client checkers | field checkDocument)"
+client set-check-document '{"enabled": false}' >/dev/null
 
 doc="$(client open "{\"path\": \"$work/check.md\"}" | field id)"
 expect true "the Markdown editor did not load" js "$doc" markdown "return window.diagramStudio?.ready === true && document.querySelector('.ProseMirror')?.textContent.includes('Risks')"

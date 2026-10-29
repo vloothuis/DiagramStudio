@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The scripts of the Scripts menu: the user's scripts from the scripts
 /// folder and the built-in scripts of the app, and the checker scripts of
-/// the Checks window from the folder's Checkers folder. The lists follow
+/// Settings > Checks from the folder's Checkers folder. The lists follow
 /// changes in the folder and its subfolders.
 @MainActor
 final class ScriptLibrary: ObservableObject {
@@ -92,7 +92,7 @@ final class ScriptLibrary: ObservableObject {
         NSWorkspace.shared.open(folder)
     }
 
-    /// Open Checkers Folder in the Checks window. Makes the folder when it is missing.
+    /// Open Checkers Folder in Settings > Checks. Makes the folder when it is missing.
     func openCheckersFolder() {
         guard (try? makeFolder()) != nil, let folder = Self.checkersFolder,
               (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return }
@@ -123,7 +123,7 @@ final class ScriptLibrary: ObservableObject {
 
     /// Copies the built-in scripts to a scripts folder and returns the
     /// copies. The template of a checker is not a script to copy: New
-    /// Script in the Checks window makes a checker from it.
+    /// Script in Settings > Checks makes a checker from it.
     nonisolated static func copyBuiltInScripts(from source: URL, to folder: URL) throws -> [URL] {
         try copyScripts(from: source, to: folder)
     }
@@ -176,15 +176,11 @@ final class ScriptLibrary: ObservableObject {
 }
 
 /// The Scripts menu, after the Table menu. It runs a script on the key
-/// window's document; see `ScriptSession`. Check Document turns the checks
-/// on and off for all documents, Checks opens the Checks window, and Next
-/// Finding and Previous Finding go through their findings; see
-/// `CheckerSession`.
+/// window's document; see `ScriptSession`. The checks are in Edit >
+/// Writing Checks; see `WritingChecksMenu`.
 struct ScriptsMenu: View {
     @FocusedValue(\.documentActions) private var actions
     @ObservedObject private var library = ScriptLibrary.shared
-    @ObservedObject private var checks = ChecksLibrary.shared
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let canRun = actions?.canRunScripts == true
@@ -193,18 +189,6 @@ struct ScriptsMenu: View {
         Section("Built-in Scripts") {
             ScriptMenuItems(entries: library.builtInEntries, canRun: canRun, run: { actions?.runScript($0) })
         }
-        Divider()
-        Toggle("Check Document", isOn: Binding(get: { checks.checkDocument }, set: { checks.setCheckDocument($0) }))
-        Button("Checks\u{2026}") { openWindow(id: ChecksWindow.id) }
-        Button(actions?.showsFindings == true ? "Hide Findings" : "Show Findings") { actions?.toggleFindings() }
-            .keyboardShortcut("'", modifiers: [.command, .option])
-            .disabled(actions == nil)
-        Button("Next Finding") { actions?.revealFinding(1) }
-            .keyboardShortcut("'", modifiers: .command)
-            .disabled(actions == nil)
-        Button("Previous Finding") { actions?.revealFinding(-1) }
-            .keyboardShortcut("'", modifiers: [.command, .shift])
-            .disabled(actions == nil)
         Divider()
         Button("Open Scripts Folder") { library.openFolder() }
         Button("Copy Built-in Scripts to Folder") { library.copyBuiltInScripts() }

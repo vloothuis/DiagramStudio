@@ -105,7 +105,7 @@ final class CheckerScheduler {
     }
 }
 
-/// Runs Vale and the checker scripts of the Checks window on one window's
+/// Runs Vale and the checker scripts of Settings > Checks on one window's
 /// document and shows their findings in its editor and its findings panel.
 /// See CheckerScripts.swift, ValeChecker.swift, ChecksLibrary.swift,
 /// FindingsPanel.swift, and `checkText`, `setFindings` and `fixFindings` in

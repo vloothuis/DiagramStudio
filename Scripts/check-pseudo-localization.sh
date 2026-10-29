@@ -4,11 +4,11 @@
 # string is accented, longer and in brackets, such as "[Éẋþöŕţ ··]".
 #
 # The script launches the app in the background, opens a new diagram, a
-# Markdown document, Settings and Acknowledgements, and reads the menu bar
-# and the accessibility tree of each window through the debug server. It
-# fails when a title or label there is the English text of a string in
-# Resources/Localizable.xcstrings, because the app then showed it without a
-# translation. Text from macOS, such as the Edit menu, stays English, as
+# Markdown document, each tab of Settings and Acknowledgements, and reads
+# the menu bar and the accessibility tree of each window through the debug
+# server. It fails when a title or label there is the English text of a
+# string in Resources/Localizable.xcstrings, because the app then showed it
+# without a translation. Text from macOS, such as the Edit menu, stays English, as
 # macOS has no en-XA.
 #
 # Pass --keep to leave the app running for a look. The script prints the
@@ -77,14 +77,21 @@ client menus >"$work/menus.json"
 for id in $(client windows | /usr/bin/python3 -I -c 'import json, sys; print(" ".join(str(w["id"]) for w in json.load(sys.stdin)["windows"]))'); do
   client accessibility-audit "{\"window\": $id, \"tree\": true}" >"$work/window-$id.json"
 done
+# Settings shows one tab at a time, so each tab gets its own tree.
+for tab in general diagrams checks; do
+  id="$(client settings "{\"tab\": \"$tab\"}" | /usr/bin/python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("id", ""))')"
+  [[ -n "$id" ]] || fail "Settings did not open at $tab"
+  client accessibility-audit "{\"window\": $id, \"tree\": true}" >"$work/window-settings-$tab.json"
+done
 
 /usr/bin/python3 -I - "$work" Resources/Localizable.xcstrings <<'EOF'
 import glob, json, os, re, sys
 work, catalog = sys.argv[1], sys.argv[2]
 strings = json.load(open(catalog))["strings"]
-# macOS shows these texts itself, in English, in the File and Window menus,
-# in a new document's title and in a search field.
-system = {"Close", "Save", "Save As…", "Share", "Zoom", "Search", "Untitled"}
+# macOS shows these texts itself, in English, in the File, Edit, Window and
+# Help menus, in a new document's title, in a search field and on the Help
+# button.
+system = {"Close", "Save", "Save As…", "Share", "Zoom", "Search", "Untitled", "Delete", "Duplicate", "Help"}
 # The English text of each string that is translated. A number in a key
 # matches any number, so "%lld lines" matches "5 lines". Keys with text in
 # them, such as "Show %@", would match too much and are left out.

@@ -5,6 +5,8 @@
 # Language: nl
 # Example: Indien u vragen heeft, kunt u middels dit formulier contact opnemen.
 extends: substitution
+# Accepted words do not hide findings of this rule; see the README.
+vocab: false
 message: "'%[2]s' is een moeilijk woord. Probeer %[1]s."
 level: suggestion
 ignorecase: true

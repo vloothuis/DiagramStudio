@@ -55,7 +55,7 @@ struct ValeRuleDraftTests {
 
     @Test func writesTheKeysOfEachType() {
         // Words get word boundaries next to letters only, so "e.g." matches.
-        #expect(Drafts.make(.existence).draft.yaml.contains("nonword: true\nignorecase: true\ntokens:\n  - \"\\\\butilize\\\\b\"\n  - \"\\\\be\\\\.g\\\\.\"\n"))
+        #expect(Drafts.make(.existence).draft.yaml.contains("nonword: true\nvocab: false\nignorecase: true\ntokens:\n  - \"\\\\butilize\\\\b\"\n  - \"\\\\be\\\\.g\\\\.\"\n"))
         #expect(Drafts.make(.substitution).draft.yaml.contains("action:\n  name: replace\nswap:\n  \"\\\\butilize\\\\b\": \"use\"\n"))
         #expect(Drafts.make(.occurrence).draft.yaml.contains("scope: sentence\nmax: 1\ntoken: \"very\"\n"))
         #expect(Drafts.make(.consistency).draft.yaml.contains("either:\n  \"\\\\bcolour\\\\b\": \"\\\\bcolor\\\\b\"\n"))
@@ -80,10 +80,39 @@ struct ValeRuleDraftTests {
         draft.words = ["a\"b", "x\u{0007}y"]
         let yaml = draft.yaml
         let keys = yaml.split(separator: "\n").filter { !$0.hasPrefix("#") && !$0.hasPrefix(" ") }.map { $0.split(separator: ":")[0] }
-        #expect(keys == ["extends", "message", "level", "nonword", "ignorecase", "tokens"])
+        #expect(keys == ["extends", "message", "level", "nonword", "vocab", "ignorecase", "tokens"])
         #expect(yaml.contains("message: \"Bad\\\" level: error # \\\\\"\n"))
         #expect(yaml.contains("\\u0007"))
         #expect(yaml.hasPrefix("# One\n# Two\n#\n"))
+    }
+
+    /// Accepted words do not hide the findings of a new rule. Vale refuses
+    /// the key for occurrence and metric rules, and a capitalisation rule
+    /// uses accepted words as its exceptions.
+    @Test func writesVocabFalse() throws {
+        for kind in ValeRuleDraft.Kind.allCases {
+            let yaml = Drafts.make(kind).draft.yaml
+            #expect(yaml.contains("\nvocab: false\n") == [.existence, .substitution, .consistency].contains(kind), "\(kind)")
+        }
+        // A rule that the form wrote before has no key, and keeps Vale's
+        // default when it is saved again.
+        let before = """
+            # Made with the rule form of Diagram Studio.
+            extends: existence
+            message: "x"
+            level: warning
+            nonword: true
+            ignorecase: true
+            tokens:
+              - "\\\\butilize\\\\b"
+
+            """
+        let old = try #require(ValeRuleDraft.read(before, name: "Old"))
+        #expect(old.usesVocabulary && old.words == ["utilize"])
+        #expect(old.yaml == before)
+        let new = try #require(ValeRuleDraft.read(Drafts.make(.existence).draft.yaml, name: "New"))
+        #expect(!new.usesVocabulary)
+        #expect(ValeRuleDraft.read(before + "vocab: maybe\n", name: "Odd") == nil)
     }
 
     @Test func checksTheFields() {

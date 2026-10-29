@@ -65,7 +65,9 @@ done
 # an anchor that exist.
 for file in "$pages"/*.html; do
   page="$(basename "$file")"
-  printf '%s\n' "${topics[@]}" | grep -q "^$page " || fail "$page is not in the list of topics"
+  # A here-string, not a pipe: grep -q stops reading at the first match,
+  # and under pipefail the SIGPIPE of printf would fail the check.
+  grep -q "^$page " <<<"$(printf '%s\n' "${topics[@]}")" || fail "$page is not in the list of topics"
   for link in $(grep -o 'href="[^"]*\.html[^"]*"' "$file" | sed 's/^href="//; s/"$//'); do
     target="${link%%#*}"
     [[ -f "$pages/$target" ]] || { fail "$page links to $target, which is missing"; continue; }

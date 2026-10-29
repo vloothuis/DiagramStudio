@@ -2,7 +2,7 @@ import Compression
 import Foundation
 
 /// Reads and writes zip files in memory, for the Import and Export of the
-/// Checks window. It reads plain files that are stored or compressed with
+/// Checks tab. It reads plain files that are stored or compressed with
 /// deflate, and refuses the rest: encrypted entries, symbolic links, paths
 /// that leave the archive's folder, zip64 and archives over the limits. It
 /// never writes a file itself; the caller decides where the contents go.

@@ -158,7 +158,7 @@ struct FindingsPanel: View {
     @State private var search = ""
     @State private var selection: PanelFinding.ID?
     @State private var failure: String?
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     private var shown: [PanelFinding] { session.panelFindings.filter { $0.matches(search) } }
 
@@ -288,9 +288,9 @@ struct FindingsPanel: View {
                     .help("Show the findings that Ignore in This Document hid")
             }
             Spacer()
-            Button("Checks\u{2026}") { openWindow(id: ChecksWindow.id) }
+            Button("Checks Settings\u{2026}") { SettingsNavigation.shared.showChecks { openSettings() } }
                 .controlSize(.small)
-                .help("Open the Checks window")
+                .help("Open the Checks tab of Settings")
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
     }
@@ -357,6 +357,7 @@ struct FindingsPanel: View {
             if ValeVocabulary.isValidWord(word) {
                 Divider()
                 Button(String(localized: "Add “\(word)” to Accepted Words")) { addToVocabulary(word, .accept) }
+                    .help("Spelling checks and the rules of other styles accept the word. The built-in rules still flag it.")
                 Button(String(localized: "Add “\(word)” to Rejected Words")) { addToVocabulary(word, .reject) }
             }
         }
