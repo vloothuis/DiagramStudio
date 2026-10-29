@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Change text with scripts</title>
+<meta name="description" content="Run scripts from the Scripts menu on the selection or the whole document, number headings, add a table of contents and write your own scripts.">
+<meta name="keywords" content="scripts, text filters, Scripts menu, number headings, remove heading numbers, table of contents, shell script, Application Scripts, environment variables">
+<meta name="robots" content="anchors">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<a name="scripts"></a>
+<nav><a href="index.html">Diagram Studio Help</a></nav>
+<h1>Change text with scripts</h1>
+<p class="summary">A script from the Scripts menu changes the selected text, or the whole document when nothing is selected.</p>
+
+<h2><a name="run-script"></a>Run a script</h2>
+<ol>
+<li>Select the text to change. To change the whole document, select nothing.</li>
+<li>Choose a script from the <span class="menu">Scripts</span> menu.</li>
+</ol>
+<p>The script's result replaces the text. To go back, choose <span class="menu">Edit &gt; Undo</span> (<kbd>⌘Z</kbd>); the menu names the script, for example "Undo Number Headings". If the result is the same as the text, nothing changes.</p>
+<p>You cannot edit the document while a script runs. If a script takes longer than 10 seconds, a sheet shows its progress. Click Stop to end the script; the document stays as it was.</p>
+<p>If a script fails, an alert shows its message and the document does not change.</p>
+<p>In a Markdown document, a selection inside one paragraph, heading or code block gives the script just that text. A selection over more than one paragraph gives the script the whole paragraphs, lists and diagrams it touches. The script sees diagrams as their text in fences. In a diagram file, the script gets the diagram's source.</p>
+
+<h2><a name="built-in-scripts"></a>Number headings and add a table of contents</h2>
+<p>The Scripts menu has three built-in scripts for Markdown documents:</p>
+<ul>
+<li><span class="menu">Number Headings</span> numbers the headings as 1, 1.1, 1.2, 2 and so on. It renumbers headings that already have numbers. The title of the document, a single top-level heading at the start, gets no number. Code and diagrams are left alone.</li>
+<li><span class="menu">Remove Heading Numbers</span> takes the numbers away.</li>
+<li><span class="menu">Table of Contents</span> adds a list of links to the headings after the title. Run it again to update the list.</li>
+</ul>
+<p>A heading that starts with a number and a space, such as "2024 Review", counts as numbered, so these scripts change it.</p>
+
+<h2><a name="own-scripts"></a>Add your own scripts</h2>
+<ol>
+<li>Choose <span class="menu">Scripts &gt; Open Scripts Folder</span>. Finder shows the folder.</li>
+<li>Put a script in the folder. It can be a shell, Python or other script with a first line such as <code>#!/bin/zsh</code>, or a program.</li>
+<li>In Terminal, make it executable: <code>chmod +x</code> followed by the file's path.</li>
+</ol>
+<p>The script reads the text on standard input and writes the new text to standard output. It must end with exit status 0; any other status means that it failed, and the alert shows what it wrote to standard error.</p>
+<p>The menu shows each script by its file name without the extension. A subfolder becomes a submenu. To set the order, start a name with a number and a space, such as <code>10 Sort Lines.sh</code>; the menu does not show the number. The menu updates when the folder changes.</p>
+<p>To start from the built-in scripts, choose <span class="menu">Scripts &gt; Copy Built-in Scripts to Folder</span>.</p>
+<p>A script runs in the document's folder and can read these environment variables:</p>
+<table>
+<tr><th>Variable</th><th>Value</th></tr>
+<tr><td><code>DIAGRAM_STUDIO_FILE</code></td><td>The path of the document, or empty if it is not saved yet</td></tr>
+<tr><td><code>DIAGRAM_STUDIO_KIND</code></td><td><code>markdown</code>, <code>plantuml</code> or <code>mermaid</code></td></tr>
+<tr><td><code>DIAGRAM_STUDIO_INPUT</code></td><td><code>selection</code> or <code>document</code></td></tr>
+<tr><td><code>DIAGRAM_STUDIO_FIRST_LINE</code></td><td>The first line of the text in the document, counted from 1</td></tr>
+<tr><td><code>DIAGRAM_STUDIO_LAST_LINE</code></td><td>The last line of the text in the document</td></tr>
+</table>
+<p>Scripts find only the tools in <code>/usr/bin</code> and <code>/bin</code>. Give other tools, such as those from Homebrew, with their full path.</p>
+<p>You can also run a script with the Run Script action in the Shortcuts app. See <a href="automation.html#shortcuts-actions">Shortcuts and Services</a>.</p>
+</body>
+</html>

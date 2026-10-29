@@ -17,6 +17,7 @@ topics=(
   "markdown-editor.html markdown-editor"
   "source-editor.html source-editor"
   "find.html find"
+  "scripts.html scripts"
   "renderers.html renderers"
   "export.html export"
   "copy-drag.html copy-drag"

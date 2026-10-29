@@ -34,6 +34,9 @@ struct DocumentActions {
     /// Whether Insert Table can add a table: in a Markdown document that
     /// can be formatted, outside a table.
     var canInsertTable = false
+    /// Whether a script from the Scripts menu can run: the editor is ready
+    /// and no other script runs in the window.
+    var canRunScripts = false
 
     var export: @MainActor (DiagramExporter.Kind) -> Void
     /// Copies the diagram file, or the selected diagram, as an image.
@@ -54,6 +57,8 @@ struct DocumentActions {
     var runTableCommand: @MainActor (MarkdownTableCommand) -> Void = { _ in }
     /// Inserts an empty table at the Markdown editor's cursor.
     var insertTable: @MainActor (MarkdownTableSize) -> Void = { _ in }
+    /// Runs a script on the selection, or on the whole document.
+    var runScript: @MainActor (TextScript) -> Void = { _ in }
 
     func canShare(_ item: DiagramShare.Item) -> Bool {
         switch item {

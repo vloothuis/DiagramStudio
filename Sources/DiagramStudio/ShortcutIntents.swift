@@ -296,6 +296,48 @@ struct NewDiagramIntent: AppIntent {
     }
 }
 
+/// Runs a script of the Scripts menu on the frontmost document, as the menu
+/// does: on the selection, or on the whole document when nothing is
+/// selected. A failed script gives its message to Shortcuts instead of
+/// showing an alert.
+struct RunScriptIntent: AppIntent {
+    static var title: LocalizedStringResource = "Run Script"
+    static var description = IntentDescription("Runs a script from the Scripts menu on the frontmost document in Diagram Studio, on its selection or on the whole document. A script in a submenu has a name such as “Markdown/Sort Lines”. Returns whether the document changed.")
+    static var openAppWhenRun = false
+
+    @Parameter(title: "Script", description: "The name of the script, as the Scripts menu shows it.", optionsProvider: ScriptNameOptions())
+    var name: String
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Run \(\.$name)") // Not localised here: the catalog has the format string.
+    }
+
+    func perform() async throws -> some IntentResult & ReturnsValue<Bool> {
+        .result(value: try await run() == .changed)
+    }
+
+    @MainActor
+    func run() async throws -> ScriptSession.Result {
+        guard let script = ScriptLibrary.shared.script(named: name) else {
+            throw ShortcutError(String(localized: "The Scripts menu has no script named “\(name)”."))
+        }
+        guard let session = ScriptSession.frontmost else { throw ShortcutError(String(localized: "Open a document in Diagram Studio first.")) }
+        let result = await session.run(script, showsFailure: false)
+        if case .failed(let message) = result { throw ShortcutError(message) }
+        return result
+    }
+}
+
+/// The names of the scripts in the Scripts menu, for the Script parameter.
+struct ScriptNameOptions: DynamicOptionsProvider {
+    func results() async throws -> [String] {
+        await MainActor.run {
+            var seen = Set<String>()
+            return ScriptLibrary.shared.allEntries.flatMap(\.scripts).map(\.name).filter { seen.insert($0).inserted }
+        }
+    }
+}
+
 /// Opens an untitled document with given contents. The DocumentGroup makes
 /// each new document with `take()`, so File > New and this share one path.
 enum NewDocumentRequest {
@@ -334,5 +376,8 @@ struct DiagramStudioShortcuts: AppShortcutsProvider {
             "New diagram in \(.applicationName)", // Not localised
             "Create a diagram in \(.applicationName)", // Not localised
         ], shortTitle: "New Diagram", systemImageName: "plus.rectangle.on.rectangle")
+        AppShortcut(intent: RunScriptIntent(), phrases: [
+            "Run a script in \(.applicationName)", // Not localised
+        ], shortTitle: "Run Script", systemImageName: "applescript")
     }
 }

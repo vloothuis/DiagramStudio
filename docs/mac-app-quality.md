@@ -316,7 +316,7 @@ A script is a command in a Scripts menu that changes the document. Examples: num
 
 There are two kinds. Text filters come first, because they need no API design.
 
-#### Step 1: text filters
+#### Step 1: text filters (done)
 
 A text filter works like a BBEdit text filter: any executable file that reads text on standard input and writes the result to standard output. It can be a shell, awk, Python or Swift script, or a compiled program.
 
@@ -329,6 +329,19 @@ A text filter works like a BBEdit text filter: any executable file that reads te
 - **Built-in scripts.** The app ships a few, in a separate section of the menu: Number Headings, Remove Heading Numbers and Table of Contents. They are written in zsh and awk, which macOS includes. Scripts > Copy Built-in Scripts to Folder copies them, so users can read and change them. Number Headings skips code and diagram fences and the document title, and renumbers existing numbers.
 - **Safety.** Scripts are the user's own programs and run with the user's rights. The app never runs a script that it did not get from the user or ship itself. Nothing is downloaded.
 - **Automation.** A Shortcuts action and the debug server can run a script by name, so a script can also be tested without the GUI.
+
+Done. The Scripts menu, the built-in scripts, the Run Script action and the debug server's `run-script` and `stop-script` commands work as above, with these changes:
+
+- The app runs scripts with `posix_spawn`, not `NSUserUnixTask`. `NSUserUnixTask` runs the script through a system service (`com.apple.foundation.UserScriptService`) that passes no environment variables, so the context would not reach the script. It also gives no process ID, so Stop could not end the script. Each script gets its own process group; Stop sends SIGTERM to the group and SIGKILL 2 seconds later. A sandboxed build would have to use `NSUserUnixTask` and pass the context another way, such as in a file.
+- The app has no Format menu, so the Scripts menu comes after the Table menu.
+- The environment variables are `DIAGRAM_STUDIO_FILE`, `DIAGRAM_STUDIO_KIND`, `DIAGRAM_STUDIO_INPUT` (`selection` or `document`), `DIAGRAM_STUDIO_FIRST_LINE` and `DIAGRAM_STUDIO_LAST_LINE`. A script runs in the document's folder.
+- In a Markdown document, a selection inside one paragraph, heading or code block gives that text. A selection over several blocks gives the whole top-level blocks it touches, because part of a list or table is not valid Markdown on its own. The output is parsed as Markdown and replaces those blocks.
+- When the input does not end with a line break, the line break at the end of the output is dropped, because most tools add one.
+- The built-in scripts run with `/bin/zsh` from the app bundle and call `/usr/bin/awk`. They stop with a message in a diagram file.
+
+`swift test --filter "TextScriptsTests|BuiltInScriptsTests"` tests the menu names and order, the folder scan, the environment, the exit codes and output, the process with Stop, and the built-in scripts on sample Markdown. `npm test` in `WebEditor` tests the input and the change in both editors. `Scripts/check-scripts.sh` checks the whole flow in the debug app through the debug server. Check by hand with the app in front: the menu with its section title, the progress sheet and Stop, the failure alert, Open Scripts Folder and Copy Built-in Scripts to Folder in Finder, and the Run Script action in Shortcuts.
+
+Known limits. The line numbers in a Markdown document are those of the editor's Markdown, which can differ from the file on disk. The editor writes Markdown in its own style, so the output can come back slightly changed, such as `*` for bullets. The built-in scripts know ATX headings (`#`) only, not underlined headings, and treat a heading that starts with a number and a space, such as "2024 Review", as numbered. A script that never ends keeps the document locked until Stop. Scripts get the app's `PATH`, which is short when the app starts from Finder.
 
 #### Step 2: JavaScript scripts
 

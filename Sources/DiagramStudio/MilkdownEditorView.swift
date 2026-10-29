@@ -54,6 +54,8 @@ struct MilkdownEditorView: NSViewRepresentable {
     let onReady: () -> Void
     /// Renders the diagram images that the editor requests.
     let renderDiagram: @MainActor (_ source: String, _ renderer: String) async throws -> String
+    /// Gets the editor's web view, for the scripts of the Scripts menu.
+    var onWebView: (WKWebView) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onFormattingState: onFormattingState, onChange: onChange, onDiagramFocus: onDiagramFocus, onDiagramBlur: onDiagramBlur, onDiagramRenderFailure: onDiagramRenderFailure, onOutlineSection: onOutlineSection, onError: onError, onReady: onReady)
@@ -93,6 +95,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         webView.setValue(false, forKey: "drawsBackground")
         if textScale != 1 { webView.pageZoom = textScale }
         context.coordinator.webView = webView
+        onWebView(webView)
 
         if let page = WebPagePolicy.bundledPage("Milkdown") {
             context.coordinator.page = page
