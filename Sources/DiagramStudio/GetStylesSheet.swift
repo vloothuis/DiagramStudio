@@ -24,6 +24,9 @@ struct GetStylesSheet: View {
     @State private var task: Task<Void, Never>?
 
     private static let urlKey = "url" // Not localised: key
+    /// The size of the sheet when the window has room for it. It can be
+    /// smaller, down to the size in `body`; the lists then scroll.
+    static let idealSize = CGSize(width: 660, height: 600)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -34,7 +37,7 @@ struct GetStylesSheet: View {
                 browser
             }
         }
-        .frame(width: 660, height: 600)
+        .frame(minWidth: 600, idealWidth: Self.idealSize.width, minHeight: 440, idealHeight: Self.idealSize.height)
         .onDisappear { task?.cancel() }
     }
 

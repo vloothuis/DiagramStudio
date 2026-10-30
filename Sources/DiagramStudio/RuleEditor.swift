@@ -26,6 +26,10 @@ struct RuleEditor: View {
     @State private var preview: ValeRulePreview.Outcome?
     @State private var failure: String?
 
+    /// The size of the form when the window has room for it. It can be
+    /// smaller, down to the size in `body`; the form then scrolls.
+    static let idealSize = CGSize(width: 680, height: 760)
+
     /// How long typing must pause before the sample is checked again.
     static let previewDelay: Duration = .milliseconds(400)
 
@@ -51,7 +55,7 @@ struct RuleEditor: View {
             buttons
                 .padding(12)
         }
-        .frame(minWidth: 620, idealWidth: 680, minHeight: 640, idealHeight: 760)
+        .frame(minWidth: 620, idealWidth: Self.idealSize.width, minHeight: 440, idealHeight: Self.idealSize.height)
         .task(id: previewKey) {
             try? await Task.sleep(for: Self.previewDelay)
             guard !Task.isCancelled else { return }

@@ -19,7 +19,8 @@
 # removes packages from a local fake of GitHub's API that it starts and
 # stops itself, so it needs no network. It checks the readability summary
 # and the findings report. It reads the Checks tab of Settings through its
-# accessibility tree and takes screenshots of findings. The app stays in
+# accessibility tree, checks that its window resizes and that the rule table
+# fits it, and takes screenshots of findings. The app stays in
 # the background throughout. Run it from the repository root.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -378,6 +379,42 @@ window_tree checks-built-in "Plain Language, English and Dutch" "AXCheckBox \"La
 client settings '{"tab": "checks", "rule": "DiagramStudio.PassiveVoice"}' >/dev/null
 window_tree checks-rule "Plain Language, English and Dutch"
 grep -A3 "AXRow.*selected" "$screenshots/checks-rule.txt" | grep -qF "PassiveVoice" || fail "the rule PassiveVoice is not selected (see $screenshots/checks-rule.txt)"
+
+# The window resizes on the Checks tab and nowhere else, and does not zoom
+# or go full screen. The rule table fits without scrolling sideways at the
+# smallest size and at the default size of the tab, 140 by 120 points
+# larger. The size of before comes back.
+layout_check() {
+  /usr/bin/python3 -I -c 'import json, sys
+d = json.load(sys.stdin)
+assert d["resizable"] and not d["zoomEnabled"] and not d["fullScreen"], "the window can zoom, go full screen or not resize"
+tables = [t for t in d["tables"] if len(t["columns"]) == 6]
+assert tables, "no rule table"
+for t in tables:
+    assert not t["scrollsHorizontally"] and not t["horizontalScroller"], "the rule table scrolls sideways: %s wide in %s" % (t["width"], t["visibleWidth"])
+    assert not t["clipped"], t["clipped"]
+    assert all(c["headerFits"] for c in t["columns"]), [c["title"] for c in t["columns"] if not c["headerFits"]]
+sidebar = d["splitViews"][0]["panes"][0]
+assert 180 <= sidebar <= 360, "the sidebar is %s wide" % sidebar
+print("%s by %s" % tuple(d["contentSize"]))'
+}
+before="$(client layout "{\"window\": $window}")"
+read -r width_before height_before < <(/usr/bin/python3 -I -c 'import json, sys; print(*json.load(sys.stdin)["contentSize"])' <<<"$before")
+smallest="$(client resize "{\"window\": $window, \"width\": 1, \"height\": 1}")"
+echo "$smallest" >"$screenshots/checks-layout-smallest.json"
+size="$(layout_check <<<"$smallest")" || fail "the Checks tab at its smallest size (see $screenshots/checks-layout-smallest.json)"
+read -r min_width min_height < <(/usr/bin/python3 -I -c 'import json, sys; print(*json.load(sys.stdin)["contentMinSize"])' <<<"$smallest")
+[[ "$size" == "$min_width by $min_height" ]] || fail "the window did not shrink to its smallest size: $size"
+standard="$(client resize "{\"window\": $window, \"width\": $((${min_width%.*} + 140)), \"height\": $((${min_height%.*} + 120))}")"
+echo "$standard" >"$screenshots/checks-layout-default.json"
+layout_check <<<"$standard" >/dev/null || fail "the Checks tab at its default size (see $screenshots/checks-layout-default.json)"
+client settings '{"tab": "general"}' >/dev/null
+[[ "$(client layout "{\"window\": $window}" | /usr/bin/python3 -I -c "import json, sys; print(json.load(sys.stdin)[\"resizable\"])")" == False ]] || fail "the General tab can be resized"
+client settings '{"tab": "checks"}' >/dev/null
+[[ "$(client layout "{\"window\": $window}" | /usr/bin/python3 -I -c 'import json, sys; print(*json.load(sys.stdin)["contentSize"])')" == "$((${min_width%.*} + 140)) $((${min_height%.*} + 120))" ]] \
+  || fail "the Checks tab did not get its size back after the General tab"
+client resize "{\"window\": $window, \"width\": $width_before, \"height\": $height_before}" >/dev/null
+echo "The Checks tab resizes, and its rule table fits at the smallest and the default size"
 client settings "{\"tab\": \"checks\", \"style\": \"$style_name\"}" >/dev/null
 window_tree checks-imported-style "AXCheckBox \"Really\"" "AXCheckBox/AXToggle \"$style_name"
 

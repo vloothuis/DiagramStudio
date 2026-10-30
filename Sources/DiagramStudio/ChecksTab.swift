@@ -17,8 +17,9 @@ import UniformTypeIdentifiers
 struct ChecksTab: View {
     /// Opens Get Styles, or closes it with false under "show".
     static let getStylesNotification = Notification.Name("DiagramStudioChecksTabGetStyles")
-    /// The size of the tab. The rule form and Get Styles are sheets on it.
-    static let size = CGSize(width: 900, height: 640)
+    /// Opens New Rule in the user's style under "style", or closes the
+    /// rule form with false under "show".
+    static let ruleFormNotification = Notification.Name("DiagramStudioChecksTabRuleForm")
 
     /// A row of the sidebar.
     enum Source: Hashable {
@@ -38,37 +39,56 @@ struct ChecksTab: View {
     /// The name that a sheet asks for: of a new style or a profile.
     @State private var naming: NameRequest?
     @State private var gettingStyles = false
+    /// The width of the sidebar when the tab opens; the split view keeps
+    /// it after that.
+    @State private var sidebarWidth = ChecksSidebarWidth.stored()
+    /// The size of the tab, which the sheets stay within.
+    @State private var tabSize = CGSize.zero
 
     var body: some View {
         VStack(spacing: 0) {
             topBar
             Divider()
-            HStack(spacing: 0) {
+            // A split view, so the sidebar can be made wider for long
+            // names. The detail keeps room for the rule table.
+            HSplitView {
                 sidebar
-                    .frame(width: 260)
-                Divider()
+                    .frame(minWidth: ChecksSidebarWidth.minimum, idealWidth: sidebarWidth, maxWidth: ChecksSidebarWidth.maximum)
+                    .background(SidebarPane(width: sidebarWidth) { ChecksSidebarWidth.store($0) })
                 VStack(spacing: 0) {
                     if !checks.checkDocument { offNotice }
                     if !checks.canEdit { builtInProfileNotice }
                     detail
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: ChecksSidebarWidth.detailMinimum, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        // The window can be resized on this tab; see SettingsWindowSize.
+        .frame(minWidth: SettingsWindowSize.checksMinimum.width, idealWidth: SettingsWindowSize.checksDefault.width, maxWidth: .infinity,
+               minHeight: SettingsWindowSize.checksMinimum.height, idealHeight: SettingsWindowSize.checksDefault.height, maxHeight: .infinity)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { tabSize = $0 }
         .sheet(item: $editing) { editing in
             RuleEditor(editing: editing) { draft in
                 try checks.saveRule(draft, in: editing.style, replacing: editing.rule?.name)
             }
+            .sheetSize(RuleEditor.idealSize, within: tabSize)
         }
         .sheet(item: $naming) { request in
             NameSheet(request: request)
         }
         .sheet(isPresented: $gettingStyles) {
             GetStylesSheet(store: ValePackageStore.shared, checks: checks) { selection = .style($0) }
+                .sheetSize(GetStylesSheet.idealSize, within: tabSize)
         }
         .onReceive(NotificationCenter.default.publisher(for: Self.getStylesNotification)) { notification in
             gettingStyles = notification.userInfo?["show"] as? Bool ?? true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Self.ruleFormNotification)) { notification in
+            if notification.userInfo?["show"] as? Bool == false {
+                editing = nil
+            } else if let name = notification.userInfo?["style"] as? String, let style = checks.userStyles.first(where: { $0.name == name }) {
+                newRule(in: style)
+            }
         }
         .alert("The checks could not change", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("OK") { problem = nil }
@@ -454,6 +474,12 @@ enum ChecksText {
         return ListFormatter.localizedString(byJoining: codes.map { ValeLanguage(rawValue: $0)?.title ?? Locale.current.localizedString(forLanguageCode: $0) ?? $0 })
     }
 
+    /// The short codes of languages, such as "EN, NL", for a narrow column.
+    static func languageCodes(_ codes: [String]) -> String {
+        guard !codes.isEmpty else { return String(localized: "All") }
+        return codes.map { $0.uppercased() }.joined(separator: ", ")
+    }
+
     /// The languages, the number of rules and the version of a style.
     static func details(of style: ValeStyle, settings: ChecksSettings) -> String {
         var parts = [languages(settings.languages(of: style)), String(localized: "\(style.rules.count) rules")]
@@ -463,6 +489,138 @@ enum ChecksText {
             parts.append(String(localized: "version \(version)"))
         }
         return parts.joined(separator: " \u{00B7} ")
+    }
+}
+
+/// The size of a sheet on the Checks tab: its ideal size, but no larger
+/// than the tab with a margin, so that the sheet stays inside a small
+/// window. Its content then scrolls.
+enum SheetSize {
+    static let margin = CGSize(width: 40, height: 20)
+
+    static func fitting(_ ideal: CGSize, within room: CGSize) -> CGSize {
+        guard room.width > 0, room.height > 0 else { return ideal }
+        return CGSize(width: min(ideal.width, room.width - margin.width), height: min(ideal.height, room.height - margin.height))
+    }
+}
+
+extension View {
+    /// The ideal size of a sheet that stays within `room`; see SheetSize.
+    /// The sheet's own frame sets its smallest size.
+    func sheetSize(_ ideal: CGSize, within room: CGSize) -> some View {
+        let size = SheetSize.fitting(ideal, within: room)
+        return frame(idealWidth: size.width, idealHeight: size.height)
+    }
+}
+
+/// The width of the sidebar of the Checks tab: its limits, and the width
+/// that the user gave it last.
+enum ChecksSidebarWidth {
+    static let key = "checksSidebarWidth"
+    static let minimum: CGFloat = 180
+    static let maximum: CGFloat = 360
+    static let standard: CGFloat = 210
+    /// The room that the rule table needs without scrolling sideways. With
+    /// the standard sidebar it fits the smallest window.
+    static let detailMinimum = RuleTableLayout.minimumWidth
+
+    /// The stored width, within the limits, or the standard width.
+    static func stored(in defaults: UserDefaults = .standard) -> CGFloat {
+        let width = defaults.double(forKey: key)
+        guard width.isFinite, width > 0 else { return standard }
+        return min(max(width, minimum), maximum)
+    }
+
+    static func store(_ width: CGFloat, in defaults: UserDefaults = .standard) {
+        guard width.isFinite, width >= minimum, width <= maximum else { return }
+        defaults.set(Double(width), forKey: key)
+    }
+}
+
+/// Sets up the pane of a SwiftUI split view that holds this view as a
+/// sidebar: it starts at `width`, keeps its width when the window resizes,
+/// so the other panes get the extra room, and reports the width that the
+/// user drags it to. SwiftUI's HSplitView starts a pane at its smallest
+/// width and has no settings for the rest.
+struct SidebarPane: NSViewRepresentable {
+    let width: CGFloat
+    let resized: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> PaneView { PaneView(width: width, resized: resized) }
+    func updateNSView(_ view: PaneView, context: Context) {}
+
+    final class PaneView: NSView {
+        private let width: CGFloat
+        private let resized: (CGFloat) -> Void
+        private var observer: NSObjectProtocol?
+
+        init(width: CGFloat, resized: @escaping (CGFloat) -> Void) {
+            self.width = width
+            self.resized = resized
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+            guard window != nil else { return }
+            // The split view lays out its panes after this view enters the window.
+            DispatchQueue.main.async { [weak self] in self?.setUp() }
+        }
+
+        private func setUp() {
+            var pane: NSView = self
+            while let parent = pane.superview, !(parent is NSSplitView) { pane = parent }
+            guard let split = pane.superview as? NSSplitView, let index = split.arrangedSubviews.firstIndex(where: { $0 === pane }) else { return }
+            // SwiftUI's split view has a controller, which owns the priorities.
+            let items = (split.delegate as? NSSplitViewController)?.splitViewItems ?? []
+            for (item, view) in zip(items, split.arrangedSubviews) {
+                item.holdingPriority = view === pane ? .defaultLow + 10 : .defaultLow
+            }
+            if index == 0 { split.setPosition(width, ofDividerAt: 0) }
+            // A drag of a divider names it in the notification; a window resize does not.
+            observer = NotificationCenter.default.addObserver(forName: NSSplitView.didResizeSubviewsNotification, object: split, queue: .main) { [weak self, weak pane] notification in
+                MainActor.assumeIsolated {
+                    guard notification.userInfo?["NSSplitViewDividerIndex"] != nil, let pane else { return }
+                    self?.resized(pane.frame.width)
+                }
+            }
+        }
+
+        deinit {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+        }
+    }
+}
+
+/// The widths of the columns of the rule table. The table fits the detail
+/// at its smallest width without scrolling sideways. A SwiftUI table starts
+/// each column at its ideal width and only then fits them to the table, so
+/// the flexible columns start at their smallest width. On, Severity,
+/// Language and Link have a fixed width; Rule and Example take the extra
+/// room of a wider window, and Rule all of it once Example is at its
+/// largest.
+enum RuleTableLayout {
+    static let on: CGFloat = 28
+    static let ruleMinimum: CGFloat = 116
+    /// A small pop-up menu fits "Suggestion".
+    static let severity: CGFloat = 92
+    /// Fits the header, and short codes such as "EN, NL".
+    static let language: CGFloat = 68
+    static let exampleMinimum: CGFloat = 76
+    static let exampleMaximum: CGFloat = 260
+    static let link: CGFloat = 34
+    /// The table's insets and the spaces between its six columns, as
+    /// measured on macOS 26.
+    static let spacing: CGFloat = 117
+    /// A vertical scroll bar that takes room, when scroll bars always show.
+    static let scrollBar: CGFloat = 15
+
+    static var minimumWidth: CGFloat {
+        on + ruleMinimum + severity + language + exampleMinimum + link + spacing + scrollBar
     }
 }
 
@@ -573,16 +731,18 @@ private struct StyleDetail: View {
             header
                 .padding(16)
             Divider()
+            // See RuleTableLayout.
             Table(style.rules, selection: $selectedRule) {
                 TableColumn("On") { rule in
                     Toggle(rule.name, isOn: Binding(get: { checks.settings.isEnabled(rule) }, set: { checks.setEnabled(rule, $0) }))
                         .labelsHidden()
                         .disabled(!canChange)
                 }
-                .width(32)
+                .width(RuleTableLayout.on)
                 TableColumn("Rule") { rule in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(rule.name)
+                            .bold()
                         if !rule.summary.isEmpty {
                             Text(rule.summary)
                                 .font(.caption)
@@ -592,26 +752,29 @@ private struct StyleDetail: View {
                     }
                     .help(rule.summary)
                 }
-                .width(min: 180, ideal: 260)
+                .width(min: RuleTableLayout.ruleMinimum, ideal: RuleTableLayout.ruleMinimum)
                 TableColumn("Severity") { rule in
                     Picker(rule.name, selection: Binding(get: { checks.settings.level(of: rule) }, set: { checks.setLevel($0, of: rule) })) {
                         ForEach(ValeLevel.allCases) { level in Text(level.title).tag(level) }
                     }
                     .labelsHidden()
+                    .controlSize(.small)
                     .disabled(!canChange || !checks.settings.isEnabled(rule))
                 }
-                .width(min: 100, ideal: 110)
+                .width(RuleTableLayout.severity)
                 TableColumn("Language") { rule in
-                    Text(ChecksText.languages(rule.languages))
+                    Text(ChecksText.languageCodes(rule.languages))
                         .foregroundStyle(.secondary)
+                        .help(ChecksText.languages(rule.languages))
+                        .accessibilityLabel(ChecksText.languages(rule.languages))
                 }
-                .width(min: 70, ideal: 90)
+                .width(RuleTableLayout.language)
                 TableColumn("Example") { rule in
                     Text(rule.example)
                         .lineLimit(2)
                         .help(rule.example)
                 }
-                .width(min: 120, ideal: 220)
+                .width(min: RuleTableLayout.exampleMinimum, ideal: RuleTableLayout.exampleMinimum, max: RuleTableLayout.exampleMaximum)
                 TableColumn("Link") { rule in
                     if let link = rule.link {
                         Link(destination: link) {
@@ -621,7 +784,7 @@ private struct StyleDetail: View {
                         .help(link.absoluteString)
                     }
                 }
-                .width(24)
+                .width(RuleTableLayout.link)
             }
             .contextMenu(forSelectionType: ValeRule.ID.self) { ids in
                 if let rule = style.rules.first(where: { ids.contains($0.id) }) { menu(for: rule) }
