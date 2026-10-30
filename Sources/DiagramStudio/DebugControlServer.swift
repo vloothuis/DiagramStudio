@@ -575,6 +575,17 @@ final class DebugControlServer {
             try? await Task.sleep(for: .milliseconds(300))
             return ["sheet": window.attachedSheet != nil, "window": describe(window)]
         },
+        "rule-form": { arguments in
+            // Opens New Rule in a user's style in Settings > Checks, or
+            // closes the rule form with "close".
+            let show = arguments["close"] as? Bool != true
+            guard !show || arguments["style"] is String else { throw DebugError("Give the name of a user's style.") }
+            let window = try await openSettings(.checks, selection: nil)
+            NotificationCenter.default.post(name: ChecksTab.ruleFormNotification, object: nil, userInfo: ["show": show, "style": arguments["style"] ?? ""])
+            for _ in 0..<30 where (window.attachedSheet != nil) != show { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .milliseconds(300))
+            return ["sheet": window.attachedSheet != nil, "window": describe(window)]
+        },
         "readability": { arguments in
             // The readability summary of the findings panel.
             let window = try targetWindow(arguments)
@@ -809,7 +820,7 @@ final class DebugControlServer {
             // views. See DebugAccessibilityAudit.
             let window = try targetWindow(arguments)
             let note = await DebugAccessibilityAudit.prepare()
-            let native = DebugAccessibilityAudit.native(window)
+            let native = DebugAccessibilityAudit.native(window, frames: arguments["frames"] as? Bool == true)
             let web = await DebugAccessibilityAudit.web(window, webViews: webViews(in: window), name: editorName)
             let webProblems = web.reduce(0) { $0 + (($1["problems"] as? [Any])?.count ?? 0) + ($1["error"] == nil ? 0 : 1) }
             var reply: [String: Any] = ["window": describe(window), "elements": native.elements, "problems": native.problems, "web": web,
@@ -936,6 +947,41 @@ final class DebugControlServer {
             picker.menu?.performActionForItem(at: index)
             return ["theme": UserDefaults.standard.string(forKey: DiagramTheme.key) ?? NSNull()]
         },
+        "resize": { arguments in
+            // Sets the size of the window's content, as dragging its edge
+            // does, and keeps its top left corner. AppKit keeps the size
+            // within the window's minimum and maximum.
+            let window = try targetWindow(arguments)
+            guard let width = arguments["width"] as? Double, let height = arguments["height"] as? Double else { throw DebugError("Give a width and a height.") }
+            NotificationCenter.default.post(name: NSWindow.willStartLiveResizeNotification, object: window)
+            let content = window.contentRect(forFrameRect: window.frame)
+            var size = CGSize(width: width, height: height)
+            size.width = min(max(size.width, window.contentMinSize.width), window.contentMaxSize.width)
+            size.height = min(max(size.height, window.contentMinSize.height), window.contentMaxSize.height)
+            let frame = window.frameRect(forContentRect: NSRect(x: content.minX, y: content.maxY - size.height, width: size.width, height: size.height))
+            window.setFrame(frame, display: true)
+            NotificationCenter.default.post(name: NSWindow.didEndLiveResizeNotification, object: window)
+            try? await Task.sleep(for: .milliseconds(300))
+            return layout(of: window)
+        },
+        "divider": { arguments in
+            // Moves the first divider of the window's first split view, as
+            // a drag does, and tells the split view's observers so.
+            let window = try targetWindow(arguments)
+            guard let position = arguments["position"] as? Double else { throw DebugError("Give a position.") }
+            func split(in view: NSView) -> NSSplitView? { view as? NSSplitView ?? view.subviews.lazy.compactMap(split).first }
+            guard let view = window.contentView.flatMap(split) else { throw DebugError("The window has no split view.") }
+            NotificationCenter.default.post(name: NSSplitView.willResizeSubviewsNotification, object: view, userInfo: ["NSSplitViewDividerIndex": 0])
+            view.setPosition(position, ofDividerAt: 0)
+            NotificationCenter.default.post(name: NSSplitView.didResizeSubviewsNotification, object: view, userInfo: ["NSSplitViewDividerIndex": 0])
+            try? await Task.sleep(for: .milliseconds(300))
+            return layout(of: window)
+        },
+        "layout": { arguments in
+            // The sizes that the window's content has, its split views and
+            // its tables; see `layout(of:)`.
+            layout(of: try targetWindow(arguments))
+        },
         "quit": { _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
             return [:]
@@ -990,6 +1036,59 @@ final class DebugControlServer {
 
     private static func entry(for window: NSWindow) -> DebugWindowEntry? {
         windows.last { $0.hostWindow?.window === window }
+    }
+
+    /// The window's content size, its limits and whether it can resize,
+    /// zoom and go full screen; the sizes of the panes of its split views;
+    /// and its tables: the columns, whether a table is wider than its
+    /// scroll view, header titles that do not fit and cells whose content
+    /// is taller or wider than the cell.
+    private static func layout(of window: NSWindow) -> [String: Any] {
+        func views<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+            ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { views(type, in: $0) }
+        }
+        // JSON has no infinity, which SwiftUI gives as a maximum.
+        func number(_ value: CGFloat) -> Any { value.isFinite ? (Double(value) * 10).rounded() / 10 : "infinity" }
+        func size(_ size: CGSize) -> [Any] { [number(size.width), number(size.height)] }
+        let root = window.contentView?.superview ?? window.contentView ?? NSView()
+        var reply = describe(window)
+        reply["contentSize"] = size(window.contentRect(forFrameRect: window.frame).size)
+        reply["contentMinSize"] = size(window.contentMinSize)
+        reply["contentMaxSize"] = size(window.contentMaxSize)
+        reply["resizable"] = window.styleMask.contains(.resizable)
+        reply["zoomEnabled"] = window.standardWindowButton(.zoomButton)?.isEnabled ?? false
+        reply["fullScreen"] = SettingsWindowSize.allowsFullScreen(window.styleMask, window.collectionBehavior)
+        reply["collectionBehavior"] = window.collectionBehavior.rawValue
+        reply["splitViews"] = views(NSSplitView.self, in: root).map { split in
+            ["vertical": split.isVertical, "autosaveName": split.autosaveName ?? NSNull(),
+             "panes": split.arrangedSubviews.map { number(split.isVertical ? $0.frame.width : $0.frame.height) }] as [String: Any]
+        }
+        if let sheet = window.attachedSheet { reply["sheet"] = layout(of: sheet) }
+        reply["tables"] = views(NSTableView.self, in: root).map { table -> [String: Any] in
+            let clip = table.enclosingScrollView?.contentView.bounds.width ?? table.bounds.width
+            let scroller = table.enclosingScrollView?.horizontalScroller
+            var clipped: [String] = []
+            let rows = table.rows(in: table.visibleRect)
+            for row in rows.lowerBound..<rows.upperBound {
+                for (index, column) in table.tableColumns.enumerated() {
+                    guard let cell = table.view(atColumn: index, row: row, makeIfNecessary: false) else { continue }
+                    let fitting = cell.fittingSize
+                    if fitting.height > cell.frame.height + 1 || fitting.width > cell.frame.width + 1 {
+                        clipped.append("row \(row), \(column.title): \(size(fitting)) in \(size(cell.frame.size))")
+                    }
+                }
+            }
+            return ["class": String(describing: type(of: table)), "width": number(table.bounds.width), "visibleWidth": number(clip),
+                    "scrollsHorizontally": table.bounds.width > clip + 0.5,
+                    "horizontalScroller": table.enclosingScrollView?.hasHorizontalScroller == true && scroller.map { !$0.isHidden && $0.knobProportion < 1 } == true,
+                    "rows": table.numberOfRows, "clipped": clipped, "columnAutoresizingStyle": table.columnAutoresizingStyle.rawValue,
+                    "columns": table.tableColumns.enumerated().map { index, column in
+                        ["title": column.title, "x": number(table.rect(ofColumn: index).minX), "width": number(column.width),
+                         "minWidth": number(column.minWidth), "maxWidth": number(column.maxWidth), "resizable": column.resizingMask.contains(.userResizingMask),
+                         "headerFits": column.headerCell.cellSize.width <= column.width + 0.5] as [String: Any]
+                    }]
+        }
+        return reply
     }
 
     private static func describe(_ window: NSWindow) -> [String: Any] {

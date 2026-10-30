@@ -28,6 +28,8 @@ enum DebugAccessibilityAudit {
         var problems: [[String: Any]] = []
         /// One line per element, indented by depth: role, label and value.
         var tree: [String] = []
+        /// Whether each line of `tree` ends in the element's frame on screen.
+        var frames = false
     }
 
     /// Makes AppKit and SwiftUI build the whole accessibility tree, as
@@ -64,8 +66,9 @@ enum DebugAccessibilityAudit {
     }
 
     /// Walks the window's accessibility tree.
-    static func native(_ window: NSWindow) -> Report {
+    static func native(_ window: NSWindow, frames: Bool = false) -> Report {
         var report = Report()
+        report.frames = frames
         var visited = Set<ObjectIdentifier>()
         walk(window, path: [], report: &report, visited: &visited)
         return report
@@ -109,7 +112,11 @@ enum DebugAccessibilityAudit {
         let name = label(of: element)
         report.elements += 1
         let summary = describe(element, role: role, name: name) + (role == "AXRow" && isSelected(element) ? " (selected)" : "")
-        report.tree.append(String(repeating: "  ", count: path.count) + summary)
+        var line = String(repeating: "  ", count: path.count) + summary
+        if report.frames, let frame = frame(of: element) {
+            line += " @ \(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height))"
+        }
+        report.tree.append(line)
         if let problem = problem(element, role: role, name: name) {
             var entry: [String: Any] = ["problem": problem, "role": role, "path": path.joined(separator: " > ")]
             let help = string(element, "AXHelp")
@@ -124,6 +131,17 @@ enum DebugAccessibilityAudit {
         for child in attribute(element, "AXChildren") as? [Any] ?? [] {
             walk(child, path: path + [summary], report: &report, visited: &visited)
         }
+    }
+
+    /// The element's frame on screen. Some of AppKit's elements, such as
+    /// table columns and rows, answer only the position and size attributes.
+    private static func frame(of element: NSObject) -> CGRect? {
+        if let element = element as? NSAccessibilityProtocol, element.responds(to: NSSelectorFromString("accessibilityFrame")) {
+            return element.accessibilityFrame()
+        }
+        guard let position = (attribute(element, "AXPosition") as? NSValue)?.pointValue,
+              let size = (attribute(element, "AXSize") as? NSValue)?.sizeValue else { return nil }
+        return CGRect(origin: position, size: size)
     }
 
     /// Whether a row of a list, outline or table is selected.
