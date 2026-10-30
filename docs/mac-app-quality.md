@@ -405,6 +405,8 @@ Changed on 2026-10-29: the Checks window became the Checks tab of Settings, and 
 
 Changed on 2026-10-30: a click in the findings panel scrolls the editor to its finding, as Xcode's issue navigator does. ProseMirror scrolls only to a selection that has the focus, and the panel keeps the focus, so the Markdown editor did not scroll and showed no selection. Both editors now scroll themselves, to the middle when the finding was off screen, and mark the finding in the active selection colour with a short flash that Reduce Motion turns off. The panel's selection lives in `CheckerSession`; the arrow keys reveal each finding, Return and a double-click move the focus to the editor, and VoiceOver reads the message. `select-finding` in the debug server selects a row through the panel's table, and `Scripts/check-checkers.sh` uses it.
 
+Changed on 2026-10-30: opening the findings panel keeps the window's height. The inspector passed the panel's minimum height on to the window, which grew to over 2000 points; the panel now has no minimum height and its list shrinks instead. `Scripts/check-checkers.sh` checks the height before and after.
+
 Decided on 2026-10-29: the app bundles Vale, and the built-in checks become a Vale style. Checker scripts stay as the way to add other tools, such as LanguageTool.
 
 Done on 2026-10-29, the first part:
