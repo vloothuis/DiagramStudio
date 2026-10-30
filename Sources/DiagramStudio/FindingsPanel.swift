@@ -161,8 +161,55 @@ struct FindingsPanel: View {
     @State private var failure: String?
     @Environment(\.openSettings) private var openSettings
 
-    /// The list's identifier, which the debug server finds its table by.
+    /// The list's identifier, by which `clicked` and the debug server find
+    /// its table.
     static let listIdentifier = "FindingsList"
+
+    /// Whether a table is the one of a findings panel's list. SwiftUI does
+    /// not pass the list's identifier on to its table, so each row marks
+    /// the table it is in; see `FindingsTableMarker`.
+    static func isFindingsTable(_ table: NSTableView) -> Bool {
+        FindingsTableMarker.tables.contains(table)
+            || [table.accessibilityIdentifier(), table.enclosingScrollView?.accessibilityIdentifier(), table.identifier?.rawValue].contains(listIdentifier)
+    }
+
+    private static var clickMonitor: Any?
+
+    /// Starts to watch the mouse downs of the app for `clicked`, once.
+    static func watchClicks() {
+        guard clickMonitor == nil else { return }
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            MainActor.assumeIsolated { _ = clicked(event) }
+            return event
+        }
+    }
+
+    /// A click on the row that the list already selects changes no
+    /// selection, so the list does not tell the session. Xcode's issue
+    /// navigator reveals the issue again then, and so does this: when
+    /// `event` is a plain click on the selected row of a findings panel,
+    /// the session reveals its finding again. Arrow keys do not come here,
+    /// so an arrow key at the first or last row still reveals nothing.
+    /// The event monitor of `watchClicks` calls this, also for the
+    /// debug server's click-finding. Returns true when it reveals the
+    /// finding.
+    static func clicked(_ event: NSEvent) -> Bool {
+        guard event.type == .leftMouseDown, event.clickCount == 1,
+              event.modifierFlags.isDisjoint(with: [.command, .shift, .control, .option]),
+              let window = event.window, let root = window.contentView?.superview ?? window.contentView,
+              var view = root.hitTest(event.locationInWindow) else { return false }
+        // A click on the Fix button of the row fixes the finding instead.
+        while !(view is NSTableView) {
+            if view is NSControl { return false }
+            guard let parent = view.superview else { return false }
+            view = parent
+        }
+        guard let table = view as? NSTableView, isFindingsTable(table), table.numberOfSelectedRows == 1,
+              table.row(at: table.convert(event.locationInWindow, from: nil)) == table.selectedRow,
+              let session = CheckerSession.session(for: window), session.selectedFindingID != nil else { return false }
+        session.revealSelectedFinding()
+        return true
+    }
 
     private var shown: [PanelFinding] { session.panelFindings.filter { $0.matches(search) } }
 
@@ -349,6 +396,8 @@ struct FindingsPanel: View {
         }
         .listStyle(.sidebar)
         .accessibilityIdentifier(Self.listIdentifier)
+        // A click on the selected row reveals its finding again.
+        .onAppear { Self.watchClicks() }
         .contextMenu(forSelectionType: PanelFinding.ID.self) { ids in
             if let id = ids.first, let finding = session.panelFindings.first(where: { $0.id == id }) { actions(for: finding) }
         } primaryAction: { ids in
@@ -429,6 +478,29 @@ struct FindingsPanel: View {
     }
 }
 
+/// An empty view in each row of the findings panel that remembers the
+/// table it is in, so `FindingsPanel.clicked` can tell that table from
+/// other lists, such as the outline.
+private struct FindingsTableMarker: NSViewRepresentable {
+    /// The tables of the findings panels; they go when they close.
+    @MainActor static let tables = NSHashTable<NSTableView>.weakObjects()
+
+    final class MarkerView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            var view = superview
+            while let current = view, !(current is NSTableView) { view = current.superview }
+            if let table = view as? NSTableView { FindingsTableMarker.tables.add(table) }
+        }
+
+        // Clicks go to the row, as without the marker.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> MarkerView { MarkerView() }
+    func updateNSView(_ view: MarkerView, context: Context) {}
+}
+
 /// A row: the severity, the message, the text and the line, and Fix when
 /// the rule gives one.
 private struct FindingRow: View {
@@ -454,6 +526,7 @@ private struct FindingRow: View {
             fixButton
         }
         .padding(.vertical, 2)
+        .background(FindingsTableMarker())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(finding.accessibilityLabel)
         .help(finding.rule.map { "\(finding.message) (\($0))" } ?? finding.message)

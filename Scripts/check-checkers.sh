@@ -674,11 +674,14 @@ client close "{\"window\": $fixdoc, \"discard\": true}" >/dev/null
 echo "Ignore in This Document keeps the finding out without changing the Markdown"
 
 # A click in the findings panel reveals its finding, as in Xcode's issue
-# navigator. select-finding selects the row through the panel's table, as a
-# click does, so SwiftUI sets the list's selection. The editor selects the
-# finding, scrolls it to the middle of the window and marks it, while the
-# panel keeps the keyboard focus. The arrow keys move the selection and
-# reveal each finding; Return moves the focus to the editor.
+# navigator. select-finding selects the row through the panel's table, so
+# SwiftUI sets the list's selection; click-finding sends a mouse down on a
+# row through the app's event queue, as the mouse does. The editor selects the finding, scrolls
+# it to the middle of the window and marks it, while the panel keeps the
+# keyboard focus. A click on the selected finding, after the editor
+# scrolled away, reveals it again. The arrow keys move the selection and
+# reveal each finding, but an arrow key that cannot move the selection
+# leaves the editor alone; Return moves the focus to the editor.
 set_checker "$folder_name/Probe" true
 {
   printf -- '---\ntitle: PROBE front\n---\n\n# Long\n\n| A | B |\n| --- | --- |\n| PROBE cell | two |\n\n```mermaid\ngraph TD\n  A[PROBE] --> B\n```\n\n'
@@ -732,6 +735,16 @@ IFS='|' read -r _ _ scroll_before _ _ <<<"$before"
 [[ "$place" == middle ]] || fail "the finding is not in the middle of the window: $after"
 [[ "$(js "$revealdoc" markdown "return getComputedStyle(document.querySelector('.finding-revealed')).animationName")" == finding-flash-* ]] || fail "the mark does not flash"
 client screenshot "{\"window\": $revealdoc, \"path\": \"$reveal_shots/markdown-far.png\", \"drawn\": true}" >/dev/null
+# The user scrolls away and clicks the same finding again. The selection
+# does not change, so only the panel's click handling sees it.
+flash="$(js "$revealdoc" markdown "return getComputedStyle(document.querySelector('.finding-revealed')).animationName")"
+js "$revealdoc" markdown "document.scrollingElement.scrollTop = 0; return true" >/dev/null
+expect "PROBE|outside" "the editor did not scroll away from the finding" eval 'reveal_state "$revealdoc" markdown | cut -d"|" -f4,5'
+reply="$(client click-finding "{\"window\": $revealdoc, \"id\": \"$far\"}")"
+[[ "$(field seen <<<"$reply")" == true ]] || fail "the click did not go through the event queue: $reply"
+[[ "$(field selected <<<"$reply")" == "$far" && "$(field tableIsFirstResponder <<<"$reply")" == true ]] || fail "a second click changed the selection or the focus: $reply"
+expect "PROBE|middle" "a second click did not reveal the finding again" eval 'reveal_state "$revealdoc" markdown | cut -d"|" -f4,5'
+[[ "$(js "$revealdoc" markdown "return getComputedStyle(document.querySelector('.finding-revealed')).animationName")" != "$flash" ]] || fail "the mark did not flash again"
 # Up reveals the finding in the table, near the top of the document.
 client key "{\"window\": $revealdoc, \"key\": \"up\"}" >/dev/null
 expect "$(probe_ids "$revealdoc" | sed -n 2p)" "Up did not select the finding before" eval 'client panel-selection "{\"window\": $revealdoc}" | field selected'
@@ -744,6 +757,26 @@ in_table="$(js "$revealdoc" markdown "const m = document.querySelector('.finding
 client key "{\"window\": $revealdoc, \"key\": \"up\"}" >/dev/null
 expect "$(probe_ids "$revealdoc" | sed -n 1p)" "Up did not select the finding in the front matter" eval 'client panel-selection "{\"window\": $revealdoc}" | field selected'
 expect "PROBE|top" "Up did not reveal the finding in the front matter" eval 'reveal_state "$revealdoc" markdown | cut -d"|" -f4,5'
+# Up at the first row of the panel, below its first heading, moves no
+# selection and leaves the editor where the user scrolled it. Vale's
+# findings come before the Probe group.
+for _ in $(seq 30); do
+  [[ "$(client panel-selection "{\"window\": $revealdoc}" | field selectedRow)" == 1 ]] && break
+  client key "{\"window\": $revealdoc, \"key\": \"up\"}" >/dev/null
+  sleep 0.3
+done
+first="$(client panel-selection "{\"window\": $revealdoc}")"
+[[ "$(field selectedRow <<<"$first")" == 1 ]] || fail "Up did not reach the first finding: $first"
+sleep 1
+js "$revealdoc" markdown "document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight; return true" >/dev/null
+expect outside "the editor did not scroll away from the first finding" eval 'reveal_state "$revealdoc" markdown | cut -d"|" -f5'
+scrolled="$(reveal_state "$revealdoc" markdown)"
+client key "{\"window\": $revealdoc, \"key\": \"up\"}" >/dev/null
+sleep 1
+[[ "$(client panel-selection "{\"window\": $revealdoc}" | field selected)" == "$(field selected <<<"$first")" ]] || fail "Up at the first finding changed the selection"
+[[ "$(reveal_state "$revealdoc" markdown)" == "$scrolled" ]] || fail "Up at the first finding moved the editor: $scrolled -> $(reveal_state "$revealdoc" markdown)"
+client select-finding "{\"window\": $revealdoc, \"id\": \"$(probe_ids "$revealdoc" | sed -n 1p)\"}" >/dev/null
+expect "PROBE|top" "the finding in the front matter was not revealed again" eval 'reveal_state "$revealdoc" markdown | cut -d"|" -f4,5'
 # Return moves the keyboard focus to the editor, at the finding.
 client key "{\"window\": $revealdoc, \"key\": \"return\"}" >/dev/null
 expect EditorWebView "Return did not move the focus to the editor" eval 'client panel-selection "{\"window\": $revealdoc}" | field firstResponder'
@@ -752,7 +785,7 @@ expect EditorWebView "Return did not move the focus to the editor" eval 'client 
 js "$revealdoc" markdown "const node = document.querySelector('.ProseMirror h1').firstChild; getSelection().setBaseAndExtent(node, 0, node, 0); return true" >/dev/null
 expect "|none" "the mark stayed after the selection moved" eval 'reveal_state "$revealdoc" markdown | cut -d"|" -f4,5'
 client close "{\"window\": $revealdoc, \"discard\": true}" >/dev/null
-echo "A click, the arrow keys and Return in the findings panel reveal findings in the Markdown editor"
+echo "A click, a second click after scrolling away, the arrow keys and Return in the findings panel reveal findings in the Markdown editor"
 
 revealdiagram="$(client open "{\"path\": \"$work/reveal.puml\"}" | field id)"
 expect true "the source editor did not load" js "$revealdiagram" source "return document.querySelector('.cm-content')?.textContent.includes('Alice')"
@@ -769,9 +802,18 @@ IFS='|' read -r _ _ scroll_before _ _ <<<"$before"
 ((scroll > scroll_before)) || fail "a click did not scroll the source editor: $before -> $after"
 [[ "$place" == middle ]] || fail "the finding is not in the middle of the source editor: $after"
 client screenshot "{\"window\": $revealdiagram, \"path\": \"$reveal_shots/source.png\", \"drawn\": true}" >/dev/null
+# A click on the selected finding, after the editor scrolled away, reveals
+# it again. The source editor draws only the lines near the view, so the
+# mark is not drawn while the editor is scrolled away.
+js "$revealdiagram" source "document.querySelector('.cm-scroller').scrollTop = 0; return true" >/dev/null
+expect true "the source editor did not scroll away from the finding" eval 'reveal_state "$revealdiagram" source | cut -d"|" -f5 | grep -qxE "outside|none" && echo true'
+reply="$(client click-finding "{\"window\": $revealdiagram, \"id\": \"$(probe_ids "$revealdiagram")\"}")"
+[[ "$(field seen <<<"$reply")" == true ]] || fail "the click did not go through the event queue: $reply"
+[[ "$(field tableIsFirstResponder <<<"$reply")" == true ]] || fail "a second click moved the keyboard focus: $reply"
+expect "PROBE|middle" "a second click did not reveal the finding in the source editor again" eval 'reveal_state "$revealdiagram" source | cut -d"|" -f4,5'
 client close "{\"window\": $revealdiagram, \"discard\": true}" >/dev/null
 set_checker "$folder_name/Probe" false
-echo "A click in the findings panel reveals the finding in the source editor"
+echo "A click in the findings panel reveals the finding in the source editor, also again after scrolling away"
 
 # A document picks a profile in its front matter.
 printf -- '---\nchecks: Everything Off\n---\n\nWe utilize it.\n' >"$work/off.md"

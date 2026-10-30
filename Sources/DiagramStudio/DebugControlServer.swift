@@ -727,6 +727,41 @@ final class DebugControlServer {
             try? await Task.sleep(for: .milliseconds(arguments["wait"] as? Int ?? 500))
             return findingsPanelState(window, session: session, table: table)
         },
+        "click-finding": { arguments in
+            // Clicks a finding's row in the findings panel as the mouse
+            // does, up to the window: a mouse down at the middle of the row
+            // goes through the app's event queue, so the app's event
+            // monitors see it, among them that of FindingsPanel.watchClicks.
+            // Then the debug server's own monitor takes the event, so it
+            // never reaches the window: AppKit could make a window in the
+            // background key. A click on the row that the panel already
+            // selects therefore reveals the finding again, as a mouse click
+            // does; a click on another row changes nothing, so select-finding
+            // selects that. Replies as panel-selection, with `seen` true
+            // when the event went through the queue.
+            let window = try targetWindow(arguments)
+            guard let session = CheckerSession.session(for: window) else { throw DebugError("The window has no document.") }
+            guard let id = arguments["id"] as? String else { throw DebugError("Give the id of a finding, from panel-findings.") }
+            await session.updatePanelFindings()
+            let rows = FindingsPanel.tableRows(of: session.panelFindings, by: findingsGrouping)
+            let table = try findingsTable(in: window, rows: rows.count)
+            guard rows.count == table.numberOfRows else { throw DebugError("The panel's table has \(table.numberOfRows) rows, not \(rows.count). Clear its filter.") }
+            guard let row = rows.firstIndex(of: id) else { throw DebugError("The panel does not list \(id).") }
+            table.scrollRowToVisible(row)
+            let rect = table.rect(ofRow: row)
+            let point = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+            guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: window.windowNumber, context: nil, eventNumber: syntheticClickNumber, clickCount: 1, pressure: 1)
+            else { throw DebugError("Could not create the mouse event.") }
+            // After the panel's monitor, which the panel added when it appeared.
+            takeSyntheticClicks()
+            syntheticClickSeen = false
+            NSApp.postEvent(down, atStart: false)
+            try? await Task.sleep(for: .milliseconds(arguments["wait"] as? Int ?? 500))
+            var reply = findingsPanelState(window, session: session, table: table)
+            reply["seen"] = syntheticClickSeen
+            return reply
+        },
         "panel-selection": { arguments in
             // The row that the findings panel selects, the first responder,
             // and the last announcement.
@@ -1325,12 +1360,29 @@ final class DebugControlServer {
             ((view as? NSTableView).map { [$0] } ?? []) + view.subviews.flatMap(tables)
         }
         let all = (window.contentView?.superview ?? window.contentView).map(tables) ?? []
-        let identified = all.first { table in
-            [table.accessibilityIdentifier(), table.enclosingScrollView?.accessibilityIdentifier(), table.identifier?.rawValue].contains(FindingsPanel.listIdentifier)
-        }
+        let identified = all.first(where: FindingsPanel.isFindingsTable)
         let counted = all.filter { $0.numberOfRows == rows }
         guard let table = identified ?? (counted.count == 1 ? counted.first : nil) else { throw DebugError("The window shows no findings panel with findings. Tables: \(all.map { String(describing: type(of: $0)) })") }
         return table
+    }
+
+    /// The event number of the mouse downs of click-finding. A posted
+    /// event keeps only 16 bits of it.
+    private static let syntheticClickNumber = 0x5DC1
+    private static var syntheticClickMonitor: Any?
+    private static var syntheticClickSeen = false
+
+    /// Takes the mouse downs of click-finding after the app's other event
+    /// monitors saw them, so they do not reach a window. AppKit calls the
+    /// monitors in the order they were added, so this one starts at the
+    /// first click-finding, after the findings panel added its own.
+    private static func takeSyntheticClicks() {
+        guard syntheticClickMonitor == nil else { return }
+        syntheticClickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            guard event.eventNumber == syntheticClickNumber else { return event }
+            MainActor.assumeIsolated { syntheticClickSeen = true }
+            return nil
+        }
     }
 
     private static var findingsGrouping: FindingsGrouping {

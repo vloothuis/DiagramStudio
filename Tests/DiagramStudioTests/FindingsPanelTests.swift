@@ -57,6 +57,22 @@ import Testing
         #expect(session.selectedFindingID == "c")
     }
 
+    @Test func aClickOnTheSelectedFindingRevealsItAgain() async {
+        let recorder = Recorder()
+        let session = session(recorder)
+        // Nothing is selected, so there is nothing to reveal again.
+        session.revealSelectedFinding()
+        await session.waitForPanelReveal()
+        #expect(recorder.reveals.isEmpty)
+        session.selectFinding("a")
+        await session.waitForPanelReveal()
+        session.revealSelectedFinding()
+        await session.waitForPanelReveal()
+        #expect(recorder.reveals.map(\.id) == ["a", "a"])
+        #expect(recorder.reveals.map(\.focus) == [false, false])
+        #expect(session.selectedFindingID == "a")
+    }
+
     @Test func returnOrADoubleClickMovesTheFocusToTheEditor() async {
         let recorder = Recorder()
         let session = session(recorder)
