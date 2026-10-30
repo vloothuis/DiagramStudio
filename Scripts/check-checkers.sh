@@ -666,6 +666,102 @@ grep -qF "Warning: " "$part2/findings-panel.txt" || fail "a finding has no Voice
 client close "{\"window\": $fixdoc, \"discard\": true}" >/dev/null
 echo "Ignore in This Document keeps the finding out without changing the Markdown"
 
+# A click in the findings panel reveals its finding, as in Xcode's issue
+# navigator. select-finding selects the row through the panel's table, as a
+# click does, so SwiftUI sets the list's selection. The editor selects the
+# finding, scrolls it to the middle of the window and marks it, while the
+# panel keeps the keyboard focus. The arrow keys move the selection and
+# reveal each finding; Return moves the focus to the editor.
+set_checker "$folder_name/Probe" true
+{
+  printf -- '---\ntitle: PROBE front\n---\n\n# Long\n\n| A | B |\n| --- | --- |\n| PROBE cell | two |\n\n```mermaid\ngraph TD\n  A[PROBE] --> B\n```\n\n'
+  for n in $(seq 300); do
+    printf 'Paragraph %s has some ordinary words in it so the document is long.\n\n' "$n"
+    [[ $n == 200 ]] && printf 'Far down there is a PROBE word.\n\n'
+  done
+} >"$work/reveal.md"
+{
+  echo "@startuml"
+  for n in $(seq 150); do echo "Alice -> Bob : message $n"; done
+  echo "Alice -> Bob : PROBE here"
+  for n in $(seq 150); do echo "Bob -> Alice : reply $n"; done
+  echo "@enduml"
+} >"$work/reveal.puml"
+reveal_shots="/Users/jeroen/Work/DiagramStudio/.ignored/finding-click"
+mkdir -p "$reveal_shots" 2>/dev/null && [[ -w "$reveal_shots" ]] || { reveal_shots="$PWD/.ignored/finding-click"; mkdir -p "$reveal_shots"; }
+# The ids of the panel's Probe findings, in text order.
+probe_ids() {
+  client panel-findings "{\"window\": $1}" | /usr/bin/python3 -I -c 'import json,sys
+print("\n".join(f["id"] for f in json.load(sys.stdin)["findings"] if f["rule"] is None))'
+}
+show_panel() {
+  client toolbar "{\"window\": $1, \"insert\": \"findings\", \"index\": 0}" >/dev/null
+  client toolbar "{\"window\": $1, \"press\": \"findings\"}" >/dev/null
+  client toolbar "{\"window\": $1, \"remove\": 0}" >/dev/null
+}
+# The editor's selection, its scroll position, the marked text and where
+# the mark is: anchor|head|scrollTop|mark|place, where place is the top,
+# middle or bottom third of the editor, outside, or none.
+reveal_state() {
+  js "$1" "$2" "const s = window.diagramStudio.viewState(); const m = document.querySelector('.finding-revealed'); const r = m?.getBoundingClientRect(); const box = '$2' === 'markdown' ? { top: 0, bottom: innerHeight } : document.querySelector('.cm-scroller').getBoundingClientRect(); const third = (box.bottom - box.top) / 3; const place = !r ? 'none' : r.bottom < box.top || r.top > box.bottom ? 'outside' : r.top < box.top + third ? 'top' : r.top < box.top + 2 * third ? 'middle' : 'bottom'; return [s.anchor, s.head, s.scrollTop, m?.textContent ?? '', place].join('|')"
+}
+revealdoc="$(client open "{\"path\": \"$work/reveal.md\"}" | field id)"
+expect true "the Markdown editor did not load" js "$revealdoc" markdown "return window.diagramStudio?.ready === true && document.querySelector('.ProseMirror')?.textContent.includes('Far down')"
+show_panel "$revealdoc"
+# The front matter, the table and the paragraph far down; not the diagram.
+expect 3 "the panel does not list the three Probe findings" eval 'probe_ids "$revealdoc" | wc -l | tr -d " "'
+before="$(reveal_state "$revealdoc" markdown)"
+far="$(probe_ids "$revealdoc" | sed -n 3p)"
+reply="$(client select-finding "{\"window\": $revealdoc, \"id\": \"$far\"}")"
+[[ "$(field selected <<<"$reply")" == "$far" ]] || fail "the panel did not select the row: $reply"
+[[ "$(field tableIsFirstResponder <<<"$reply")" == true ]] || fail "the panel lost the keyboard focus: $reply"
+[[ "$(field announcements.0 <<<"$reply")" == "probe "*"From Probe." ]] || fail "VoiceOver did not read the finding: $reply"
+after="$(reveal_state "$revealdoc" markdown)"
+IFS='|' read -r anchor head scroll mark place <<<"$after"
+IFS='|' read -r _ _ scroll_before _ _ <<<"$before"
+((head - anchor == 5)) || fail "a click did not select the finding: $before -> $after"
+[[ "$mark" == PROBE ]] || fail "the finding has no mark: $after"
+((scroll > scroll_before)) || fail "a click did not scroll to the finding far down: $before -> $after"
+[[ "$place" == middle ]] || fail "the finding is not in the middle of the window: $after"
+[[ "$(js "$revealdoc" markdown "return getComputedStyle(document.querySelector('.finding-revealed')).animationName")" == finding-flash-* ]] || fail "the mark does not flash"
+client screenshot "{\"window\": $revealdoc, \"path\": \"$reveal_shots/markdown-far.png\", \"drawn\": true}" >/dev/null
+# Up reveals the finding in the table, near the top of the document.
+client key "{\"window\": $revealdoc, \"key\": \"up\"}" >/dev/null
+expect "$(probe_ids "$revealdoc" | sed -n 2p)" "Up did not select the finding before" eval 'client panel-selection "{\"window\": $revealdoc}" | field selected'
+expect "PROBE|top" "Up did not reveal the finding in the table" eval 'reveal_state "$revealdoc" markdown | cut -d"|" -f4,5'
+[[ "$(js "$revealdoc" markdown "return document.querySelector('.ProseMirror table').contains(document.querySelector('.finding-revealed'))")" == true ]] || fail "the revealed finding is not in the table"
+client key "{\"window\": $revealdoc, \"key\": \"up\"}" >/dev/null
+expect "$(probe_ids "$revealdoc" | sed -n 1p)" "Up did not select the finding in the front matter" eval 'client panel-selection "{\"window\": $revealdoc}" | field selected'
+expect "PROBE|top" "Up did not reveal the finding in the front matter" eval 'reveal_state "$revealdoc" markdown | cut -d"|" -f4,5'
+# Return moves the keyboard focus to the editor, at the finding.
+client key "{\"window\": $revealdoc, \"key\": \"return\"}" >/dev/null
+expect EditorWebView "Return did not move the focus to the editor" eval 'client panel-selection "{\"window\": $revealdoc}" | field firstResponder'
+[[ "$(js "$revealdoc" markdown "return getSelection().toString()")" == PROBE ]] || fail "the editor does not select the finding after Return"
+# A new selection in the editor ends the mark.
+js "$revealdoc" markdown "const node = document.querySelector('.ProseMirror h1').firstChild; getSelection().setBaseAndExtent(node, 0, node, 0); return true" >/dev/null
+expect "|none" "the mark stayed after the selection moved" eval 'reveal_state "$revealdoc" markdown | cut -d"|" -f4,5'
+client close "{\"window\": $revealdoc, \"discard\": true}" >/dev/null
+echo "A click, the arrow keys and Return in the findings panel reveal findings in the Markdown editor"
+
+revealdiagram="$(client open "{\"path\": \"$work/reveal.puml\"}" | field id)"
+expect true "the source editor did not load" js "$revealdiagram" source "return document.querySelector('.cm-content')?.textContent.includes('Alice')"
+show_panel "$revealdiagram"
+expect 1 "the panel does not list the Probe finding of the diagram file" eval 'probe_ids "$revealdiagram" | wc -l | tr -d " "'
+before="$(reveal_state "$revealdiagram" source)"
+reply="$(client select-finding "{\"window\": $revealdiagram, \"id\": \"$(probe_ids "$revealdiagram")\"}")"
+[[ "$(field tableIsFirstResponder <<<"$reply")" == true ]] || fail "the panel lost the keyboard focus: $reply"
+after="$(reveal_state "$revealdiagram" source)"
+IFS='|' read -r anchor head scroll mark place <<<"$after"
+IFS='|' read -r _ _ scroll_before _ _ <<<"$before"
+((head - anchor == 5)) || fail "a click did not select the finding in the source editor: $before -> $after"
+[[ "$mark" == PROBE ]] || fail "the finding has no mark in the source editor: $after"
+((scroll > scroll_before)) || fail "a click did not scroll the source editor: $before -> $after"
+[[ "$place" == middle ]] || fail "the finding is not in the middle of the source editor: $after"
+client screenshot "{\"window\": $revealdiagram, \"path\": \"$reveal_shots/source.png\", \"drawn\": true}" >/dev/null
+client close "{\"window\": $revealdiagram, \"discard\": true}" >/dev/null
+set_checker "$folder_name/Probe" false
+echo "A click in the findings panel reveals the finding in the source editor"
+
 # A document picks a profile in its front matter.
 printf -- '---\nchecks: Everything Off\n---\n\nWe utilize it.\n' >"$work/off.md"
 offdoc="$(client open "{\"path\": \"$work/off.md\"}" | field id)"
