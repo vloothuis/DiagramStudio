@@ -268,6 +268,14 @@ final class CheckerSession: ObservableObject {
         if let id { revealFromPanel(id, focus: false) }
     }
 
+    /// A click on the row that the panel already selects: the editor
+    /// reveals the finding again, as after the user scrolled away. The
+    /// selection does not change, so `selectFinding` does not run. See
+    /// `FindingsPanel.clicked`.
+    func revealSelectedFinding() {
+        if let id = selectedFindingID { revealFromPanel(id, focus: false) }
+    }
+
     /// Return or a double-click: as a click, and the keyboard focus moves
     /// to the editor.
     func openFinding(_ id: PanelFinding.ID) {
