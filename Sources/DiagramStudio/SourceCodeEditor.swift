@@ -18,6 +18,18 @@ struct SourceDiagnostic: Equatable {
     }
 }
 
+/// A request to select a line of the source editor and scroll it into view,
+/// as after a click on a diagram element. A new `id` repeats the request for
+/// the same line. `textID` names the text that the line belongs to, so a
+/// request for another diagram's text does nothing.
+struct SourceReveal: Equatable {
+    var line: Int
+    var textID = 0
+    var id: Int
+    /// Whether the editor takes the keyboard focus.
+    var focus = false
+}
+
 /// The diagram source editor: CodeMirror 6 from the bundled editor assets.
 /// Standalone diagrams and the Markdown diagram inspector both use it.
 struct SourceCodeEditor: NSViewRepresentable {
@@ -40,6 +52,8 @@ struct SourceCodeEditor: NSViewRepresentable {
     var textScale = 1.0
     /// Whether the text cannot be edited, as while a script runs on the document.
     var isReadOnly = false
+    /// The line to select and show, as after a click on a diagram element.
+    var reveal: SourceReveal? = nil
     /// Gets the editor's web view, for the scripts of the Scripts menu.
     var onWebView: (WKWebView) -> Void = { _ in }
     /// Called with the edited text, and whether the edit was an undo or redo.
@@ -78,6 +92,7 @@ struct SourceCodeEditor: NSViewRepresentable {
         context.coordinator.offerViewState(viewState)
         context.coordinator.update(text: text, id: textID, historyID: historyID, language: language, diagnostic: diagnostic)
         context.coordinator.setReadOnly(isReadOnly)
+        context.coordinator.show(reveal)
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
@@ -128,6 +143,19 @@ struct SourceCodeEditor: NSViewRepresentable {
             webView?.evaluateJavaScript("window.diagramStudio?.setSourceEditor(\(json))")
         }
 
+        /// The latest reveal request, and the last one the editor showed.
+        private var desiredReveal: SourceReveal?
+        private var shownRevealID: Int?
+
+        /// Selects the line of a new request once the editor shows its text.
+        func show(_ reveal: SourceReveal?) {
+            desiredReveal = reveal
+            guard ready, let reveal, reveal.id != shownRevealID, reveal.textID == shown?.id, let webView else { return }
+            shownRevealID = reveal.id
+            if reveal.focus, let window = webView.window { window.makeFirstResponder(webView) }
+            webView.evaluateJavaScript("window.diagramStudio?.revealLine(\(reveal.line), \(reveal.focus))")
+        }
+
         /// Whether the page is read-only, as the view asks.
         private var readOnly = false
         private var shownReadOnly = false
@@ -144,6 +172,7 @@ struct SourceCodeEditor: NSViewRepresentable {
                 ready = true
                 update(text: desired.text, id: desired.id, historyID: desired.historyID, language: desired.language, diagnostic: desired.diagnostic)
                 setReadOnly(readOnly)
+                show(desiredReveal)
                 return
             }
             if message.name == "undoState", let value = message.body as? [String: Any] {

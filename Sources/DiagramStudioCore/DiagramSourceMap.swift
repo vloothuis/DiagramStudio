@@ -57,7 +57,7 @@ package enum DiagramSourceMap {
         // The text that was clicked, as a note, a label or an action.
         for chain in hits {
             guard let text = chain.first?.attributes["text"]?.trimmingCharacters(in: .whitespacesAndNewlines), text.count >= 2 else { continue }
-            if let found = body.first(where: { lines[$0].contains(text) }) { return found + 1 }
+            if let found = body.first(where: { mentions(lines[$0], any: [text]) }) ?? body.first(where: { lines[$0].contains(text) }) { return found + 1 }
         }
         return nil
     }

@@ -99,6 +99,9 @@ struct DiagramSourceMapTests {
         let source = "@startuml\nstart\n:Read;\nif (ok?) then (yes)\n  :Write;\nendif\nstop\n@enduml"
         #expect(line([Element(tag: "text", attributes: ["text": "Write"]), Element(tag: "g")], source, "plantuml") == 5)
         #expect(line([Element(tag: "rect"), Element(tag: "g")], source, "plantuml") == nil)
+        // A whole word comes before a part of a longer word.
+        let longer = "@startuml\n:ReWrite;\n:Write;\n@enduml"
+        #expect(line([Element(tag: "text", attributes: ["text": "Write"])], longer, "plantuml") == 3)
     }
 
     @Test func plantUMLSkipsCommentsAndLinesOutsideTheBlock() {
@@ -202,6 +205,12 @@ struct DiagramSourceMapTests {
         let bye = Element(tag: "line", attributes: ["data-et": "message", "data-id": "i2", "data-from": "Alice", "data-to": "Bob"])
         #expect(mermaid([bye], source) == 10)
         #expect(mermaid([Element(tag: "g", attributes: ["data-et": "note", "data-id": "i3"])], source) == 11)
+    }
+
+    @Test func mermaidMessageBetweenTheSameParticipants() {
+        let source = "sequenceDiagram\n    participant Alice\n    actor Bob\n    Alice->>Bob: Hello\n    Bob-->>Alice: Hi\n"
+        let hi = Element(tag: "line", classes: ["messageLine1"], attributes: ["data-et": "message", "data-id": "i1", "data-from": "Bob", "data-to": "Alice"])
+        #expect(mermaid([hi], source) == 5)
     }
 
     @Test func nothingMapsForAnUnknownElement() {

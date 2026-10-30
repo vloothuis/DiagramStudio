@@ -60,6 +60,8 @@ struct ContentView: View {
     /// Changes to give the Markdown editor or the preview the keyboard focus.
     @State private var markdownFocusRequest = 0
     @State private var previewFocusRequest = 0
+    /// The source line that a click on a diagram element asked to show.
+    @State private var sourceReveal: SourceReveal?
     /// The window's appearance. Diagrams render dark in a dark window.
     @Environment(\.colorScheme) private var colorScheme
     // The display settings in System Settings > Accessibility.
@@ -160,6 +162,10 @@ struct ContentView: View {
                     }, onDiagramRendered: { AccessibilityAnnouncer.clear(announcementSubject("diagram \($0)")) }, textScale: editorTextSize, onOutlineSection: { outlineSection = $0 }, onDiagramCopy: { [model] diagram, format in copyDiagram(diagram.in(model.includeFolder), as: format) }, makeDrag: { [model] diagram, index, current in
                         DiagramDrag.make(diagram.in(model.includeFolder), fileName: DiagramDragName.forMarkdownDiagram(diagram, index: index, fileURL: model.fileURL), registry: model.registry, reusing: current)
                     }, onViewState: { editorViewState = $0 }, expandedDiagram: expandedDiagram, focusRequest: markdownFocusRequest, onDiagramExpand: { expandDiagram($0) }, onExpandTarget: { reportedExpandTarget = $0 },
+                    onDiagramElementClick: { index, source, renderer, hits in
+                        guard model.focusedDiagramID == index else { return }
+                        revealSource(of: hits, in: source, renderer: renderer, textID: index, focus: true)
+                    },
                     onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) },
                     onWebView: { [scriptSession, checkerSession] in
                         scriptSession.editor = $0
@@ -170,7 +176,12 @@ struct ContentView: View {
                     .overlay {
                         if let expandedDiagram {
                             ExpandedDiagramView(model: model, index: expandedDiagram, zoom: previewZoomBinding, fitScale: $previewFitScale,
-                                                onCopy: { copyDiagram($0, as: $1) }, onCollapse: { collapseDiagram() })
+                                                onCopy: { copyDiagram($0, as: $1) }, onCollapse: { collapseDiagram() },
+                                                onElementClick: { diagram, hits in
+                                                    // The inspector opens beside the expanded diagram, at the clicked element.
+                                                    if model.focusedDiagramID != expandedDiagram { focusDiagram(expandedDiagram) }
+                                                    revealSource(of: hits, in: diagram.source, renderer: diagram.renderer, textID: expandedDiagram, focus: true)
+                                                })
                         }
                     }
                 }
@@ -179,7 +190,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     paneHeader(String(localized: "Source"), detail: model.fileURL?.lastPathComponent ?? String(localized: "Untitled") + (model.document.kind == .mermaid ? ".mmd" : ".puml"))
                     SourceCodeEditor(text: model.source, historyID: model.historyID, language: model.selectedRenderer, diagnostic: model.sourceDiagnostic, viewState: editorViewState, onViewState: { editorViewState = $0 }, textScale: editorTextSize,
-                                     onWebView: { [scriptSession, checkerSession] in
+                                     reveal: sourceReveal, onWebView: { [scriptSession, checkerSession] in
                         scriptSession.editor = $0
                         checkerSession.editor = $0
                     }) { text, isUndoOrRedo in
@@ -204,7 +215,13 @@ struct ContentView: View {
                         SVGPreview(svg: model.svg, description: model.previewDescription?.text ?? String(localized: "Diagram"), zoom: previewZoomBinding, fitScale: $previewFitScale, scroll: $previewScroll, makeDrag: { [model] current in
                             let diagram = model.copyableDiagram
                             return DiagramDrag.make(diagram, fileName: diagram.map { DiagramDragName.forFile($0, fileURL: model.fileURL) } ?? "", registry: model.registry, reusing: current)
-                        }, onCopy: { format in copyDiagram(model.copyableDiagram, as: format) }, focusRequest: previewFocusRequest, onEscape: isPreviewExpanded ? { collapseDiagram() } : nil)
+                        }, onCopy: { format in copyDiagram(model.copyableDiagram, as: format) }, focusRequest: previewFocusRequest, onEscape: isPreviewExpanded ? { collapseDiagram() } : nil,
+                        // The source editor selects the clicked element's line; the
+                        // preview keeps the keyboard focus, so its keys still scroll.
+                        // An expanded preview hides the source, so a click does nothing.
+                        onElementClick: isPreviewExpanded ? nil : { hits in
+                            revealSource(of: hits, in: model.source, renderer: model.selectedRenderer, textID: 0, focus: false)
+                        })
                     } else {
                         ContentUnavailableView("Waiting for preview", systemImage: "arrow.triangle.2.circlepath")
                     }
@@ -549,7 +566,7 @@ struct ContentView: View {
                     }
                     // A script on the document keeps the diagram's code as it is too.
                     SourceCodeEditor(text: model.focusedDiagramCode, textID: block.id, language: block.renderer, diagnostic: model.focusedDiagramDiagnostic, textScale: editorTextSize,
-                                     isReadOnly: scriptSession.running != nil) { code, isUndoOrRedo in
+                                     isReadOnly: scriptSession.running != nil, reveal: sourceReveal) { code, isUndoOrRedo in
                         model.focusedDiagramCode = code
                         model.focusedDiagramCodeChanged(code, isUndoOrRedo: isUndoOrRedo)
                     }
@@ -872,6 +889,12 @@ struct ContentView: View {
         .background(.quaternary.opacity(0.35))
     }
 
+    /// Selects the source line of the clicked diagram element, when one maps.
+    private func revealSource(of hits: [[DiagramHitElement]], in source: String, renderer: String, textID: Int, focus: Bool) {
+        guard let line = DiagramSourceMap.line(for: hits, source: source, renderer: renderer, theme: model.diagramTheme) else { return }
+        sourceReveal = SourceReveal(line: line, textID: textID, id: (sourceReveal?.id ?? 0) + 1, focus: focus)
+    }
+
     private func focusDiagram(_ id: Int) {
         guard model.focusDiagram(id) else { return }
         previewZoom = PreviewZoom.fit
@@ -933,6 +956,10 @@ struct SVGPreview: NSViewRepresentable {
     /// Called when Escape is pressed in the preview, which closes an
     /// expanded diagram. Nil when Escape does nothing.
     var onEscape: (() -> Void)? = nil
+    /// Called with the elements under a click on the diagram, so the app can
+    /// show the clicked element in the source. See `DiagramHitTest`. Nil
+    /// when a click does nothing.
+    var onElementClick: (([[DiagramHitElement]]) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> WKWebView {
@@ -942,6 +969,7 @@ struct SVGPreview: NSViewRepresentable {
         configuration.userContentController.add(context.coordinator, name: "scroll")
         configuration.userContentController.add(context.coordinator, name: "diagramPress")
         configuration.userContentController.add(context.coordinator, name: "escape")
+        configuration.userContentController.add(context.coordinator, name: "diagramClick")
         let view = PreviewWebView(frame: .zero, configuration: configuration)
         view.copyAction = { [weak coordinator = context.coordinator] in coordinator?.onCopy }
         view.navigationDelegate = context.coordinator
@@ -962,6 +990,7 @@ struct SVGPreview: NSViewRepresentable {
         context.coordinator.onCopy = onCopy
         context.coordinator.makeDrag = makeDrag
         context.coordinator.onEscape = onEscape
+        context.coordinator.onElementClick = onElementClick
         context.coordinator.update(svg: svg, zoom: zoom, description: description)
         context.coordinator.requestFocus(focusRequest)
     }
@@ -976,6 +1005,7 @@ struct SVGPreview: NSViewRepresentable {
         weak var previewView: DiagramMenuWebView?
         var makeDrag: (DiagramDrag?) -> DiagramDrag? = { _ in nil }
         var onEscape: (() -> Void)?
+        var onElementClick: (([[DiagramHitElement]]) -> Void)?
         private var isLoaded = false
         /// The latest focus request, and the one the preview has taken.
         private var focusRequest = 0
@@ -1015,6 +1045,16 @@ struct SVGPreview: NSViewRepresentable {
             }
             if message.name == "escape" {
                 onEscape?()
+                return
+            }
+            if message.name == "diagramClick", onElementClick != nil, let point = message.body as? [String: Any],
+               let x = (point["x"] as? NSNumber)?.doubleValue, let y = (point["y"] as? NSNumber)?.doubleValue,
+               let svg = shown?.svg, !svg.isEmpty, let webView {
+                Task { @MainActor [weak self] in
+                    guard let hits = await DiagramHitTest.hits(in: webView, svg: svg, x: x, y: y), !hits.isEmpty,
+                          self?.shown?.svg == svg else { return }
+                    self?.onElementClick?(hits)
+                }
                 return
             }
             if message.name == "scroll", let point = message.body as? [NSNumber], point.count == 2 {
