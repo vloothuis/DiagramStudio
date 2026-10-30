@@ -729,7 +729,8 @@ client screenshot "{\"window\": $revealdoc, \"path\": \"$reveal_shots/markdown-f
 client key "{\"window\": $revealdoc, \"key\": \"up\"}" >/dev/null
 expect "$(probe_ids "$revealdoc" | sed -n 2p)" "Up did not select the finding before" eval 'client panel-selection "{\"window\": $revealdoc}" | field selected'
 expect "PROBE|top" "Up did not reveal the finding in the table" eval 'reveal_state "$revealdoc" markdown | cut -d"|" -f4,5'
-[[ "$(js "$revealdoc" markdown "return document.querySelector('.ProseMirror table').contains(document.querySelector('.finding-revealed'))")" == true ]] || fail "the revealed finding is not in the table"
+in_table="$(js "$revealdoc" markdown "const m = document.querySelector('.finding-revealed'); return m?.closest('td, th') ? 'cell' : (m?.parentElement?.outerHTML ?? 'no mark').slice(0, 300)")"
+[[ "$in_table" == cell ]] || fail "the revealed finding is not in the table: $in_table"
 client key "{\"window\": $revealdoc, \"key\": \"up\"}" >/dev/null
 expect "$(probe_ids "$revealdoc" | sed -n 1p)" "Up did not select the finding in the front matter" eval 'client panel-selection "{\"window\": $revealdoc}" | field selected'
 expect "PROBE|top" "Up did not reveal the finding in the front matter" eval 'reveal_state "$revealdoc" markdown | cut -d"|" -f4,5'
