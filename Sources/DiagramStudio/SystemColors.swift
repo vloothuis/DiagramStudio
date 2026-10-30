@@ -21,6 +21,8 @@ enum SystemColors {
             properties = [
                 "--system-accent": css(.controlAccentColor),
                 "--system-selection": css(isActive ? .selectedTextBackgroundColor : .unemphasizedSelectedTextBackgroundColor),
+                // A revealed finding keeps this colour while another view has the focus.
+                "--system-selection-active": css(.selectedTextBackgroundColor),
                 "--system-selected-content": css(isActive ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor),
                 "--system-focus-ring": css(.keyboardFocusIndicatorColor),
                 "--system-link": css(.linkColor),

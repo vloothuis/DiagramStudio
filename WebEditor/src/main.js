@@ -57,7 +57,7 @@ import { createTableSource } from './table-source.js'
 import { createFrontMatterSource, frontMatter, inFrontMatter } from './front-matter.js'
 import { tableStrings, watchTableControls } from './table-controls.js'
 import { markdownScriptChange, markdownScriptInput, sourceScriptChange, sourceScriptInput } from './script-text.js'
-import { adjacentFinding, documentRanges, findingsKey, findingsPlugin, keepSourceFindings, proseFindings, proseFixTransaction, removeSourceFindings, setSourceFindings, sourceFindings, sourceFindingsField, sourceFixSpec, textRanges } from './findings.js'
+import { adjacentFinding, documentRanges, findingsKey, findingsPlugin, keepSourceFindings, proseFindings, proseFixTransaction, proseRevealTransaction, removeSourceFindings, revealedFindingField, revealedFindingPlugin, revealedKey, revealScroll, setSourceFindings, sourceFindings, sourceFindingsField, sourceFixSpec, sourceRevealSpec, textRanges } from './findings.js'
 
 let crepe
 let markdown = ''
@@ -196,7 +196,7 @@ function sourceEditorState(source, selection) {
       // Edit > Find shows the shared find bar as CodeMirror's search panel.
       // The menu has the Find keys, so the page leaves them to it.
       lineNumbers(), history(), sourceSearch, sourceNamedChanges, sourceReadOnly.of(EditorState.readOnly.of(sourceIsReadOnly())), keymap.of([...codeMirrorKillKeymap(killRing), ...sourceSearchKeymap, ...defaultKeymap, ...historyKeymap]),
-      highlightSpecialChars(), highlightActiveLine(), diagnosticLineField, lintGutter(), sourceFindingsField,
+      highlightSpecialChars(), highlightActiveLine(), diagnosticLineField, lintGutter(), sourceFindingsField, revealedFindingField,
       // The standard completion keys: Ctrl-Space opens the list, Return
       // accepts, Escape closes, and Tab moves between snippet fields. Snippet
       // fields with the same name are edited together with multiple cursors.
@@ -435,10 +435,7 @@ function initializeSourceEditor() {
     revealFinding(direction) {
       if (!sourceEditor) return null
       const finding = adjacentFinding(sourceFindings(sourceEditor.state), sourceEditor.state.selection.main, direction)
-      if (!finding) return null
-      sourceEditor.dispatch({ selection: EditorSelection.single(finding.from, finding.to), effects: EditorView.scrollIntoView(finding.from, { y: 'center' }), userEvent: 'select.finding' })
-      sourceEditor.focus()
-      return { message: finding.message, name: finding.name, severity: finding.severity }
+      return finding ? revealSourceFinding(finding, true) : null
     },
     // The findings with their text and the line around them, for the
     // findings panel and the debug server.
@@ -452,13 +449,10 @@ function initializeSourceEditor() {
     },
     // The findings panel: selects a finding by its id. With `focus` the
     // editor gets the keyboard focus.
+    // Returns what the app announces, or null when the editor does not show
+    // the finding.
     revealFindingID(id, focus = false) {
-      if (!sourceEditor) return false
-      const finding = sourceFindings(sourceEditor.state).find(item => item.id === id)
-      if (!finding) return false
-      sourceEditor.dispatch({ selection: EditorSelection.single(finding.from, finding.to), effects: EditorView.scrollIntoView(finding.from, { y: 'center' }), userEvent: 'select.finding' })
-      if (focus) sourceEditor.focus()
-      return true
+      return sourceEditor ? revealSourceFinding(id, focus) : null
     },
     // Fix and Fix All: replaces the text of findings as one undo step
     // called `name`. Returns the number of findings that were fixed.
@@ -958,6 +952,49 @@ function reportCursorSection(view) {
   reportSection(sectionAt(starts, view.state.selection.from))
 }
 
+// What the app announces for a revealed finding.
+const revealedSummary = finding => ({ message: finding.message, name: finding.name, severity: finding.severity, from: finding.from, to: finding.to })
+
+// Selects and marks a finding in the Markdown editor and scrolls it into
+// the window, to the middle when it was outside. ProseMirror scrolls only
+// to a selection that has the focus, and the findings panel keeps the
+// focus, so this scrolls itself, below the find bar. A diagram above the
+// finding can still change its height, so it looks again a moment later.
+// `target` is the finding's id or the finding.
+function revealMarkdownFinding(view, target, focus) {
+  const revealed = proseRevealTransaction(view.state, target, (tr, from, to) => tr.setSelection(TextSelection.create(tr.doc, from, to)))
+  if (!revealed) return null
+  view.dispatch(revealed.transaction)
+  if (focus) view.focus()
+  const { from, to } = revealed.finding
+  const scroll = () => {
+    if (revealedKey.getState(view.state)?.from !== from) return
+    const start = view.coordsAtPos(from), end = view.coordsAtPos(to)
+    const barHeight = parseFloat(document.body.style.getPropertyValue('--find-bar-height')) || 0
+    const distance = revealScroll(start.top, Math.max(start.bottom, end.bottom), barHeight, window.innerHeight)
+    if (distance) document.scrollingElement.scrollTop += distance
+  }
+  scroll()
+  setTimeout(scroll, 150)
+  return revealedSummary(revealed.finding)
+}
+
+// Selects and marks a finding in the source editor and scrolls it into
+// view, to the middle when it was outside. `target` is the finding's id or
+// the finding.
+function revealSourceFinding(target, focus) {
+  const revealed = sourceRevealSpec(sourceEditor.state, target)
+  if (!revealed) return null
+  const { from, to } = revealed.finding
+  const start = sourceEditor.coordsAtPos(from), end = sourceEditor.coordsAtPos(to)
+  const frame = sourceEditor.scrollDOM.getBoundingClientRect()
+  // A position outside the drawn part of the document has no coordinates.
+  const shows = start && end && revealScroll(start.top, end.bottom, frame.top, frame.bottom) === 0
+  sourceEditor.dispatch({ ...revealed.spec, effects: [revealed.spec.effects, EditorView.scrollIntoView(from, { y: shows ? 'nearest' : 'center' })] })
+  if (focus) sourceEditor.focus()
+  return revealedSummary(revealed.finding)
+}
+
 // Where the Markdown editor is scrolled to and what it selects.
 function markdownViewState() {
   return crepe?.editor.action((ctx) => {
@@ -1144,7 +1181,7 @@ async function initialize() {
   crepe.editor.use((ctx) => async () => {
     await ctx.wait(SchemaReady)
     // WebKit handles the other Emacs-style keys of Cocoa text, such as ⌃T and ⌃O.
-    ctx.update(prosePluginsCtx, plugins => [scriptLockPlugin(), findingsPlugin(), markdownUndoPlugin(), typingStylePlugin(), ...diagramBlockPlugins(isDiagramBlock), proseKeymap({ ...proseMirrorKillBindings(killRing), ...tableKeys, 'Mod-e': () => useSelectionForFind(markdownFinder) }), markdownSearch(), ...plugins, new Plugin({
+    ctx.update(prosePluginsCtx, plugins => [scriptLockPlugin(), findingsPlugin(), revealedFindingPlugin(), markdownUndoPlugin(), typingStylePlugin(), ...diagramBlockPlugins(isDiagramBlock), proseKeymap({ ...proseMirrorKillBindings(killRing), ...tableKeys, 'Mod-e': () => useSelectionForFind(markdownFinder) }), markdownSearch(), ...plugins, new Plugin({
       view: () => ({
         update: (view, previous) => {
           reportFormattingState(ctx)
@@ -1411,10 +1448,7 @@ async function initialize() {
       return crepe.editor.action((ctx) => {
         const view = ctx.get(editorViewCtx)
         const finding = adjacentFinding(proseFindings(view.state), view.state.selection, direction)
-        if (!finding) return null
-        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, finding.from, finding.to)).scrollIntoView())
-        view.focus()
-        return { message: finding.message, name: finding.name, severity: finding.severity }
+        return finding ? revealMarkdownFinding(view, finding, true) : null
       })
     },
     // The findings with their text and the paragraph around them, for the
@@ -1429,16 +1463,10 @@ async function initialize() {
       })
     },
     // The findings panel: selects a finding by its id. With `focus` the
-    // editor gets the keyboard focus.
+    // editor gets the keyboard focus. Returns what the app announces, or
+    // null when the editor does not show the finding.
     revealFindingID(id, focus = false) {
-      return crepe.editor.action((ctx) => {
-        const view = ctx.get(editorViewCtx)
-        const finding = proseFindings(view.state).find(item => item.id === id)
-        if (!finding) return false
-        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, finding.from, finding.to)).scrollIntoView())
-        if (focus) view.focus()
-        return true
-      })
+      return crepe.editor.action(ctx => revealMarkdownFinding(ctx.get(editorViewCtx), id, focus))
     },
     // Fix and Fix All: replaces the text of findings as one undo step
     // called `name`. Returns the number of findings that were fixed.

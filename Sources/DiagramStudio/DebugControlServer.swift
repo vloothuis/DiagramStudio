@@ -708,6 +708,33 @@ final class DebugControlServer {
             if arguments["scope"] as? String == "document" { await session.ignoreInDocument(finding) } else { await session.ignoreOnce(finding) }
             return ["ignored": session.ignoredInDocument.count]
         },
+        "select-finding": { arguments in
+            // Selects a finding in the findings panel as a click does: the
+            // panel's table selects the row and becomes the first
+            // responder, so SwiftUI sets the list's selection. "id" names
+            // the finding. Then "key" sends arrows and Return to the panel.
+            let window = try targetWindow(arguments)
+            guard let session = CheckerSession.session(for: window) else { throw DebugError("The window has no document.") }
+            guard let id = arguments["id"] as? String else { throw DebugError("Give the id of a finding, from panel-findings.") }
+            await session.updatePanelFindings()
+            let rows = FindingsPanel.tableRows(of: session.panelFindings, by: findingsGrouping)
+            let table = try findingsTable(in: window, rows: rows.count)
+            guard rows.count == table.numberOfRows else { throw DebugError("The panel's table has \(table.numberOfRows) rows, not \(rows.count). Clear its filter.") }
+            guard let row = rows.firstIndex(of: id) else { throw DebugError("The panel does not list \(id).") }
+            window.makeFirstResponder(table)
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            table.scrollRowToVisible(row)
+            try? await Task.sleep(for: .milliseconds(arguments["wait"] as? Int ?? 500))
+            return findingsPanelState(window, session: session, table: table)
+        },
+        "panel-selection": { arguments in
+            // The row that the findings panel selects, the first responder,
+            // and the last announcement.
+            let window = try targetWindow(arguments)
+            guard let session = CheckerSession.session(for: window) else { throw DebugError("The window has no document.") }
+            let table = try? findingsTable(in: window, rows: FindingsPanel.tableRows(of: session.panelFindings, by: findingsGrouping).count)
+            return findingsPanelState(window, session: session, table: table)
+        },
         "reveal-finding": { arguments in
             // Scripts > Next Finding (direction 1) or Previous Finding (-1).
             let window = try targetWindow(arguments)
@@ -1282,6 +1309,35 @@ final class DebugControlServer {
         let state = item.state == .on ? "on" : item.state == .mixed ? "mixed" : "off"
         return ["title": item.title, "enabled": enabled, "state": state, "keyEquivalent": item.keyEquivalent,
                 "action": item.action.map(NSStringFromSelector) ?? NSNull(), "tag": item.tag]
+    }
+
+    // MARK: Findings panel
+
+    /// The table of the findings panel's list: the one with its identifier
+    /// or, as SwiftUI does not always pass that on, the only table with as
+    /// many rows as the panel shows.
+    private static func findingsTable(in window: NSWindow, rows: Int) throws -> NSTableView {
+        func tables(in view: NSView) -> [NSTableView] {
+            ((view as? NSTableView).map { [$0] } ?? []) + view.subviews.flatMap(tables)
+        }
+        let all = (window.contentView?.superview ?? window.contentView).map(tables) ?? []
+        let identified = all.first { table in
+            [table.accessibilityIdentifier(), table.enclosingScrollView?.accessibilityIdentifier(), table.identifier?.rawValue].contains(FindingsPanel.listIdentifier)
+        }
+        let counted = all.filter { $0.numberOfRows == rows }
+        guard let table = identified ?? (counted.count == 1 ? counted.first : nil) else { throw DebugError("The window shows no findings panel with findings. Tables: \(all.map { String(describing: type(of: $0)) })") }
+        return table
+    }
+
+    private static var findingsGrouping: FindingsGrouping {
+        FindingsGrouping(rawValue: UserDefaults.standard.string(forKey: "findingsGrouping") ?? "") ?? .rule
+    }
+
+    private static func findingsPanelState(_ window: NSWindow, session: CheckerSession, table: NSTableView?) -> [String: Any] {
+        ["selectedRow": table?.selectedRow ?? NSNull(), "selected": session.selectedFindingID ?? NSNull(),
+         "firstResponder": window.firstResponder.map { String(describing: type(of: $0)) } ?? NSNull(),
+         "tableIsFirstResponder": table != nil && window.firstResponder === table,
+         "announcements": Array(AccessibilityAnnouncer.history.suffix(1))]
     }
 
     // MARK: Web views

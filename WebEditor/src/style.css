@@ -154,6 +154,16 @@ body.find-bar-open #editor { padding-top: calc(28px + var(--find-bar-height, 0px
   .finding-warning { --finding-color: #ffb340; }
   .finding-note { --finding-color: #409cff; }
 }
+/* The finding that the findings panel or Next Finding revealed: the
+   selection's active colour, also while the panel has the keyboard focus
+   and the selection itself is grey, with a thicker underline and a short
+   flash around it. The two flash classes take turns, so each reveal
+   flashes again. Reduce Motion stops the flash; the mark stays. */
+.finding-revealed { background: var(--system-selection-active, Highlight); border-radius: 2px; text-decoration-thickness: 2px; }
+.finding-flash-0 { animation: finding-flash-0 0.8s ease-out 2; }
+.finding-flash-1 { animation: finding-flash-1 0.8s ease-out 2; }
+@keyframes finding-flash-0 { from { box-shadow: 0 0 0 3px var(--finding-color, var(--system-accent, Highlight)); } to { box-shadow: 0 0 0 0 transparent; } }
+@keyframes finding-flash-1 { from { box-shadow: 0 0 0 3px var(--finding-color, var(--system-accent, Highlight)); } to { box-shadow: 0 0 0 0 transparent; } }
 /* Reduce Motion: no animated scrolling, transitions or animations. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }

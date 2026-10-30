@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { EditorState as ProseState } from '@milkdown/kit/prose/state'
+import { EditorState as ProseState, TextSelection } from '@milkdown/kit/prose/state'
 import { EditorState } from '@codemirror/state'
-import { adjacentFinding, documentRanges, findingRange, findingsKey, findingsPlugin, fixChanges, keepSourceFindings, lineStarts, proseFindings, proseFixTransaction, setSourceFindings, sourceFindings, sourceFindingsField, sourceFixSpec, textRanges } from '../src/findings.js'
+import { adjacentFinding, documentRanges, findingRange, findingsKey, findingsPlugin, fixChanges, keepSourceFindings, lineStarts, proseFindings, proseFixTransaction, proseRevealTransaction, revealedFindingField, revealedFindingPlugin, revealedKey, revealScroll, setSourceFindings, sourceFindings, sourceFindingsField, sourceFixSpec, sourceRevealSpec, textRanges } from '../src/findings.js'
 import { milkdown } from './milkdown-headless.js'
 
 const { parse, serialize } = await milkdown()
@@ -236,4 +236,95 @@ test('Milkdown fixes a finding in a table and keeps the front matter, the diagra
   const late = documentRanges(state.doc, after, [{ ...place(after, 'use', 0), message: 'm', id: 'late' }], blockText, isDiagram)
   state = state.apply(state.tr.setMeta(findingsKey, { set: 'vale', name: 'Vale', ranges: late }))
   assert.equal(proseFixTransaction(state, [{ id: 'late', text: 'apply', expected: 'utilize' }]), null)
+})
+
+// MARK: Revealing a finding
+
+test('scrolls a range into the window only when it is outside, and then to the middle', () => {
+  // The window shows 0 to 600, below a find bar of 40.
+  assert.equal(revealScroll(100, 120, 40, 600), 0)
+  // Below the window: the middle of the range goes to the middle of the window.
+  assert.equal(revealScroll(5000, 5020, 40, 600), 5010 - 320)
+  // Above it, under the find bar, and partly cut off at the bottom.
+  assert.equal(revealScroll(-300, -280, 40, 600), -290 - 320)
+  assert.equal(revealScroll(45, 60, 40, 600), 52.5 - 320)
+  assert.equal(revealScroll(590, 610, 40, 600), 600 - 320)
+})
+
+// A long document with front matter, a table and a diagram, and a finding
+// in each place that the editor shows; the last is far down.
+const longMarkdown = ['---', 'title: alpha', '---', '', '# Title', '', '| A | B |', '| --- | --- |', '| alpha | two |', '',
+  '```mermaid', 'graph TD', '  A[alpha] --> B', '```', '',
+  ...Array.from({ length: 200 }, (_, index) => `Paragraph ${index + 1} has ordinary words.\n`), 'At the end comes alpha.', ''].join('\n')
+
+// The Milkdown state of `longMarkdown` with a finding at each "alpha" that
+// the document shows, with ids a0, a1 and so on.
+function longProseState() {
+  const doc = parse(longMarkdown)
+  const text = serialize(doc)
+  const findings = Array.from({ length: 4 }, (_, index) => ({ ...place(text, 'alpha', index), message: `alpha ${index}`, id: `a${index}` }))
+  const ranges = documentRanges(doc, text, findings, blockText, isDiagram)
+  const state = ProseState.create({ doc, plugins: [findingsPlugin(), revealedFindingPlugin()] })
+  return state.apply(state.tr.setMeta(findingsKey, { set: 'vale', name: 'Vale', ranges }))
+}
+
+const select = (tr, from, to) => tr.setSelection(TextSelection.create(tr.doc, from, to))
+
+test('Milkdown selects and marks a finding by its id, in the front matter, a table and far down', () => {
+  let state = longProseState()
+  // The diagram's finding is not in the editor.
+  assert.deepEqual(proseFindings(state).map(finding => finding.id), ['a0', 'a1', 'a3'])
+  for (const id of ['a0', 'a1', 'a3']) {
+    const revealed = proseRevealTransaction(state, id, select)
+    state = state.apply(revealed.transaction)
+    const { from, to } = state.selection
+    assert.equal(state.doc.textBetween(from, to), 'alpha', id)
+    assert.deepEqual([from, to], [revealed.finding.from, revealed.finding.to])
+    const mark = revealedKey.getState(state)
+    assert.deepEqual([mark.from, mark.to], [from, to])
+    assert.match(mark.className, /^finding-revealed finding-flash-[01]$/)
+  }
+  // The last finding is far down the document.
+  assert.ok(state.selection.from > state.doc.content.size * 0.9)
+  assert.equal(proseRevealTransaction(state, 'a2', select), null)
+  assert.equal(proseRevealTransaction(state, 'gone', select), null)
+})
+
+test('each reveal flashes again, and the mark goes when the selection or the text changes', () => {
+  let state = longProseState()
+  state = state.apply(proseRevealTransaction(state, 'a1', select).transaction)
+  const first = revealedKey.getState(state).className
+  state = state.apply(proseRevealTransaction(state, 'a1', select).transaction)
+  assert.notEqual(revealedKey.getState(state).className, first)
+  // The decoration carries the class.
+  const decorations = revealedFindingPlugin().props.decorations.call(null, state)
+  assert.equal(decorations.find().length, 1)
+  // Another plugin's transaction keeps the mark; a new selection drops it.
+  state = state.apply(state.tr.setMeta(findingsKey, { keep: ['vale'] }))
+  assert.notEqual(revealedKey.getState(state), null)
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 1)))
+  assert.equal(revealedKey.getState(state), null)
+  state = state.apply(proseRevealTransaction(state, 'a3', select).transaction)
+  state = state.apply(state.tr.insertText('x', 1))
+  assert.equal(revealedKey.getState(state), null)
+})
+
+test('the source editor selects and marks a finding by its id, and drops the mark when the selection changes', () => {
+  const lines = ['@startuml', ...Array.from({ length: 300 }, (_, index) => `A -> B : message ${index}`), 'A -> B : alpha', '@enduml']
+  let state = EditorState.create({ doc: lines.join('\n'), extensions: [sourceFindingsField, revealedFindingField] })
+  const ranges = textRanges(state.doc.toString(), [{ line: 302, column: 10, message: 'far', id: 'far' }])
+  state = state.update({ effects: setSourceFindings.of({ checker: 'probe', name: 'Probe', ranges }) }).state
+  const revealed = sourceRevealSpec(state, 'far')
+  state = state.update(revealed.spec).state
+  assert.equal(state.sliceDoc(state.selection.main.from, state.selection.main.to), 'alpha')
+  assert.equal(state.doc.lineAt(state.selection.main.from).number, 302)
+  assert.deepEqual(state.field(revealedFindingField).from, state.selection.main.from)
+  assert.equal(sourceRevealSpec(state, 'gone'), null)
+  state = state.update({ selection: { anchor: 0 } }).state
+  assert.equal(state.field(revealedFindingField), null)
+  // A finding object works as well as its id, as Next Finding passes it.
+  state = state.update(sourceRevealSpec(state, sourceFindings(state)[0]).spec).state
+  assert.notEqual(state.field(revealedFindingField), null)
+  state = state.update({ changes: { from: 0, insert: ' ' } }).state
+  assert.equal(state.field(revealedFindingField), null)
 })

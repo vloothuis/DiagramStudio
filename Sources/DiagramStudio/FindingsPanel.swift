@@ -148,21 +148,25 @@ enum FindingsGrouping: String, CaseIterable, Identifiable {
 }
 
 /// The findings of a document's checks in the inspector: grouped by rule
-/// or by severity, with a filter and the count. A click selects the finding
-/// in the editor; a double-click also moves the keyboard focus there. The
-/// context menu and VoiceOver's actions fix and ignore findings.
+/// or by severity, with a filter and the count. A click or an arrow key
+/// selects the finding in the editor, scrolls to it and marks it, while the
+/// panel keeps the keyboard focus; Return or a double-click also moves the
+/// keyboard focus there. See `CheckerSession.selectFinding`. The context
+/// menu and VoiceOver's actions fix and ignore findings.
 struct FindingsPanel: View {
     @ObservedObject var session: CheckerSession
     @ObservedObject private var checks = ChecksLibrary.shared
     @AppStorage("findingsGrouping") private var grouping = FindingsGrouping.rule
     @State private var search = ""
-    @State private var selection: PanelFinding.ID?
     @State private var failure: String?
     @Environment(\.openSettings) private var openSettings
 
+    /// The list's identifier, which the debug server finds its table by.
+    static let listIdentifier = "FindingsList"
+
     private var shown: [PanelFinding] { session.panelFindings.filter { $0.matches(search) } }
 
-    private struct Group: Identifiable {
+    struct Group: Identifiable, Equatable {
         var id: String
         var title: String
         var findings: [PanelFinding]
@@ -170,8 +174,11 @@ struct FindingsPanel: View {
         var fixAllRule: String?
     }
 
-    private var groups: [Group] {
-        let findings = shown
+    private var groups: [Group] { Self.groups(of: shown, by: grouping) }
+
+    /// The sections of the list: by rule, in the order of the rules' names,
+    /// or by severity, errors first. Each keeps its findings in text order.
+    static func groups(of findings: [PanelFinding], by grouping: FindingsGrouping) -> [Group] {
         switch grouping {
         case .rule:
             var order: [String] = []
@@ -191,6 +198,18 @@ struct FindingsPanel: View {
                 return list.isEmpty ? nil : Group(id: severity.rawValue, title: severity.title, findings: list, fixAllRule: nil)
             }
         }
+    }
+
+    /// The findings in the order that the list shows them, which the arrow
+    /// keys follow.
+    static func order(of findings: [PanelFinding], by grouping: FindingsGrouping) -> [PanelFinding] {
+        groups(of: findings, by: grouping).flatMap(\.findings)
+    }
+
+    /// The rows of the list's table: nil for a section header, else the
+    /// finding's id. The debug server selects a row through the table.
+    static func tableRows(of findings: [PanelFinding], by grouping: FindingsGrouping) -> [PanelFinding.ID?] {
+        groups(of: findings, by: grouping).flatMap { [nil] + $0.findings.map(\.id) }
     }
 
     var body: some View {
@@ -220,10 +239,6 @@ struct FindingsPanel: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Findings")
-        .onChange(of: selection) { _, id in
-            guard let id, let finding = session.panelFindings.first(where: { $0.id == id }) else { return }
-            Task { await session.reveal(finding) }
-        }
         .alert("Findings", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK") { failure = nil }
         } message: { Text(failure ?? "") }
@@ -296,7 +311,8 @@ struct FindingsPanel: View {
     }
 
     private var list: some View {
-        List(selection: $selection) {
+        // The session reveals each finding that the list selects.
+        List(selection: session.panelSelection) {
             ForEach(groups) { group in
                 Section {
                     ForEach(group.findings) { finding in
@@ -328,11 +344,12 @@ struct FindingsPanel: View {
             }
         }
         .listStyle(.sidebar)
+        .accessibilityIdentifier(Self.listIdentifier)
         .contextMenu(forSelectionType: PanelFinding.ID.self) { ids in
             if let id = ids.first, let finding = session.panelFindings.first(where: { $0.id == id }) { actions(for: finding) }
         } primaryAction: { ids in
-            guard let id = ids.first, let finding = session.panelFindings.first(where: { $0.id == id }) else { return }
-            Task { await session.reveal(finding, focus: true) }
+            // A double-click or Return.
+            if let id = ids.first { session.openFinding(id) }
         }
     }
 
