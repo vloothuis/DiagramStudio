@@ -1,6 +1,7 @@
 import AppKit
 import DiagramStudioCore
 import os
+import SwiftUI
 import WebKit
 
 /// The text that the editor gave the checkers. The revision changes with
@@ -149,6 +150,23 @@ final class CheckerSession: ObservableObject {
         didSet { if isPanelVisible, !oldValue { refreshPanel() } }
     }
 
+    /// The finding that the findings panel selects. A click and the arrow
+    /// keys set it through `panelSelection`, and so does the debug server.
+    @Published private(set) var selectedFindingID: PanelFinding.ID?
+    /// Selects a finding in the editor, scrolls to it and marks it, with
+    /// the keyboard focus in the editor when `focus` is true. Gives what
+    /// VoiceOver reads, or nil when the editor does not show the finding.
+    /// Tests replace it.
+    var revealInEditor: @MainActor (_ id: PanelFinding.ID, _ focus: Bool) async -> RevealedFinding?
+    private var panelReveal: Task<Void, Never>?
+
+    /// What VoiceOver reads for a revealed finding.
+    struct RevealedFinding: Equatable {
+        var message: String
+        /// The checker's name, such as Vale.
+        var checker: String
+    }
+
     /// What the app knows of each finding that the editor shows, by id.
     private var delivered: [String: DeliveredFinding] = [:]
     /// Ignore Once: until the window closes.
@@ -161,6 +179,7 @@ final class CheckerSession: ObservableObject {
     private static let log = Logger(subsystem: "com.adaptiveconstant.diagramstudio", category: "Checkers")
 
     init() {
+        revealInEditor = { _, _ in nil }
         Self.sessions.removeAll { $0.session == nil }
         Self.sessions.append(WeakCheckerSession(session: self))
         scheduler.checkers = { ChecksLibrary.shared.enabledCheckers }
@@ -171,6 +190,7 @@ final class CheckerSession: ObservableObject {
         }
         scheduler.run = { [weak self] checker, snapshot in await self?.execute(checker, on: snapshot) }
         scheduler.deliver = { [weak self] checker, snapshot, findings in await self?.show(findings, of: checker, for: snapshot) }
+        revealInEditor = { [weak self] id, focus in await self?.revealInWebView(id, focus: focus) }
     }
 
     /// The session of a document window.
@@ -232,14 +252,74 @@ final class CheckerSession: ObservableObject {
         try? await editor?.callAsyncJavaScript("return window.diagramStudio?.findings?.() ?? null", arguments: [:], contentWorld: .page)
     }
 
+    // MARK: Panel selection
+
+    /// The selection of the findings panel's list.
+    var panelSelection: Binding<PanelFinding.ID?> {
+        Binding(get: { [weak self] in self?.selectedFindingID }, set: { [weak self] id in self?.selectFinding(id) })
+    }
+
+    /// A click or an arrow key selected a row: the editor selects and
+    /// marks its finding and scrolls to it, while the panel keeps the
+    /// keyboard focus, as Xcode's issue navigator does.
+    func selectFinding(_ id: PanelFinding.ID?) {
+        guard id != selectedFindingID else { return }
+        selectedFindingID = id
+        if let id { revealFromPanel(id, focus: false) }
+    }
+
+    /// Return or a double-click: as a click, and the keyboard focus moves
+    /// to the editor.
+    func openFinding(_ id: PanelFinding.ID) {
+        selectedFindingID = id
+        revealFromPanel(id, focus: true)
+    }
+
+    /// Waits for the reveal of the panel's last selection. For tests.
+    func waitForPanelReveal() async {
+        await panelReveal?.value
+    }
+
+    /// Reveals one finding at a time, in the order of the selections, and
+    /// skips those that a later selection replaced, as when an arrow key
+    /// repeats.
+    private func revealFromPanel(_ id: PanelFinding.ID, focus: Bool) {
+        let previous = panelReveal
+        previous?.cancel()
+        panelReveal = Task { [weak self] in
+            await previous?.value
+            guard !Task.isCancelled, let self else { return }
+            await self.reveal(id: id, focus: focus)
+        }
+    }
+
     // MARK: Panel actions
 
     /// Selects a finding in the editor and scrolls to it. With `focus`, the
     /// editor gets the keyboard focus, as after a double-click.
     @discardableResult
     func reveal(_ finding: PanelFinding, focus: Bool = false) async -> Bool {
-        let shown = try? await editor?.callAsyncJavaScript("return window.diagramStudio?.revealFindingID?.(id, focus) ?? false", arguments: ["id": finding.id, "focus": focus], contentWorld: .page) as? Bool
-        return shown ?? false
+        await reveal(id: finding.id, focus: focus)
+    }
+
+    /// Reveals a finding in the editor, and VoiceOver reads its message.
+    @discardableResult
+    func reveal(id: PanelFinding.ID, focus: Bool) async -> Bool {
+        let subject = "\(ObjectIdentifier(self)) finding"
+        guard let revealed = await revealInEditor(id, focus) else { return false }
+        // Two findings can have the same message.
+        AccessibilityAnnouncer.clear(subject)
+        AccessibilityAnnouncer.announce(String(localized: "\(revealed.message) From \(revealed.checker)."), about: subject, in: window())
+        return true
+    }
+
+    private func revealInWebView(_ id: PanelFinding.ID, focus: Bool) async -> RevealedFinding? {
+        guard let editor else { return nil }
+        // The page's focus alone leaves the keys with the panel.
+        if focus { editor.window?.makeFirstResponder(editor) }
+        guard let value = try? await editor.callAsyncJavaScript("return window.diagramStudio?.revealFindingID?.(id, focus) ?? null", arguments: ["id": id, "focus": focus], contentWorld: .page) as? [String: Any],
+              let message = value["message"] as? String else { return nil }
+        return RevealedFinding(message: message, checker: value["name"] as? String ?? delivered[id]?.checker ?? "")
     }
 
     /// Fix: replaces the finding's text, as one undo step "Fix".
@@ -379,6 +459,8 @@ final class CheckerSession: ObservableObject {
                                 column: known.finding.column, fixes: known.finding.fixes)
         }
         if findings != panelFindings { panelFindings = findings }
+        // A finding that went, as after a fix, is no longer selected.
+        if let selected = selectedFindingID, !findings.contains(where: { $0.id == selected }) { selectedFindingID = nil }
     }
 
     // MARK: Runs
