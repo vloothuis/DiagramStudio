@@ -6,6 +6,7 @@ stream of diagrams over stdin and stdout. See docs/plantuml-native-sandbox-spike
   python3 -I native_spike.py security <plantuml> <profile.sb|none> <outdir> <canary dir in home>
   python3 -I native_spike.py render   <plantuml> <profile.sb|none> <cases.txt> <outdir> [theme.puml|none]
   python3 -I native_spike.py profile  <profile.sb> <dot> <outdir> <canary dir in home>
+  python3 -I native_spike.py render-each <program> <cases.txt> <outdir> [theme.puml|none]
 
 Add --dot <path> to bench, cold, security and render to give the sandboxed
 process the bundled Graphviz dot (the profile's DOT and GRAPHVIZ_DOT).
@@ -17,6 +18,12 @@ bench:    cold start (process start to first SVG, three starts), then each
 render:   renders each case once into <outdir>/<name>.svg, or <name>.txt
           with the error. A theme file goes after each @startuml line, as
           DiagramTheme.applied(toPlantUML:) does in the app.
+render-each: as render, for another engine (plantuml.rs). It starts the
+          program once per case, writes the source to its standard input
+          and reads the SVG from standard output. A failure, a crash or a
+          timeout gives <name>.txt with the reason. The program gets an
+          empty folder, PATH=/usr/bin:/bin and PLANTUML_NO_DOT=1, so
+          plantuml.rs uses its own layout and not a Graphviz dot.
 security: tries to read files, reach the network and start a program from
           diagrams, and renders stdlib diagrams, once for each value of
           PLANTUML_SECURITY_PROFILE.
@@ -254,6 +261,30 @@ def render(exe, profile, cases_file, out, theme="none"):
         with open(os.path.join(out, f"{name}.{'svg' if kind == 'svg' else 'txt'}"), "w") as f: f.write(body)
         print(f"{name}: {kind} {ms:.0f} ms", flush=True)
     e.stop()
+
+
+def render_each(exe, cases_file, out, theme="none", timeout=60):
+    os.makedirs(out, exist_ok=True)
+    text = "" if theme == "none" else open(theme).read().strip()
+    env = {"PATH": "/usr/bin:/bin", "PLANTUML_NO_DOT": "1", "LANG": "en_US.UTF-8"}
+    for name, src in parse_cases(open(cases_file).read()):
+        if text:
+            src = re.sub(r"(?m)^(\s*@startuml.*)$", lambda m: m.group(1) + "\n" + text, src)
+        t = time.monotonic()
+        with tempfile.TemporaryDirectory() as cwd:
+            try:
+                p = subprocess.run([exe], input=src.encode(), capture_output=True, cwd=cwd, env=env, timeout=timeout)
+                if p.returncode == 0 and b"<svg" in p.stdout[:2000]:
+                    kind, body = "svg", p.stdout.decode("utf-8", "replace")
+                else:
+                    why = p.stderr.decode("utf-8", "replace").strip() or p.stdout.decode("utf-8", "replace").strip()[:500]
+                    status = f"exit status {p.returncode}" if p.returncode >= 0 else f"killed by signal {-p.returncode}"
+                    kind, body = "error", f"{why or 'no output'}\n({status})"
+            except subprocess.TimeoutExpired:
+                kind, body = "error", f"no result after {timeout} s"
+        ms = (time.monotonic() - t) * 1000
+        with open(os.path.join(out, f"{name}.{'svg' if kind == 'svg' else 'txt'}"), "w") as f: f.write(body)
+        print(f"{name}: {kind} {ms:.0f} ms", flush=True)
 
 
 def cold(exe, count, *profiles):
@@ -514,5 +545,6 @@ if __name__ == "__main__":
     elif mode == "security": security(*args)
     elif mode == "cold": cold(*args)
     elif mode == "render": render(*args)
+    elif mode == "render-each": render_each(*args)
     elif mode == "profile": profile_probes(*args)
     else: sys.exit(__doc__)

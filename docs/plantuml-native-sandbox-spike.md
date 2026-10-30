@@ -43,7 +43,8 @@ Scripts/plantuml-native-spike/run.sh <new scratch folder>
 | `sandbox-log.sh` | Summarises sandbox reports from the unified log |
 | `worker_bench.swift`, `worker-bench.sh` | The same cases with the app's worker engine |
 | `compare.swift` | Side-by-side PNGs of two or more engines' SVGs |
-| `layout-compare.sh` | Renders a cases file with the worker and the sandboxed native image with the bundled `dot` (and Smetana with `--smetana`), then runs `compare.swift` |
+| `layout-compare.sh` | Renders a cases file with the worker and the sandboxed native image with the bundled `dot` (and Smetana with `--smetana`, plantuml.rs with `--plantuml-rs`), then runs `compare.swift` |
+| `build-plantuml-rs.sh`, `plantuml_rs_render.rs` | Builds a one-diagram renderer on a pinned commit of plantuml.rs, for `--plantuml-rs` |
 | `run.sh` | Everything above in order |
 
 ## Transport: standard input and output
@@ -206,6 +207,12 @@ The native image runs Graphviz as an external `dot` program. It looks in `GRAPHV
 Side-by-side PNGs of Smetana and the worker's Graphviz wasm, for class and C4 diagrams, show the same structure. Smetana's layout is a little tighter, and it leaves out the small direction arrow in a relation label (`uses ▸`). Smetana is known to have gaps with complex diagrams. A wider visual check is needed before a switch.
 
 Real Graphviz in the sandbox would need two things. The app would have to ship a `dot` binary (Graphviz is EPL 1.0). The profile would have to allow `process-fork` and `process-exec` of exactly that binary. The child inherits the sandbox, so it gets no more access than PlantUML. This costs a process start of about 25 ms per Graphviz diagram. It also gives up "no process starts", so it is not part of the profile now.
+
+## plantuml.rs
+
+plantuml.rs (https://github.com/vgerbot-libraries/plantuml.rs, MIT) is a young Rust rewrite of PlantUML. It has no release, no crate and no command line program. `build-plantuml-rs.sh` downloads the source archive of one pinned commit, checks its SHA-256, and builds `plantuml_rs_render.rs` against its `plantuml-engine` crate with `cargo install --locked --root` and the project's own `Cargo.lock`. The result goes to `.ignored/plantuml-rs-build` in the main checkout, or `PLANTUML_RS_BUILD_DIR`. Without Rust, `layout-compare.sh` leaves out the column with a message. `native_spike.py render-each` starts the program once per case, with `PLANTUML_NO_DOT=1`, so it uses its own layout. A failure, a panic or a timeout shows as text in the cell.
+
+In October 2026 (commit `0c8effa21a5c`), on the 16 cases of the Smetana comparison, plantuml.rs was not usable. With the Soft Pastel theme it misreads the `<style>` block and no diagram renders correctly. Without a theme, 7 cases fail (class with packages, large class, all three state diagrams, both C4 diagrams), 8 render with links, containers or shapes missing, and only the sequence diagram is close. Most faults are in parsing, not in layout. It is not a candidate for the app now.
 
 ## Risks
 
