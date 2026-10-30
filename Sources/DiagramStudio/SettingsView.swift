@@ -87,21 +87,171 @@ final class SettingsNavigation: ObservableObject {
 }
 
 /// The Settings window: a tab for each area, as in Safari, Mail and Xcode.
-/// Each tab has its own size, and the window takes it.
+/// Each tab has its own size, and the window takes it. General and
+/// Diagrams fit their content; the Checks tab can be resized, and the
+/// window remembers its size. See SettingsWindowSize.
 struct SettingsView: View {
     @AppStorage(SettingsTab.key) private var tab = SettingsTab.general
 
     var body: some View {
         TabView(selection: $tab) {
             GeneralSettings()
+                .settingsWindow(for: .general)
                 .tabItem { Label(SettingsTab.general.title, systemImage: SettingsTab.general.symbol) }
                 .tag(SettingsTab.general)
             DiagramsSettings()
+                .settingsWindow(for: .diagrams)
                 .tabItem { Label(SettingsTab.diagrams.title, systemImage: SettingsTab.diagrams.symbol) }
                 .tag(SettingsTab.diagrams)
             ChecksTab()
+                .settingsWindow(for: .checks)
                 .tabItem { Label(SettingsTab.checks.title, systemImage: SettingsTab.checks.symbol) }
                 .tag(SettingsTab.checks)
+        }
+    }
+}
+
+/// The size of the Settings window for each tab. SwiftUI sizes the window
+/// to the tab and sets its smallest and largest size from the tab's frame,
+/// but does not let a Settings window resize. So for the Checks tab the
+/// window gets the resizable style and the size that the user gave it last;
+/// for the other tabs it loses that style again, and SwiftUI fits it to
+/// their content. Settings windows do not zoom or go full screen.
+enum SettingsWindowSize {
+    /// The setting with the last size of the Checks tab, below the
+    /// toolbar, as "{width, height}".
+    static let checksKey = "settingsChecksSize"
+    /// The smallest size of the Checks tab, below the toolbar.
+    static let checksMinimum = CGSize(width: 760, height: 520)
+    /// The size of the Checks tab at first, below the toolbar.
+    static let checksDefault = CGSize(width: 900, height: 640)
+
+    static func isResizable(_ tab: SettingsTab) -> Bool { tab == .checks }
+
+    /// The style of the window for a tab.
+    static func styleMask(_ mask: NSWindow.StyleMask, for tab: SettingsTab) -> NSWindow.StyleMask {
+        var mask = mask
+        if isResizable(tab) { mask.insert(.resizable) } else { mask.remove(.resizable) }
+        return mask
+    }
+
+    /// The window's behaviour without full screen. A resizable window can
+    /// go full screen unless it is an auxiliary window, which SwiftUI makes
+    /// Settings when it shows it again, or has no full screen at all.
+    static func collectionBehavior(_ behavior: NSWindow.CollectionBehavior) -> NSWindow.CollectionBehavior {
+        var behavior = behavior
+        behavior.remove(.fullScreenPrimary)
+        if !behavior.contains(.fullScreenAuxiliary) { behavior.insert(.fullScreenNone) }
+        return behavior
+    }
+
+    /// Whether a window with this style and behaviour can go full screen.
+    static func allowsFullScreen(_ mask: NSWindow.StyleMask, _ behavior: NSWindow.CollectionBehavior) -> Bool {
+        if behavior.contains(.fullScreenPrimary) { return true }
+        return mask.contains(.resizable) && behavior.isDisjoint(with: [.fullScreenNone, .fullScreenAuxiliary])
+    }
+
+    /// The size that the Checks tab had last, or nil.
+    static func storedChecksSize(in defaults: UserDefaults = .standard) -> CGSize? {
+        guard let text = defaults.string(forKey: checksKey) else { return nil }
+        let size = NSSizeFromString(text)
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return nil }
+        return size
+    }
+
+    static func storeChecksSize(_ size: CGSize, in defaults: UserDefaults = .standard) {
+        defaults.set(NSStringFromSize(size), forKey: checksKey)
+    }
+
+    /// The size that the Checks tab gets: the stored size or the default,
+    /// at least the minimum and at most `limit`, the room on the screen.
+    static func checksSize(stored: CGSize?, limit: CGSize?) -> CGSize {
+        var size = stored ?? checksDefault
+        if let limit {
+            size.width = min(size.width, limit.width)
+            size.height = min(size.height, limit.height)
+        }
+        return CGSize(width: max(size.width, checksMinimum.width), height: max(size.height, checksMinimum.height))
+    }
+}
+
+extension View {
+    /// Gives the Settings window the size behaviour of `tab` while this tab
+    /// shows; see SettingsWindowSize.
+    func settingsWindow(for tab: SettingsTab) -> some View {
+        background(SettingsWindowConfigurator(tab: tab))
+    }
+}
+
+/// Sets up the Settings window when the view of a tab enters it. SwiftUI
+/// shows one tab's view at a time, so the view that enters the window is
+/// the selected tab's. For the Checks tab it also saves the size after each
+/// resize by the user.
+private struct SettingsWindowConfigurator: NSViewRepresentable {
+    let tab: SettingsTab
+
+    func makeNSView(context: Context) -> ConfiguringView { ConfiguringView(tab: tab) }
+    func updateNSView(_ view: ConfiguringView, context: Context) {}
+
+    final class ConfiguringView: NSView {
+        let tab: SettingsTab
+        private var observers: [NSObjectProtocol] = []
+
+        init(tab: SettingsTab) {
+            self.tab = tab
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            guard let window else { return }
+            if SettingsWindowSize.isResizable(tab) {
+                observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didEndLiveResizeNotification, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let size = self?.bounds.size, size.width > 0, size.height > 0 else { return }
+                        SettingsWindowSize.storeChecksSize(size)
+                    }
+                })
+            }
+            // SwiftUI sizes the window for the new tab after the view enters it.
+            DispatchQueue.main.async { [weak self] in self?.configure() }
+        }
+
+        /// The view is the background of the tab, so it has the tab's size.
+        private func configure() {
+            guard let window else { return }
+            applyStyle(to: window)
+            guard SettingsWindowSize.isResizable(tab), bounds.width > 0, bounds.height > 0 else { return }
+            let content = window.contentRect(forFrameRect: window.frame)
+            // The toolbar and the title bar are inside the content.
+            let chrome = CGSize(width: content.width - bounds.width, height: content.height - bounds.height)
+            let limit = window.screen.map { screen in
+                let room = window.contentRect(forFrameRect: screen.visibleFrame).size
+                return CGSize(width: room.width - chrome.width, height: room.height - chrome.height)
+            }
+            let size = SettingsWindowSize.checksSize(stored: SettingsWindowSize.storedChecksSize(), limit: limit)
+            guard size != bounds.size else { return }
+            let contentSize = CGSize(width: size.width + chrome.width, height: size.height + chrome.height)
+            // The top left corner stays, as when the tab changes.
+            let frame = window.frameRect(forContentRect: NSRect(x: content.minX, y: content.maxY - contentSize.height,
+                                                                width: contentSize.width, height: contentSize.height))
+            window.setFrame(frame, display: true, animate: window.isVisible)
+        }
+
+        private func applyStyle(to window: NSWindow) {
+            let mask = SettingsWindowSize.styleMask(window.styleMask, for: tab)
+            if mask != window.styleMask { window.styleMask = mask }
+            let behavior = SettingsWindowSize.collectionBehavior(window.collectionBehavior)
+            if behavior != window.collectionBehavior { window.collectionBehavior = behavior }
+            if let zoom = window.standardWindowButton(.zoomButton), zoom.isEnabled { zoom.isEnabled = false }
+        }
+
+        deinit {
+            observers.forEach(NotificationCenter.default.removeObserver)
         }
     }
 }
