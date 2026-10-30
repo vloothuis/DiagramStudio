@@ -493,14 +493,15 @@ These run in an isolated JavaScriptCore context, with no file or network access.
 
 ### Click a diagram to find its source
 
-Clicking an element in a rendered diagram places the cursor at that element in the source.
+Done. Clicking an element in a rendered diagram selects its line in the source.
 
-- The preview and the Markdown cards show the diagram as inline SVG instead of an image, so the page knows which element was clicked.
-- Mermaid node ids contain the source id, such as `flowchart-A-0` for node `A`. PlantUML marks entities with their names, and some elements with their source line. Check per diagram kind how far each engine goes.
-- Without a source line, the app searches the source for the element's first definition. A macro such as C4's `Person(...)` maps to its call.
-- The diagram opens in the inspector, or the source editor gets focus, with the line selected and scrolled into view.
-- `SVGSanitizer` must keep the id and data attributes that the mapping needs.
-- Nodes, classes, participants and states map well. Arrows, notes and labels map to the nearest line or not at all.
+- The preview and the Markdown cards still show the diagram as an image, so dragging, zoom and VoiceOver work as before. On a plain click the page reports the point. The app then lays out an invisible copy of the sanitised SVG in a closed shadow root, asks WebKit which elements are under the point, and removes the copy in the same script. The script runs in its own content world. The copy has no scripts, event handlers, images or external links. `SVGSanitizer` already kept `id` and `data-*` attributes, so it did not change.
+- `DiagramSourceMap` turns the elements into a line. It checks each line it finds against the element's name, so an included file or an old render cannot select a wrong line. Without a usable line it searches for the first definition, so C4's `Person(...)` maps to its call.
+- A plain click in the preview of a diagram file selects the line and scrolls to it; the preview keeps the focus. A plain click on a Markdown card opens the inspector as before, with the line selected and the focus in the inspector. A click with a modifier key or Space, and a drag, change nothing. An expanded diagram file has no source to show, so a click does nothing there.
+- What maps, with both PlantUML engines: classes, packages, participants, states, start and end, and links and messages. The browser engine gives the line of a link; for the native engine the app finds the line with both ends. Activity actions, notes and labels map by their text.
+- What maps in Mermaid: flowchart nodes and edge labels, class, state and ER nodes and edges, sequence participants, lifelines, messages and notes. Thin edges are hit within 4 pixels.
+- What does not map: elements without a name or text, such as activity arrows and decorations, and diagram kinds such as pie and Gantt charts.
+- `Scripts/check-diagram-click.sh` checks it through the debug server.
 
 ### Suggested order
 

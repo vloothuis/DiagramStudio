@@ -50,6 +50,10 @@ struct MilkdownEditorView: NSViewRepresentable {
     /// Reports the diagram that View > Expand Diagram acts on: the selected
     /// diagram, or else the one under the pointer. Nil when there is none.
     var onExpandTarget: (Int?) -> Void = { _ in }
+    /// Called after a click on a rendered diagram card with the card's
+    /// index, its source, its renderer and the elements under the click.
+    /// See `DiagramHitTest`.
+    var onDiagramElementClick: (_ index: Int, _ source: String, _ renderer: String, _ hits: [[DiagramHitElement]]) -> Void = { _, _, _, _ in }
     let onError: (String) -> Void
     let onReady: () -> Void
     /// Renders the diagram images that the editor requests.
@@ -68,7 +72,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.imageHandler = imageHandler
         configuration.setURLSchemeHandler(imageHandler, forURLScheme: "diagramstudio")
         let controller = configuration.userContentController
-        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "diagramRendered", "outlineSection", "diagramContextMenu", "diagramPress", "viewState", "findString", "diagramExpand", "diagramExpandTarget", "tableContextMenu"] {
+        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "diagramRendered", "outlineSection", "diagramContextMenu", "diagramPress", "viewState", "findString", "diagramExpand", "diagramExpandTarget", "tableContextMenu", "diagramClick"] {
             controller.add(context.coordinator, name: name)
         }
         // The text and symbols of the diagrams' Expand Diagram button.
@@ -121,6 +125,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.onViewState = onViewState
         context.coordinator.onDiagramExpand = onDiagramExpand
         context.coordinator.onExpandTarget = onExpandTarget
+        context.coordinator.onDiagramElementClick = onDiagramElementClick
         context.coordinator.offerViewState(viewState)
         // An expanded diagram covers the editor. The hidden editor keeps its
         // page, so its scroll position, selection and undo history stay, but
@@ -149,6 +154,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         var onViewState: (String) -> Void = { _ in }
         var onDiagramExpand: (Int) -> Void = { _ in }
         var onExpandTarget: (Int?) -> Void = { _ in }
+        var onDiagramElementClick: (Int, String, String, [[DiagramHitElement]]) -> Void = { _, _, _, _ in }
         /// The expanded diagram that the page marks, and the last focus request.
         private var shownExpandedDiagram: Int?
         private var desiredExpandedDiagram: Int?
@@ -305,6 +311,18 @@ struct MilkdownEditorView: NSViewRepresentable {
                 if let number = message.body as? NSNumber { onDiagramRendered(number.intValue) }
             case "diagramExpand":
                 if let number = message.body as? NSNumber { onDiagramExpand(number.intValue) }
+            case "diagramClick":
+                // The card's image shows the render of its source, so the
+                // same render, from the cache, tells what was clicked.
+                guard let click = message.body as? [String: Any], let index = click["index"] as? Int,
+                      let source = click["source"] as? String, let x = (click["x"] as? NSNumber)?.doubleValue,
+                      let y = (click["y"] as? NSNumber)?.doubleValue, let webView, let render = imageHandler?.render else { return }
+                let renderer = click["renderer"] as? String ?? "plantuml"
+                Task { @MainActor [weak self] in
+                    guard let svg = try? await render(source, renderer),
+                          let hits = await DiagramHitTest.hits(in: webView, svg: svg, x: x, y: y), !hits.isEmpty else { return }
+                    self?.onDiagramElementClick(index, source, renderer, hits)
+                }
             case "diagramExpandTarget":
                 if let number = message.body as? NSNumber { onExpandTarget(number.intValue >= 0 ? number.intValue : nil) }
             default:

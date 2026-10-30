@@ -268,6 +268,56 @@ final class DebugControlServer {
             try await Task.sleep(for: .milliseconds(50))
             return ["expandedDiagram": entry.expansion.expanded() ?? NSNull(), "expandTarget": entry.expansion.target() ?? NSNull()]
         },
+        "click-diagram": { arguments in
+            // Clicks the middle of an element of a rendered diagram, as the
+            // mouse does in the page: the preview of a diagram file, or with
+            // `diagram` the card of that Markdown diagram. `element` is a CSS
+            // selector for the diagram's SVG. The click is a DOM event on the
+            // image, so the window stays in the background, and the page and
+            // the app handle it as a real click from there.
+            let window = try targetWindow(arguments)
+            guard let model = entry(for: window)?.model else { throw DebugError("The window has no document.") }
+            guard let selector = arguments["element"] as? String else { throw DebugError("Give an element, a CSS selector such as \"[data-qualified-name=Bob]\".") }
+            let views = webViews(in: window)
+            let page: WKWebView
+            let svg: String
+            let image: String
+            if let index = arguments["diagram"] as? Int {
+                guard let diagram = model.markdownDiagram(index) else { throw DebugError("The document has no diagram \(index).") }
+                guard let editor = views.first(where: { editorName($0) == "markdown" }) else { throw DebugError("The window has no Markdown editor.") }
+                page = editor
+                svg = try await model.renderEmbeddedDiagram(diagram.source, renderer: diagram.renderer)
+                image = "document.querySelectorAll('.plantuml-card img')[\(index)]"
+            } else {
+                guard let preview = views.first(where: { $0 is PreviewWebView }) else { throw DebugError("The window has no preview.") }
+                page = preview
+                svg = model.svg
+                image = "document.getElementById('diagram')"
+            }
+            guard let point = try await page.callAsyncJavaScript(diagramLocateScript, arguments: ["svg": svg, "selector": selector], in: nil, contentWorld: DiagramHitTest.world) as? [String: Any],
+                  let x = point["x"] as? Double, let y = point["y"] as? Double else { throw DebugError("The diagram has no element \(selector).") }
+            let click = """
+                const image = \(image)
+                if (!image) return null
+                image.scrollIntoView({ block: 'nearest' })
+                const box = image.getBoundingClientRect()
+                const at = { bubbles: true, cancelable: true, button: 0, detail: 1, clientX: box.left + x * box.width, clientY: box.top + y * box.height }
+                image.dispatchEvent(new MouseEvent('mousedown', at))
+                image.dispatchEvent(new MouseEvent('mouseup', at))
+                const event = new MouseEvent('click', at)
+                image.dispatchEvent(event)
+                // The point that the page got, in whole pixels.
+                return { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height }
+                """
+            guard let clicked = try await page.callAsyncJavaScript(click, arguments: ["x": x, "y": y], contentWorld: .page) as? [String: Any],
+                  let clickedX = clicked["x"] as? Double, let clickedY = clicked["y"] as? Double else { throw DebugError("The page shows no diagram image.") }
+            try? await Task.sleep(for: .milliseconds(arguments["wait"] as? Int ?? 500))
+            // What the hit test finds where the page got the click: the
+            // innermost element of each hit.
+            let hits = await DiagramHitTest.hits(in: page, svg: svg, x: clickedX, y: clickedY) ?? []
+            let found = hits.compactMap(\.first).map { ["tag": $0.tag, "id": $0.id, "classes": $0.classes, "attributes": $0.attributes] as [String: Any] }
+            return ["x": clickedX, "y": clickedY, "hits": found, "inspectedDiagram": model.focusedDiagramID ?? NSNull()]
+        },
         "open": { arguments in
             guard let path = arguments["path"] as? String else { throw DebugError("Give a path.") }
             let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
@@ -1397,6 +1447,35 @@ final class DebugControlServer {
     }
 
     // MARK: Web views
+
+    /// The middle of the first element of `svg` that matches `selector`, as
+    /// fractions of the diagram's width and height, for `click-diagram`. It
+    /// lays out an invisible copy, as `DiagramHitTest` does.
+    private static let diagramLocateScript = """
+        const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
+        if (!root || root.localName !== 'svg') return null
+        const box = root.viewBox?.baseVal
+        const width = box?.width || parseFloat(root.getAttribute('width')) || 0
+        const height = box?.height || parseFloat(root.getAttribute('height')) || 0
+        const host = document.createElement('div')
+        host.style.cssText = `all: initial; position: fixed; left: 0; top: 0; width: ${width}px; height: ${height}px; opacity: 0; pointer-events: none`
+        const shadow = host.attachShadow({ mode: 'closed' })
+        const copy = document.importNode(root, true)
+        copy.setAttribute('width', String(width))
+        copy.setAttribute('height', String(height))
+        copy.style.display = 'block'
+        shadow.append(copy)
+        document.documentElement.append(host)
+        try {
+          const target = copy.querySelector(selector)
+          if (!target) return null
+          const frame = copy.getBoundingClientRect()
+          const shape = target.getBoundingClientRect()
+          return { x: (shape.left + shape.width / 2 - frame.left) / frame.width, y: (shape.top + shape.height / 2 - frame.top) / frame.height }
+        } finally {
+          host.remove()
+        }
+        """
 
     private static func webViews(in window: NSWindow) -> [WKWebView] {
         func collect(_ view: NSView) -> [WKWebView] {

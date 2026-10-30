@@ -14,7 +14,8 @@
 // Down scroll. Hold Space, or press on the empty space around the diagram,
 // and drag to move a zoomed diagram; a drag of the diagram itself still
 // drags it to other apps. Escape tells the app, which closes an expanded
-// diagram.
+// diagram. A click on the diagram tells the app where, so it can show the
+// clicked element in the source.
 
 const viewport = document.getElementById('viewport')
 const image = document.getElementById('diagram')
@@ -239,6 +240,17 @@ image.addEventListener('mousedown', (event) => {
   if (event.button === 0) post('diagramPress', true)
 })
 image.addEventListener('dragstart', (event) => { event.dataTransfer.effectAllowed = 'copy' })
+
+// A plain click on the diagram asks the app to show the clicked element in
+// the source. The page reports the point as a fraction of the diagram; the
+// app finds the element. A drag, a drag with Space held and a click with a
+// modifier key do not count.
+image.addEventListener('click', (event) => {
+  if (event.button !== 0 || spaceDown || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+  const box = image.getBoundingClientRect()
+  if (!box.width || !box.height) return
+  post('diagramClick', { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height })
+})
 
 // Moving a zoomed diagram: a drag with Space held, or a drag that starts on
 // the empty space around the diagram. Presses on the scroll bars are left alone.

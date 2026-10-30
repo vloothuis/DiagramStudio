@@ -73,6 +73,8 @@ struct ExpandedDiagramView: View {
     @Binding var fitScale: CGFloat
     let onCopy: (DiagramSource, DiagramClipboard.Format) -> Void
     let onCollapse: () -> Void
+    /// Called with the diagram and the elements under a click on it.
+    var onElementClick: (DiagramSource, [[DiagramHitElement]]) -> Void = { _, _ in }
 
     /// What a render depends on.
     private struct Request: Equatable {
@@ -102,7 +104,10 @@ struct ExpandedDiagramView: View {
                         return DiagramDrag.make(diagram, fileName: name, registry: model.registry, reusing: current)
                     }, onCopy: { format in
                         if let diagram = model.markdownDiagram(index) { onCopy(diagram, format) }
-                    }, focusRequest: 1, onEscape: onCollapse)
+                    }, focusRequest: 1, onEscape: onCollapse, onElementClick: { hits in
+                        // The SVG shows the source of the last render.
+                        if let shown, let diagram = model.markdownDiagram(index), diagram.source == shown.source { onElementClick(diagram, hits) }
+                    })
                 } else {
                     ProgressView().controlSize(.small)
                         .accessibilityLabel("Rendering…")

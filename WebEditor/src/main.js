@@ -46,6 +46,7 @@ import { matchHeading, sectionAt } from './outline.js'
 import { codeMirrorKillKeymap, createKillRing, proseMirrorKillBindings } from './kill-ring.js'
 import { codeMirrorChangeName, commandChangeName, createDiagramChanges, createPendingName, createUndoNames, inputChangeName, keyChangeName, proseMirrorChangeName } from './undo-history.js'
 import { createViewStateReporter, holdScrollPosition, normalizeViewState } from './view-state.js'
+import { sourceLineRange } from './source-line.js'
 import { createFindQuery, createFinder } from './find-bar.js'
 import { findInMarkdown, markdownFindStatus, markdownQuery, markdownSearch, replaceAllInMarkdown, replaceInMarkdown, setMarkdownQuery } from './markdown-find.js'
 import { diagramCardHint, diagramCardHintID, diagramCardLabel, emptyDiagramLabel, emptyDiagramText, fallbackDiagramLabel } from './accessibility.js'
@@ -381,6 +382,16 @@ function initializeSourceEditor() {
       if ('diagnostic' in payload) showRenderDiagnostic(sourceEditor, payload.diagnostic)
     },
     viewState: sourceViewState,
+    // Selects a line, counted from 1, and scrolls it to the middle, as after
+    // a click on a diagram element. With `focus` the editor takes the focus.
+    revealLine(number, focus = false) {
+      if (!sourceEditor) return false
+      const range = sourceLineRange(sourceEditor.state.doc, number)
+      if (!range) return false
+      sourceEditor.dispatch({ selection: EditorSelection.single(range.from, range.to), effects: EditorView.scrollIntoView(range.from, { y: 'center' }), userEvent: 'select.reveal' })
+      if (focus) sourceEditor.focus()
+      return true
+    },
     undo() { if (sourceEditor) undo(sourceEditor) },
     redo() { if (sourceEditor) redo(sourceEditor) },
     // A script from the Scripts menu reads the selection, or the whole
@@ -843,10 +854,18 @@ function makeCodeBlockView() {
       })
       // The focus on a card, by a click or the Tab key, selects its diagram.
       dom.addEventListener('focus', selectCard)
-      dom.addEventListener('click', () => {
+      // A click on a rendered diagram also tells the app where, so the
+      // inspector can select the clicked element's line. Return and Space,
+      // which click the card, do not.
+      dom.addEventListener('click', (event) => {
         selectCard()
         const index = cardIndex()
-        if (index >= 0) notify('diagramFocus', index)
+        if (index < 0) return
+        notify('diagramFocus', index)
+        if (event.target !== image || event.detail < 1 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || dom.classList.contains('has-error')) return
+        const box = image.getBoundingClientRect()
+        if (!box.width || !box.height) return
+        notify('diagramClick', { index, source: currentNode.textContent, renderer: diagramLanguage(currentNode), x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height })
       })
       // The app replaces WebKit's menu with its copy commands for this diagram.
       dom.addEventListener('contextmenu', () => {
