@@ -379,3 +379,95 @@ export function sourceFixSpec(state, edits) {
     effects: removeSourceFindings.of(changes.map(change => change.id)),
   }
 }
+
+// MARK: Revealing a finding
+
+// A click in the findings panel selects its finding in the editor while
+// the panel keeps the keyboard focus. The editor then draws the selection
+// faintly or not at all, so the revealed finding gets a mark of its own
+// that flashes briefly. The mark goes when the selection or the text
+// changes. Reduce Motion turns the flash off; see style.css.
+
+// How far to scroll so that the range from `top` to `bottom` shows between
+// `viewTop` and `viewBottom`: 0 when all of it shows, or else the distance
+// that puts it in the middle, as Xcode does for an issue that is off screen.
+export function revealScroll(top, bottom, viewTop, viewBottom, margin = 10) {
+  if (top >= viewTop + margin && bottom <= viewBottom - margin) return 0
+  return (top + bottom) / 2 - (viewTop + viewBottom) / 2
+}
+
+// Each reveal flashes again: the class alternates, so the animation restarts.
+let reveals = 0
+const revealedClass = () => `finding-revealed finding-flash-${reveals % 2}`
+
+export const revealedKey = new PluginKey('revealedFinding')
+
+// Milkdown: the mark of the revealed finding, { from, to, className } or null.
+export function revealedFindingPlugin() {
+  return new Plugin({
+    key: revealedKey,
+    state: {
+      init: () => null,
+      apply(transaction, value, _old, state) {
+        const meta = transaction.getMeta(revealedKey)
+        if (meta !== undefined) return meta
+        if (!value || transaction.docChanged) return null
+        const { from, to } = state.selection
+        return from === value.from && to === value.to ? value : null
+      },
+    },
+    props: {
+      decorations(state) {
+        const value = revealedKey.getState(state)
+        return value ? ProseDecorationSet.create(state.doc, [ProseDecoration.inline(value.from, value.to, { class: value.className })]) : null
+      },
+    },
+  })
+}
+
+// A finding that an editor shows: `target` is its id or the finding.
+const shownFinding = (found, target) => typeof target === 'string' ? found.find(item => item.id === target) ?? null : target ?? null
+
+// The finding and the transaction that selects and marks it, or null when
+// Milkdown does not show it. `target` is the finding's id or the finding.
+// `select` makes the selection, so this file needs no TextSelection.
+export function proseRevealTransaction(state, target, select) {
+  const finding = shownFinding(proseFindings(state), target)
+  if (!finding) return null
+  reveals += 1
+  const transaction = select(state.tr, finding.from, finding.to)
+    .setMeta(revealedKey, { from: finding.from, to: finding.to, className: revealedClass() })
+  return { finding, transaction }
+}
+
+export const setRevealedFinding = StateEffect.define()
+
+// The source editor: the mark of the revealed finding.
+export const revealedFindingField = StateField.define({
+  create: () => null,
+  update(value, transaction) {
+    for (const effect of transaction.effects) if (effect.is(setRevealedFinding)) return effect.value
+    if (!value || transaction.docChanged) return null
+    const { from, to } = transaction.state.selection.main
+    return from === value.from && to === value.to ? value : null
+  },
+  provide: field => EditorView.decorations.from(field, value => value
+    ? Decoration.set([Decoration.mark({ class: value.className }).range(value.from, value.to)])
+    : Decoration.none),
+})
+
+// The finding and the transaction spec that selects and marks it in the
+// source editor, or null. `target` is the finding's id or the finding.
+export function sourceRevealSpec(state, target) {
+  const finding = shownFinding(sourceFindings(state), target)
+  if (!finding) return null
+  reveals += 1
+  return {
+    finding,
+    spec: {
+      selection: { anchor: finding.from, head: finding.to },
+      effects: setRevealedFinding.of({ from: finding.from, to: finding.to, className: revealedClass() }),
+      userEvent: 'select.finding',
+    },
+  }
+}

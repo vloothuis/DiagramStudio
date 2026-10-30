@@ -15,7 +15,9 @@ import Testing
     #expect(active["--system-selection"] == expected.0)
     #expect(inactive["--system-selection"] == expected.1)
     #expect(active["--system-accent"] == expected.2)
-    #expect(Set(active.keys) == ["--system-accent", "--system-selection", "--system-selected-content", "--system-focus-ring", "--system-link"])
+    // A revealed finding keeps the active colour while the findings panel has the focus.
+    #expect(inactive["--system-selection-active"] == expected.0)
+    #expect(Set(active.keys) == ["--system-accent", "--system-selection", "--system-selection-active", "--system-selected-content", "--system-focus-ring", "--system-link"])
 }
 
 /// Dynamic colours resolve for the view's appearance.
