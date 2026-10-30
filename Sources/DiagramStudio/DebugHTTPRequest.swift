@@ -136,4 +136,34 @@ struct DebugRequestPolicy {
         }
     }
 }
+
+/// The JSON of a reply. JSONSerialization raises an Objective-C exception
+/// for a number that is infinite or not a number, and for a value that JSON
+/// has no type for. Such an exception unwinds through the main queue and
+/// stops the server, so the reply gets such numbers as the strings
+/// "infinity", "-infinity" and "nan", and other values as their description.
+enum DebugJSON {
+    static func data(_ body: [String: Any]) -> Data {
+        let safe = value(body)
+        guard JSONSerialization.isValidJSONObject(safe), let data = try? JSONSerialization.data(withJSONObject: safe, options: [.sortedKeys]) else {
+            return Data("{}".utf8)
+        }
+        return data
+    }
+
+    static func value(_ value: Any) -> Any {
+        switch value {
+        case let dictionary as [String: Any]: return dictionary.mapValues(Self.value)
+        case let array as [Any]: return array.map(Self.value)
+        case is String, is NSNull, is Bool: return value
+        case let number as NSNumber:
+            // A Bool is an NSNumber too; it was handled above.
+            let double = number.doubleValue
+            if double.isNaN { return "nan" }
+            if double.isInfinite { return double > 0 ? "infinity" : "-infinity" }
+            return number
+        default: return "\(value)"
+        }
+    }
+}
 #endif

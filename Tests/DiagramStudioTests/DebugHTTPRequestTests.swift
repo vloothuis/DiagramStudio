@@ -106,4 +106,19 @@ private func isInvalid(_ data: Data) -> Bool {
     #expect(permissions == 0o600)
     #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["port"])
 }
+
+/// A reply with a number that JSON cannot hold is still JSON. Before, such
+/// a number raised an exception that stopped the server.
+@Test func debugReplyWithInfiniteNumbersIsJSON() throws {
+    let body: [String: Any] = ["size": [CGFloat.greatestFiniteMagnitude * 10, -Double.infinity], "nan": Double.nan,
+                               "nested": ["ok": 1.5, "flag": true, "name": "a"], "url": URL(string: "https://example.com")!]
+    let reply = try #require(JSONSerialization.jsonObject(with: DebugJSON.data(body)) as? [String: Any])
+    #expect(reply["size"] as? [String] == ["infinity", "-infinity"])
+    #expect(reply["nan"] as? String == "nan")
+    let nested = try #require(reply["nested"] as? [String: Any])
+    #expect(nested["ok"] as? Double == 1.5)
+    #expect(nested["flag"] as? Bool == true)
+    #expect(nested["name"] as? String == "a")
+    #expect(reply["url"] as? String == "https://example.com")
+}
 #endif

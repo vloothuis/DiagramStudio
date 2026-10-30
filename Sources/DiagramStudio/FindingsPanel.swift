@@ -237,6 +237,10 @@ struct FindingsPanel: View {
             }
             footer
         }
+        // The inspector passes its content's minimum height on to the
+        // window, which then grew to the height of all the panel's parts
+        // when the panel opened. The list shrinks to fit the window instead.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Findings")
         .alert("Findings", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {

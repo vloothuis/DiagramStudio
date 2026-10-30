@@ -18,7 +18,8 @@
 # profile that the front matter names. Get Styles installs, updates and
 # removes packages from a local fake of GitHub's API that it starts and
 # stops itself, so it needs no network. It checks the readability summary
-# and the findings report. It reads the Checks tab of Settings through its
+# and the findings report, and that opening the findings panel keeps the
+# window's height. It reads the Checks tab of Settings through its
 # accessibility tree, checks that its window resizes and that the rule table
 # fits it, and takes screenshots of findings. The app stays in
 # the background throughout. Run it from the repository root.
@@ -567,10 +568,16 @@ header = rows.index(["Rule", "Line", "Column", "Severity", "Message", "Text", "S
 assert any(row[0] == "DiagramStudio.PassiveVoice" and row[5] == "was written" for row in rows[header + 1:]), rows' "$part3/report.csv" \
   || fail "the CSV report is not readable"
 # Shows the findings panel with the toolbar's Findings button, as above.
+# Opening it must not change the window's height; it once grew the window
+# to over 2000 points. The reply of resize has numbers that JSON cannot
+# hold, which once stopped the server.
+height_before="$(client resize "{\"window\": $readdoc, \"width\": 1100, \"height\": 700}" | field contentSize.1)"
 client toolbar "{\"window\": $readdoc, \"insert\": \"findings\", \"index\": 0}" >/dev/null
 client toolbar "{\"window\": $readdoc, \"press\": \"findings\"}" >/dev/null
 client toolbar "{\"window\": $readdoc, \"remove\": 0}" >/dev/null
 sleep 1
+height_after="$(client layout "{\"window\": $readdoc}" | field contentSize.1)"
+[[ "$height_after" == "$height_before" ]] || fail "opening the findings panel changed the window's height from $height_before to $height_after"
 client accessibility-audit "{\"window\": $readdoc, \"tree\": true}" \
   | /usr/bin/python3 -I -c 'import json, sys; print("\n".join(json.load(sys.stdin)["tree"]))' >"$part3/readability-panel.txt"
 # The inspector is sometimes missing from the tree of a background
@@ -728,7 +735,10 @@ client screenshot "{\"window\": $revealdoc, \"path\": \"$reveal_shots/markdown-f
 # Up reveals the finding in the table, near the top of the document.
 client key "{\"window\": $revealdoc, \"key\": \"up\"}" >/dev/null
 expect "$(probe_ids "$revealdoc" | sed -n 2p)" "Up did not select the finding before" eval 'client panel-selection "{\"window\": $revealdoc}" | field selected'
-expect "PROBE|top" "Up did not reveal the finding in the table" eval 'reveal_state "$revealdoc" markdown | cut -d"|" -f4,5'
+# The table is near the top of the document, so the editor cannot scroll
+# it to the middle; whether it shows in the top or the middle third
+# depends on the window's height.
+expect "PROBE|shown" "Up did not reveal the finding in the table" eval 'reveal_state "$revealdoc" markdown | cut -d"|" -f4,5 | sed -E "s/\|(top|middle)$/|shown/"'
 in_table="$(js "$revealdoc" markdown "const m = document.querySelector('.finding-revealed'); return m?.closest('td, th') ? 'cell' : (m?.parentElement?.outerHTML ?? 'no mark').slice(0, 300)")"
 [[ "$in_table" == cell ]] || fail "the revealed finding is not in the table: $in_table"
 client key "{\"window\": $revealdoc, \"key\": \"up\"}" >/dev/null

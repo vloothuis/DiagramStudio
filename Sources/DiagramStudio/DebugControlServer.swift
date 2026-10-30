@@ -119,7 +119,7 @@ final class DebugControlServer {
     }
 
     private nonisolated static func send(status: Int, body: [String: Any], on connection: NWConnection) {
-        let json = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])) ?? Data("{}".utf8)
+        let json = DebugJSON.data(body)
         let reasons = [200: "OK", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
                        415: "Unsupported Media Type", 503: "Service Unavailable"]
         let reason = reasons[status] ?? "Bad Request"
@@ -1074,8 +1074,12 @@ final class DebugControlServer {
         func views<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
             ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { views(type, in: $0) }
         }
-        // JSON has no infinity, which SwiftUI gives as a maximum.
-        func number(_ value: CGFloat) -> Any { value.isFinite ? (Double(value) * 10).rounded() / 10 : "infinity" }
+        // JSON has no infinity, which SwiftUI gives as a maximum. AppKit
+        // gives the largest finite value, which overflows when it is rounded.
+        func number(_ value: CGFloat) -> Any {
+            let rounded = (Double(value) * 10).rounded() / 10
+            return rounded.isFinite ? rounded : "infinity"
+        }
         func size(_ size: CGSize) -> [Any] { [number(size.width), number(size.height)] }
         let root = window.contentView?.superview ?? window.contentView ?? NSView()
         var reply = describe(window)
