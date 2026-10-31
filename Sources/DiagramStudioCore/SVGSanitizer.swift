@@ -32,8 +32,7 @@ package enum SVGSanitizer {
     package static func sanitize(_ svg: String) throws -> String {
         let document: XMLDocument
         do {
-            // CDATA sections become text, because an HTML parser reads them differently.
-            document = try XMLDocument(xmlString: svg, options: XMLNode.Options.nodePreserveAll.subtracting(.nodePreserveCDATA).union(.nodeLoadExternalEntitiesNever))
+            document = try XMLDocument(xmlString: svg, options: readOptions)
         } catch {
             throw RendererError.renderFailed(String(localized: "The diagram's SVG could not be read."))
         }
@@ -41,10 +40,18 @@ package enum SVGSanitizer {
             throw RendererError.renderFailed(String(localized: "The diagram's output is not an SVG image."))
         }
         clean(root)
-        // The SVG is also placed in HTML pages, so it is written without the
-        // XML declaration, and each empty element gets an end tag except the
-        // void elements of HTML. An HTML parser would read an HTML label's
-        // `<span/>` as an open tag.
+        return written(root)
+    }
+
+    /// How an SVG is read: CDATA sections become text, because an HTML
+    /// parser reads them differently, and no external entity is loaded.
+    static let readOptions = XMLNode.Options.nodePreserveAll.subtracting(.nodePreserveCDATA).union(.nodeLoadExternalEntitiesNever)
+
+    /// The SVG as text. It is also placed in HTML pages, so it is written
+    /// without the XML declaration, and each empty element gets an end tag
+    /// except the void elements of HTML. An HTML parser would read an HTML
+    /// label's `<span/>` as an open tag.
+    static func written(_ root: XMLElement) -> String {
         let options = XMLNode.Options.nodePreserveAll.subtracting(.nodePreserveEmptyElements).union(.nodeExpandEmptyElement)
         let voids = voidElements.joined(separator: "|")
         return root.xmlString(options: options)

@@ -23,6 +23,12 @@ extension DiagramRenderer {
     func cachedRender(_ source: String, appearance: DiagramAppearance) -> String? { nil }
     func renderPNG(_ source: String, folder: URL?) async throws -> Data { throw RendererError.renderFailed(String(localized: "\(displayName) cannot export PNG.")) }
     func renderPDF(_ source: String, folder: URL?) async throws -> Data { throw RendererError.renderFailed(String(localized: "\(displayName) cannot export PDF.")) }
+
+    /// The light SVG for a file or another app, with named fonts after the
+    /// system font names (`SVGFontFallback`). The preview keeps `render`'s SVG.
+    func exportSVG(_ source: String, folder: URL?) async throws -> String {
+        SVGFontFallback.namingFallbacks(in: try await render(source, appearance: .light, folder: folder))
+    }
 }
 
 /// The Diagram appearance choice in Settings. It applies to the preview and

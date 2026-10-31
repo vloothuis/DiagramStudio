@@ -109,7 +109,7 @@ struct ShortcutActions {
             switch format {
             case .png: data = try await renderer.renderPNG(source, folder: folder)
             case .pdf: data = try await renderer.renderPDF(source, folder: folder)
-            case .svg: data = Data(try await renderer.render(source, appearance: .light, folder: folder).utf8)
+            case .svg: data = Data(try await renderer.exportSVG(source, folder: folder).utf8)
             }
         } catch {
             throw Self.renderFailed
