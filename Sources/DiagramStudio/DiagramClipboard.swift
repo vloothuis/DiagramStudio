@@ -96,7 +96,7 @@ struct DiagramClipboard {
             guard let png = bitmap.representation(using: .png, properties: [:]) else { throw PDFRasterizer.conversionFailed }
             item.setData(png, forType: .png)
         case .svg:
-            let svg = try await renderer.render(diagram.source, appearance: .light, folder: diagram.folder)
+            let svg = try await renderer.exportSVG(diagram.source, folder: diagram.folder)
             item.setData(Data(svg.utf8), forType: svgType)
             item.setString(svg, forType: .string)
         case .source:

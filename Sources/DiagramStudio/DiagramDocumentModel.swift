@@ -283,11 +283,12 @@ final class DiagramDocumentModel: ObservableObject {
         if !isMarkdownDocument, rendered != nil || pendingRender != nil || !svg.isEmpty { scheduleRender(source) }
     }
 
-    /// The preview's diagram in the light appearance and the current theme, for export.
+    /// The preview's diagram in the light appearance and the current theme,
+    /// for export, with named fonts after the system font names.
     func lightSVG() async throws -> String {
         guard let input = svgInput, input.appearance != .light || input.theme != diagramTheme,
-              let renderer = registry.renderer(for: input.renderer) else { return svg }
-        return try await renderer.render(input.source, appearance: .light, folder: input.folder)
+              let renderer = registry.renderer(for: input.renderer) else { return SVGFontFallback.namingFallbacks(in: svg) }
+        return try await renderer.exportSVG(input.source, folder: input.folder)
     }
 
     func scheduleRender(_ text: String) {
