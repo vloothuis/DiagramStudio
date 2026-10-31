@@ -114,6 +114,10 @@ The direct build contains pandoc, Graphviz and elkjs in object code form. Their 
 
 When dependencies change, run `./build-web-editor.sh` and commit the changed `notices.json`. If the script names a component without a licence text, put the text in `WebEditor/notices/licenses` and add the component to `packages` in `components.json`. If it names a component in no group, add the package to a group under `groups`. A new file in the web bundles needs an entry in `build.js` or a component in `components.json` that lists it. A new PlantUML standard library needs an entry under `stdlib`. Keep `Resources/Credits.rtf` short; it names only the main projects.
 
+## Licence
+
+Diagram Studio's own code is under the MIT License; see `LICENSE`. The bundled third-party components keep their own licences, which the Acknowledgements window lists. Most are MIT or Apache 2.0. pandoc is under the GPL (version 2 or later), and Graphviz, Smetana and Viz.js are under the EPL 1.0. These run as separate programs or libraries with their own licence, so the MIT License for the app's code is compatible with them. The GPL and the EPL 1.0 are not compatible with each other, which is one reason the app's code is not under the GPL. Publish `dist/source` before you distribute the app; see [Acknowledgements](#acknowledgements).
+
 ## Shortcuts
 
 Diagram Studio adds four actions to the Shortcuts app:
