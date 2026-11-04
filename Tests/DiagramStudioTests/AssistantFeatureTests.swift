@@ -74,11 +74,15 @@ struct AssistantReplyTests {
 struct LineDiffTests {
     @Test func marksChangedLines() {
         let lines = LineDiff.lines(from: "a\nb\nc\nd", to: "a\nB\nc\nd\ne")
-        #expect(lines.map(\.kind) == [.kept, .added, .removed, .kept, .kept, .added]
-                || lines.map(\.kind) == [.kept, .removed, .added, .kept, .kept, .added])
+        #expect(lines.map(\.kind) == [.kept, .removed, .added, .kept, .kept, .added])
         #expect(lines.filter { $0.kind == .added }.map(\.text) == ["B", "e"])
         #expect(lines.filter { $0.kind == .removed }.map(\.text) == ["b"])
         #expect(Set(lines.map(\.id)).count == lines.count)
+    }
+
+    @Test func keepsTheEndingOfTheOldText() {
+        #expect(LineDiff.keepingEnding(of: "a\nb\n", "a\nB") == "a\nB\n")
+        #expect(LineDiff.keepingEnding(of: "a\nb", "a\nB\n\n") == "a\nB")
     }
 
     @Test func sameTextKeepsEachLine() {

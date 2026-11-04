@@ -288,8 +288,9 @@ final class AssistantSession: ObservableObject {
                 guard let retry = try AssistantPrompts.sections("fix-diagram", ["error": error])["retry"] else { throw AssistantPrompts.Failure.missingPrompt("fix-diagram") }
                 return retry
             }
-            return .fix(FixProposal(target: input.target, renderer: input.renderer, original: input.source, source: result.source, svg: result.svg,
-                                    attempts: result.attempts, diff: LineDiff.lines(from: input.source, to: result.source)))
+            let source = LineDiff.keepingEnding(of: input.source, result.source)
+            return .fix(FixProposal(target: input.target, renderer: input.renderer, original: input.source, source: source, svg: result.svg,
+                                    attempts: result.attempts, diff: LineDiff.lines(from: input.source, to: source)))
         }
     }
 
