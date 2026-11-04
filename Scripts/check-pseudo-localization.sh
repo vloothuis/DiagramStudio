@@ -78,7 +78,7 @@ for id in $(client windows | /usr/bin/python3 -I -c 'import json, sys; print(" "
   client accessibility-audit "{\"window\": $id, \"tree\": true}" >"$work/window-$id.json"
 done
 # Settings shows one tab at a time, so each tab gets its own tree.
-for tab in general diagrams checks; do
+for tab in general diagrams checks assistant; do
   id="$(client settings "{\"tab\": \"$tab\"}" | /usr/bin/python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("id", ""))')"
   [[ -n "$id" ]] || fail "Settings did not open at $tab"
   client accessibility-audit "{\"window\": $id, \"tree\": true}" >"$work/window-settings-$tab.json"

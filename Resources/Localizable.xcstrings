@@ -43,6 +43,16 @@
       }
     },
     "%@ words": {},
+    "%@ · %@ · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ · %2$@ · %3$@"
+          }
+        }
+      }
+    },
     "%@, %@": {
       "localizations": {
         "en": {
@@ -128,6 +138,7 @@
     "%lld": {
       "shouldTranslate": false
     },
+    "%lld characters sent": {},
     "%lld columns, %lld rows": {
       "localizations": {
         "en": {
@@ -204,6 +215,7 @@
         }
       }
     },
+    "%lld models.": {},
     "%lld more": {},
     "%lld of %lld sentences (%@)": {
       "localizations": {
@@ -249,6 +261,16 @@
         }
       }
     },
+    "%lld tokens in, %lld out": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$lld tokens in, %2$lld out"
+          }
+        }
+      }
+    },
     "%lld words": {},
     "%lld × %lld": {
       "comment": "A table size: columns by rows",
@@ -275,16 +297,23 @@
     "A document with a higher score gets one finding.": {},
     "A document with a lower score gets one finding.": {},
     "A link starts with https:// or http://.": {},
+    "A local server must be on this Mac: use localhost or 127.0.0.1. For a server elsewhere, choose OpenAI-compatible service.": {},
     "A profile name is one line of at most 64 characters, without spaces at the start or end.": {},
     "A profile named “%@” already exists.": {},
     "A rule name has only letters, digits, “-” and “_”, and starts with a letter or digit.": {},
+    "A server on this Mac with the OpenAI API, such as Ollama, LM Studio or llama.cpp. Text stays on this Mac.": {},
+    "A service with the OpenAI API, such as OpenAI, Mistral or OpenRouter, with your own key. Text that a request needs goes to the service.": {},
     "A style holds rules. Its name has only letters, digits, “-” and “_”.": {},
     "A style name has only letters, digits, “-” and “_”, and cannot be DiagramStudio, Vale or config.": {},
     "A style named “%@” already exists.": {},
+    "API key": {},
+    "API key:": {},
     "About %@": {},
     "Acknowledgements": {},
     "Acknowledgements Unavailable": {},
     "Acknowledgements…": {},
+    "Activity": {},
+    "Activity shows the requests since Diagram Studio started, without their text.": {},
     "Actual Size": {},
     "Add": {},
     "Add Link": {},
@@ -299,6 +328,8 @@
     "Add “%@” to the project’s accepted words?": {},
     "Add “%@” to the project’s rejected words?": {},
     "Added from URL": {},
+    "Address": {},
+    "Address:": {},
     "Align Centre": {},
     "Align Left": {},
     "Align Right": {},
@@ -306,12 +337,21 @@
     "All Headings": {},
     "All Languages": {},
     "All languages": {},
+    "Allow": {},
     "Another script is running in this window.": {},
+    "Anthropic": {},
+    "Anthropic’s Claude models with your own key. Text that a request needs goes to Anthropic.": {},
     "Apache License 2.0": {},
+    "Apple on-device model": {},
+    "Apple’s model runs on this Mac, so text stays here. It is small: good for words and hints, weaker for diagrams.": {},
     "Applies to the Markdown editor and the source editors.": {},
     "Applies to the preview and to diagrams in Markdown documents. Exports are always light.": {},
     "Applies to the preview, diagrams in Markdown documents, exports, copies and Quick Look. A diagram's own theme and styles still apply. Classic keeps the look of PlantUML and Mermaid.": {},
+    "Assistant": {},
+    "Assistant provider": {},
     "At most %lld times": {},
+    "Available. Dutch is not supported on this Mac.": {},
+    "Available. Supports English and Dutch.": {},
     "Average Sentence Length": {},
     "Average sentence": {},
     "Average sentence length": {},
@@ -345,10 +385,12 @@
     "Checks Settings…": {},
     "Checks.zip": {},
     "Choose a PlantUML, Mermaid or Markdown file.": {},
+    "Choose a model in Settings > Assistant.": {},
     "Choose a replacement": {},
     "Choose a style folder or a zip file. Diagram Studio copies the rules and does not run anything in them.": {},
     "Choose the engine that renders the diagram": {},
     "Classic": {},
+    "Clear": {},
     "Clear Cache": {},
     "Click Save to save the document in its original location again, or Save As to choose a new location. Click Close to close the window without saving.": {},
     "Close": {},
@@ -453,6 +495,7 @@
     "Diagram Studio copies the rules into your styles folder and runs nothing in them.": {},
     "Diagram Studio could not render the diagram now.": {},
     "Diagram Studio opens UTF-8 text only. Save the file as UTF-8 in another editor, then open it again.": {},
+    "Diagram Studio sends the text that each request needs to %@, and only that. The provider’s own terms apply. You can withdraw this in Settings > Assistant.": {},
     "Diagram Studio will change a file in the project: %@": {},
     "Diagram Text": {},
     "Diagram appearance": {},
@@ -474,6 +517,7 @@
     "Documents that name it in their front matter use the default profile instead.": {},
     "Document…": {},
     "Done": {},
+    "Don’t Allow": {},
     "Download": {},
     "Download Vale styles that others publish, such as Microsoft, Google and Red Hat.": {},
     "Download progress": {},
@@ -509,6 +553,7 @@
     "Edit in Text Editor": {},
     "Editor text size:": {},
     "English": {},
+    "Enter an address such as %@.": {},
     "Enter the address of a GitHub repository, such as https://github.com/vale-cli/Microsoft, or of a zip file.": {},
     "Enter the link address.": {},
     "Error": {},
@@ -679,6 +724,8 @@
     "Line %lld: ": {},
     "Link": {},
     "Live": {},
+    "Load Models": {},
+    "Local server": {},
     "Longest sentence": {},
     "Lowest score": {},
     "MIT License": {},
@@ -702,6 +749,9 @@
     "Message": {},
     "Milkdown received %lld characters but rendered no document blocks.": {},
     "Milkdown's local editor script did not initialize.": {},
+    "Model": {},
+    "Model:": {},
+    "Models": {},
     "More than %lld words": {},
     "Move %@ to the Trash": {},
     "Move Column": {},
@@ -738,6 +788,7 @@
     "No Outline": {},
     "No Selection": {},
     "No Vale style was found. A style is a folder of rules: YAML files with a line such as “extends: existence”.": {},
+    "No assistant provider is chosen in Settings > Assistant.": {},
     "No findings": {},
     "No findings in the sample": {},
     "No license text.": {},
@@ -751,6 +802,7 @@
         }
       }
     },
+    "No requests since Diagram Studio started.": {},
     "No text is selected.": {},
     "No updates. Checked %@.": {},
     "No, downloaded when needed": {},
@@ -759,10 +811,12 @@
     "Not verified. Nothing published a SHA-256 checksum for this file, so Diagram Studio cannot tell whether it is the file that its author published. Install it only if you trust the address.": {},
     "Notes": {},
     "Nothing Selected": {},
+    "Nothing was sent, because you did not allow sending text to this provider.": {},
     "Number Headings": {},
     "Numbered List": {},
     "Numbered list": {},
     "OK": {},
+    "Off": {},
     "Off: the words match as you type them. On: Vale reads them as regular expressions.": {},
     "On": {},
     "One per line: spelling: other spelling": {},
@@ -776,6 +830,7 @@
     "Open the Checks tab of Settings": {},
     "Open the Help page about checks.": {},
     "Open the rule’s file in your default text editor.": {},
+    "OpenAI-compatible service": {},
     "OpenDocument Text": {},
     "OpenDocument Text…": {},
     "OpenDocument text": {},
@@ -826,11 +881,13 @@
     "Profile: %@, from the front matter": {},
     "Profile: %@, the default": {},
     "Promote Headings": {},
+    "Provider:": {},
     "Readability": {},
     "Readability Limit": {},
     "Reading level": {},
     "Ready. Uses %@.": {},
     "Remove": {},
+    "Remove API key": {},
     "Remove Download": {},
     "Remove Heading Numbers": {},
     "Remove or rename a script in the folder to copy it again.": {},
@@ -878,6 +935,7 @@
     "Save the findings and the readability summary as a Markdown or CSV file": {},
     "Save the rule first.": {},
     "Save your styles and settings as a zip file.": {},
+    "Saved in the Keychain": {},
     "Score": {},
     "Script": {},
     "Scripts": {},
@@ -885,6 +943,8 @@
     "Select a component to see its license.": {},
     "Select a diagram or another supported item to inspect it.": {},
     "Select a style or a script in the sidebar.": {},
+    "Send text to %@?": {},
+    "Sends a short request without document text.": {},
     "Sentence case": {},
     "Sentence lengths": {},
     "Sentence lengths %@: %lld sentences": {
@@ -898,6 +958,7 @@
       }
     },
     "Sentences": {},
+    "Server address": {},
     "Severity": {},
     "Share": {},
     "Share the document or the diagram": {},
@@ -921,6 +982,7 @@
     "Source": {},
     "Spelling checks and the rules of other styles accept the word. The built-in rules still flag it.": {},
     "Stop": {},
+    "Stopped.": {},
     "Strikethrough": {},
     "Styles are downloaded from GitHub and are not included in Diagram Studio. Each has its own licence.": {},
     "Suggestion": {},
@@ -928,6 +990,7 @@
     "Table of Contents": {},
     "Task List": {},
     "Task list": {},
+    "Test": {},
     "Text": {},
     "Text Style": {},
     "Text style": {},
@@ -941,13 +1004,17 @@
     "The PlantUML renderer stopped. Try again.": {},
     "The PlantUML renderer was closed.": {},
     "The Scripts menu has no script named “%@”.": {},
+    "The address must start with http:// or https://.": {},
     "The address must start with https://, so nobody can change the file on its way.": {},
+    "The address of a service must start with https://.": {},
+    "The answer was cut off because it reached its length limit.": {},
     "The archive has a file in a form that Diagram Studio cannot read: %@.": {},
     "The archive has a file outside its own folder: %@.": {},
     "The archive has a symbolic link: %@. Styles cannot have links.": {},
     "The archive has an encrypted file: %@.": {},
     "The archive is damaged at %@.": {},
     "The archive is too large. A style can be at most 10 MB per file and 50 MB in all.": {},
+    "The assistant helps with diagrams and writing. It proposes changes and never changes a document without you.": {},
     "The bundled Markdown renderer could not be found.": {},
     "The bundled Mermaid renderer could not be found.": {},
     "The bundled Milkdown editor could not be found.": {},
@@ -984,22 +1051,47 @@
     "The file": {},
     "The file is not a zip archive.": {},
     "The findings panel offers the replacement as a fix.": {},
+    "The first request asks before it sends text to %@.": {},
     "The folder has a symbolic link: %@. Styles cannot have links.": {},
     "The folder is too large. A style can be at most 10 MB per file and 50 MB in all.": {},
     "The form writes this file. To change what the form does not offer, edit the file in a text editor.": {},
+    "The key could not be saved in the Keychain (%lld).": {},
+    "The key is removed.": {},
+    "The key is saved in the Keychain.": {},
     "The languages of the documents that this style checks.": {},
     "The last PlantUML diagram used the built-in engine: %@": {},
     "The latest release has no file named %@.": {},
+    "The model declined to answer this request.": {},
     "The name of the script, as the Scripts menu shows it.": {},
     "The native PlantUML engine could not start: %@": {},
     "The native PlantUML engine is not installed.": {},
     "The native PlantUML engine stopped: %@": {},
     "The native engine needs a Mac with Apple Silicon. PlantUML diagrams use the built-in engine.": {},
     "The native engine renders PlantUML diagrams much faster. Diagram Studio downloads it from PlantUML's GitHub page when a PlantUML diagram first renders (%@). Diagrams that read other files use the built-in engine.": {},
+    "The next request asks again.": {},
     "The number of times must be 1 or more.": {},
+    "The on-device model is not available.": {},
+    "The on-device model is not ready yet. macOS may still be downloading it.": {},
+    "The on-device model needs macOS 26 or later.": {},
     "The profile %@ comes with Diagram Studio and cannot change. Duplicate it to change its settings.": {},
     "The profile that this tab shows. The default profile checks all documents, unless a document names another in its front matter with checks: and the profile’s name.": {},
     "The project configuration has no Vocab setting, so Diagram Studio cannot add words to it. Add a Vocab to the project’s .vale.ini, or remove the project configuration to use the app’s vocabulary.": {},
+    "The provider answered with an error (%lld).": {},
+    "The provider answered with an error (%lld): %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "The provider answered with an error (%1$lld): %2$@"
+          }
+        }
+      }
+    },
+    "The provider could not be reached: %@": {},
+    "The provider lists no models.": {},
+    "The provider needs an API key. Enter it in Settings > Assistant.": {},
+    "The provider’s answer could not be read.": {},
+    "The provider’s answer was too large.": {},
     "The reading score is %s. Try shorter sentences and words.": {},
     "The release has no zip file.": {},
     "The release has several zip files. Choose one:": {},
@@ -1022,6 +1114,7 @@
     "The vocabulary at %@ cannot be written.": {},
     "There is no diagram to share.": {},
     "There is no rendered diagram to export yet. Wait until the preview shows the diagram, then try again.": {},
+    "This Mac cannot run Apple Intelligence.": {},
     "This build of Diagram Studio has no Vale, so the sample is not checked.": {},
     "This copy of Diagram Studio cannot export Word and OpenDocument files.": {},
     "This copy of Diagram Studio does not include pandoc, so it cannot export Word and OpenDocument files.": {},
@@ -1034,6 +1127,7 @@
     "Turn Off %@": {},
     "Turn On": {},
     "Turn it on to check documents with Vale and checker scripts.": {},
+    "Turn on Apple Intelligence in System Settings to use the on-device model.": {},
     "Type": {},
     "UPPER CASE": {},
     "Unknown. Read the repository’s licence before you install.": {},
@@ -1072,6 +1166,7 @@
       }
     },
     "Use Increased Contrast when Increase Contrast is on in System Settings": {},
+    "Use Load Models first": {},
     "Use for All Documents": {},
     "Use one spelling: “%s” or “%s”.": {
       "localizations": {
@@ -1097,6 +1192,7 @@
     "Waiting for preview": {},
     "Warning": {},
     "Website": {},
+    "Withdraw": {},
     "Word Document": {},
     "Word Document…": {},
     "Word document": {},
@@ -1105,6 +1201,16 @@
     "Words to Flag": {},
     "Words to Replace": {},
     "Words, one per line": {},
+    "Works. Answered “%@” in %@ s.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Works. Answered “%1$@” in %2$@ s."
+          }
+        }
+      }
+    },
     "Write a message.": {},
     "Write a sentence with %@ here.": {},
     "Write the phrase to count.": {},
@@ -1113,6 +1219,16 @@
     "YAML": {},
     "YAML diagram": {},
     "YAML of the rule": {},
+    "You allowed sending text to %@ on %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "You allowed sending text to %1$@ on %2$@."
+          }
+        }
+      }
+    },
     "You already have a style of this name. Its rules and settings are replaced.": {},
     "Your chosen theme comes back when Increase Contrast is off.": {},
     "Zoom": {},
@@ -1180,6 +1296,7 @@
         }
       }
     },
+    "the service": {},
     "timeline": {},
     "treemap": {},
     "unknown version": {},
