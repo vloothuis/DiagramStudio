@@ -331,8 +331,8 @@ These ideas come after the plan. They are not scheduled yet.
 Backlog, in priority order. The model suggests and the writer decides: results show next to the original, nothing is overwritten unasked, and each accepted change is one named undo step, such as "Undo Generate Text".
 
 0. **Foundation.**
-   - A small provider layer: Apple's on-device Foundation Models for short jobs, and Claude with the user's own API key for the rest. The key is kept in the Keychain.
-   - Show what is sent where, and send nothing by default.
+   - [x] A small provider layer: Apple's on-device Foundation Models, a local server, OpenAI-compatible services and Anthropic, with the user's own key in the Keychain. Done as phase 1 of `docs/assistant-design.md`, which now holds the design of the assistant.
+   - [x] Show what is sent where, and send nothing by default: the assistant is off at first, cloud providers ask before their first request, and Activity lists the requests.
    - [x] Check first whether macOS Writing Tools already work in both editors. Done in Phase 2 task 4: the Markdown editor offers Writing Tools in full (`.complete`) and the source editors do not (`.none`). Apple Intelligence was not available on the build Mac, so the checks by hand listed there are still to do.
 1. **Fix a diagram.** A diagram that fails to render shows a Fix button next to the error. The model gets the source, the error and the engine, and its fix shows as a diff to accept. The fix is rendered before it is offered.
 2. **Convert a diagram** between Mermaid and PlantUML. The result is rendered next to the original to compare.
