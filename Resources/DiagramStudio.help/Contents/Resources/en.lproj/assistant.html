@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Get help from the assistant</title>
+<meta name="description" content="Fix diagrams that do not render, draw a diagram from a description, get hints and options for your writing, plan a text and check it with a language model.">
+<meta name="keywords" content="assistant, language model, AI, LLM, Ollama, Anthropic, OpenAI, Apple Intelligence, suggest fix, diagram from description, suggest words, thesaurus, help with sentence, rewrite, plan, coverage, ghost text, assistant checker">
+<meta name="robots" content="anchors">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<a name="assistant-features"></a>
+<nav><a href="index.html">Diagram Studio Help</a></nav>
+<h1>Get help from the assistant</h1>
+<p class="summary">The assistant uses a language model, a program that writes text, to help with diagrams and writing. It proposes; you decide. Nothing in the document changes until you accept a proposal.</p>
+<p>The assistant is off until you choose a provider in <span class="menu">Settings &gt; Assistant</span>. See <a href="settings.html#assistant">Assistant settings</a>. Its commands are in the <span class="menu">Assistant</span> menu. Each change that you accept is one step, so <span class="menu">Edit &gt; Undo</span> (<kbd>⌘Z</kbd>) takes it back.</p>
+
+<h2><a name="suggest-fix"></a>Fix a diagram that does not render</h2>
+<ol>
+<li>When a diagram has an error, click <span class="menu">Suggest Fix</span> below the error, or choose <span class="menu">Assistant &gt; Suggest Fix</span>. In a Markdown document, select the diagram first, so the inspector shows its source.</li>
+<li>The assistant sends the source and the error to the model. The app draws each answer. If an answer still has an error, the app sends that error back, up to three tries in all.</li>
+<li>A sheet shows the changed lines and the fixed diagram. Click <span class="menu">Accept</span> to use the fix, or <span class="menu">Cancel</span>.</li>
+</ol>
+<p>If the diagram changed while the assistant worked, the fix is not applied.</p>
+
+<h2><a name="describe"></a>Draw a diagram from a description</h2>
+<ol>
+<li>Choose <span class="menu">Assistant &gt; Diagram from Description</span>. To use text in a Markdown document as the description, such as a list of steps, select it and choose <span class="menu">Diagram from Selection</span>.</li>
+<li>Describe the diagram, choose Mermaid or PlantUML, and click <span class="menu">Draw</span>.</li>
+<li>Click <span class="menu">Insert</span> to add the diagram after the selection, or <span class="menu">Open as New Document</span> to open it as a diagram file.</li>
+</ol>
+
+<h2><a name="findings"></a>Get help with a finding</h2>
+<p>In the findings panel, Control-click a finding of the <a href="checks.html">writing checks</a>:</p>
+<ul>
+<li><span class="menu">Explain with Assistant</span> says what the problem is and what you can try. You rewrite the sentence yourself.</li>
+<li><span class="menu">Suggest Rewrites</span> gives rewrites of the sentence. The app checks each with Vale and leaves out the ones that still have the problem. Click <span class="menu">Use</span> to put one in the text.</li>
+</ul>
+
+<h2><a name="words"></a>Find a better word or sentence</h2>
+<ul>
+<li><span class="menu">Assistant &gt; Suggest Words</span> (<kbd>⌃⌘W</kbd>): select a word or a few words. The assistant suggests words that fit the sentence, each with a note on how it differs.</li>
+<li><span class="menu">Assistant &gt; Help with Sentence</span> (<kbd>⌃⌘H</kbd>): put the cursor in a sentence that you struggle with. When the sentence is unclear, the assistant first asks what you want to say. Then it gives two or three options and says what each changes.</li>
+</ul>
+<p>Use an option as a start, or write the text in your own words.</p>
+
+<h2><a name="plan"></a>Plan a text</h2>
+<ol>
+<li>Choose <span class="menu">Assistant &gt; Show Plan</span>. The Plan tab opens in the inspector.</li>
+<li>Write the goal of the text, such as "explain to new users how exports stay private", and click <span class="menu">Suggest Points</span>. The assistant gives the points to cover and the questions to answer first. They are notes for you, not text for the document.</li>
+<li>Add, remove or reorder points as you like. After writing, click <span class="menu">Check Coverage</span> to see which points the text covers.</li>
+</ol>
+
+<h2><a name="checker"></a>Check a document with the assistant</h2>
+<p>Choose <span class="menu">Assistant &gt; Check Document with Assistant</span>. The assistant looks for problems that rules cannot find: a word such as "it" whose meaning is unclear, a term that readers may not know, one thing named in two ways, and a claim without support. Its findings show in the text and in the findings panel, as those of the other checks do.</p>
+<p>The assistant sends only the paragraphs that changed since its last check. To check each time you save, turn on <span class="menu">Check Markdown documents with the assistant when saving</span> in <span class="menu">Settings &gt; Assistant</span>.</p>
+
+<h2><a name="ghost-text"></a>Get a hint for the next words</h2>
+<p>In a Markdown document, choose <span class="menu">Assistant &gt; Suggest Next Words</span> (<kbd>⌥⎋</kbd>). A few keywords show at the cursor, in grey. They are not part of the document: the hint goes away when you type or move the cursor, and <kbd>Escape</kbd> hides it. VoiceOver reads the hint.</p>
+<p>In <span class="menu">Settings &gt; Assistant</span>, choose how ghost text works:</p>
+<ul>
+<li><span class="menu">Hint Only</span>: you write the words yourself.</li>
+<li><span class="menu">Accept with Tab</span>: <kbd>Tab</kbd> puts the hint in the text.</li>
+<li><span class="menu">Off</span>: no hints.</li>
+</ul>
+<p>Turn on <span class="menu">Suggest after a pause at the end of a paragraph</span> to get a hint when you stop typing. This suits a model on your Mac best, because it sends many requests. A provider on the internet that has not got your permission yet gets no requests after a pause.</p>
+
+<h2><a name="privacy"></a>What the assistant sends</h2>
+<p>Each request sends only the text that it needs: the diagram, the sentence or paragraph, or the paragraphs to check. Check Coverage and Suggest Points send the document text or its headings. With the Apple on-device model or a local server, your text stays on your Mac. Before the first request to a service on the internet, the app asks for your permission. <span class="menu">Settings &gt; Assistant &gt; Activity</span> lists the requests, without their text.</p>
+</body>
+</html>

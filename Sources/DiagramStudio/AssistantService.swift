@@ -67,14 +67,51 @@ final class MemorySecretStore: AssistantSecretStore, @unchecked Sendable {
 
 /// What a request is for. Activity names it, and later each feature can
 /// use a provider of its own.
-enum AssistantFeature: String, Sendable {
-    case connectionTest
+enum AssistantFeature: String, Sendable, CaseIterable {
+    case connectionTest, fixDiagram, findingHint, findingRewrites, suggestWords, sentenceHelp, diagramFromDescription, planPoints, planCoverage, checker, ghostText
 
     var title: String {
         switch self {
         case .connectionTest: String(localized: "Test")
+        case .fixDiagram: String(localized: "Suggest Fix")
+        case .findingHint: String(localized: "Finding Hint")
+        case .findingRewrites: String(localized: "Finding Rewrites")
+        case .suggestWords: String(localized: "Suggest Words")
+        case .sentenceHelp: String(localized: "Help with Sentence")
+        case .diagramFromDescription: String(localized: "Diagram from Description")
+        case .planPoints: String(localized: "Plan Points")
+        case .planCoverage: String(localized: "Check Coverage")
+        case .checker: String(localized: "Assistant Checker")
+        case .ghostText: String(localized: "Ghost Text")
         }
     }
+}
+
+/// Ghost text: a hint at the cursor of the Markdown editor that leaves the
+/// document unchanged. See WebEditor/src/assistant.js.
+struct GhostTextSettings: Equatable {
+    enum Mode: String, CaseIterable, Identifiable {
+        /// No ghost text.
+        case off
+        /// The hint shows; the writer types their own words.
+        case hint
+        /// Tab accepts the hint.
+        case tab
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .off: String(localized: "Off")
+            case .hint: String(localized: "Hint Only")
+            case .tab: String(localized: "Accept with Tab")
+            }
+        }
+    }
+
+    var mode = Mode.hint
+    /// Whether a pause in typing at the end of a paragraph asks for it.
+    var pauses = false
 }
 
 /// A question to the user before the first request to a provider that
@@ -118,6 +155,9 @@ final class AssistantService: ObservableObject {
         static let openAIModel = "assistantOpenAIModel"
         static let anthropicModel = "assistantAnthropicModel"
         static let consent = "assistantConsent"
+        static let ghostText = "assistantGhostText"
+        static let ghostTextPauses = "assistantGhostTextPauses"
+        static let checkOnSave = "assistantCheckOnSave"
     }
 
     nonisolated static let defaultLocalURL = "http://localhost:11434/v1" // Not localised: URL
@@ -138,6 +178,8 @@ final class AssistantService: ObservableObject {
         self.defaults = defaults
         self.secrets = secrets
         self.http = http
+        ghostText = GhostTextSettings(mode: defaults.string(forKey: Keys.ghostText).flatMap(GhostTextSettings.Mode.init(rawValue:)) ?? .hint,
+                                      pauses: defaults.bool(forKey: Keys.ghostTextPauses))
     }
 
     // MARK: Settings
@@ -185,6 +227,24 @@ final class AssistantService: ObservableObject {
         case .openAICompatible: defaults.set(model, forKey: Keys.openAIModel)
         case .anthropic: defaults.set(model, forKey: Keys.anthropicModel)
         case .appleOnDevice: break
+        }
+    }
+
+    /// Ghost text in the Markdown editor; see `GhostTextSettings`. The
+    /// editors follow its changes.
+    @Published var ghostText = GhostTextSettings() {
+        didSet {
+            defaults.set(ghostText.mode.rawValue, forKey: Keys.ghostText)
+            defaults.set(ghostText.pauses, forKey: Keys.ghostTextPauses)
+        }
+    }
+
+    /// Whether saving a Markdown document runs the Assistant checker.
+    var checksOnSave: Bool {
+        get { defaults.bool(forKey: Keys.checkOnSave) }
+        set {
+            objectWillChange.send()
+            defaults.set(newValue, forKey: Keys.checkOnSave)
         }
     }
 

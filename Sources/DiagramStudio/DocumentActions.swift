@@ -68,6 +68,8 @@ struct DocumentActions {
     /// File > Export > Findings Report: saves the findings and the
     /// readability summary as Markdown or CSV.
     var exportFindingsReport: @MainActor () -> Void = {}
+    /// The Assistant menu's commands.
+    var assistant = AssistantActions()
 
     func canShare(_ item: DiagramShare.Item) -> Bool {
         switch item {
@@ -76,6 +78,25 @@ struct DocumentActions {
         case .diagramPNG, .diagramPDF: return canCopyDiagram
         }
     }
+}
+
+/// The commands of the Assistant menu for the key window.
+struct AssistantActions {
+    var isConfigured = false
+    var canSuggestFix = false
+    var canDescribe = false
+    /// Whether the Markdown editor can take words and sentences.
+    var canWrite = false
+    var canCheck = false
+    var canSuggestNextWords = false
+    var suggestFix: @MainActor () -> Void = {}
+    /// Diagram from Description, or from the selection when true.
+    var describeDiagram: @MainActor (Bool) -> Void = { _ in }
+    var suggestWords: @MainActor () -> Void = {}
+    var helpWithSentence: @MainActor () -> Void = {}
+    var suggestNextWords: @MainActor () -> Void = {}
+    var runChecker: @MainActor () -> Void = {}
+    var showPlan: @MainActor () -> Void = {}
 }
 
 private struct DocumentActionsKey: FocusedValueKey {

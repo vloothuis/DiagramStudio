@@ -54,6 +54,9 @@ struct MilkdownEditorView: NSViewRepresentable {
     /// index, its source, its renderer and the elements under the click.
     /// See `DiagramHitTest`.
     var onDiagramElementClick: (_ index: Int, _ source: String, _ renderer: String, _ hits: [[DiagramHitElement]]) -> Void = { _, _, _, _ in }
+    /// A pause at the end of a paragraph asks the assistant for ghost text,
+    /// with the request's id and the text before and after the cursor.
+    var onGhostTextRequest: (_ id: Int, _ before: String, _ after: String) -> Void = { _, _, _ in }
     let onError: (String) -> Void
     let onReady: () -> Void
     /// Renders the diagram images that the editor requests.
@@ -72,7 +75,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.imageHandler = imageHandler
         configuration.setURLSchemeHandler(imageHandler, forURLScheme: "diagramstudio")
         let controller = configuration.userContentController
-        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "diagramRendered", "outlineSection", "diagramContextMenu", "diagramPress", "viewState", "findString", "diagramExpand", "diagramExpandTarget", "tableContextMenu", "diagramClick"] {
+        for name in ["milkdownReady", "milkdownFailed", "milkdownState", "markdownChanged", "undoState", "diagramFocus", "diagramBlur", "formattingState", "diagramRenderFailed", "diagramRendered", "outlineSection", "diagramContextMenu", "diagramPress", "viewState", "findString", "diagramExpand", "diagramExpandTarget", "tableContextMenu", "diagramClick", "ghostTextRequest"] {
             controller.add(context.coordinator, name: name)
         }
         // The text and symbols of the diagrams' Expand Diagram button.
@@ -126,6 +129,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         context.coordinator.onDiagramExpand = onDiagramExpand
         context.coordinator.onExpandTarget = onExpandTarget
         context.coordinator.onDiagramElementClick = onDiagramElementClick
+        context.coordinator.onGhostTextRequest = onGhostTextRequest
         context.coordinator.offerViewState(viewState)
         // An expanded diagram covers the editor. The hidden editor keeps its
         // page, so its scroll position, selection and undo history stay, but
@@ -155,6 +159,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         var onDiagramExpand: (Int) -> Void = { _ in }
         var onExpandTarget: (Int?) -> Void = { _ in }
         var onDiagramElementClick: (Int, String, String, [[DiagramHitElement]]) -> Void = { _, _, _, _ in }
+        var onGhostTextRequest: (Int, String, String) -> Void = { _, _, _ in }
         /// The expanded diagram that the page marks, and the last focus request.
         private var shownExpandedDiagram: Int?
         private var desiredExpandedDiagram: Int?
@@ -323,6 +328,10 @@ struct MilkdownEditorView: NSViewRepresentable {
                           let hits = await DiagramHitTest.hits(in: webView, svg: svg, x: x, y: y), !hits.isEmpty else { return }
                     self?.onDiagramElementClick(index, source, renderer, hits)
                 }
+            case "ghostTextRequest":
+                guard let request = message.body as? [String: Any], let id = request["id"] as? Int,
+                      let before = request["before"] as? String else { return }
+                onGhostTextRequest(id, before, request["after"] as? String ?? "")
             case "diagramExpandTarget":
                 if let number = message.body as? NSNumber { onExpandTarget(number.intValue >= 0 ? number.intValue : nil) }
             default:

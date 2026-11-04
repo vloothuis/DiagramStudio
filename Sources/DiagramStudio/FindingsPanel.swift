@@ -114,7 +114,7 @@ enum ChecksStatus: Equatable {
 
 /// The tabs of a Markdown document's inspector.
 enum InspectorTab: String, CaseIterable, Identifiable {
-    case diagram, findings
+    case diagram, findings, plan
 
     var id: String { rawValue }
 
@@ -122,6 +122,7 @@ enum InspectorTab: String, CaseIterable, Identifiable {
         switch self {
         case .diagram: String(localized: "Diagram")
         case .findings: String(localized: "Findings")
+        case .plan: String(localized: "Plan")
         }
     }
 
@@ -129,6 +130,7 @@ enum InspectorTab: String, CaseIterable, Identifiable {
         switch self {
         case .diagram: "point.3.connected.trianglepath.dotted"
         case .findings: DocumentToolbarItem.findings.symbol
+        case .plan: "list.bullet.clipboard"
         }
     }
 }
@@ -155,6 +157,8 @@ enum FindingsGrouping: String, CaseIterable, Identifiable {
 /// menu and VoiceOver's actions fix and ignore findings.
 struct FindingsPanel: View {
     @ObservedObject var session: CheckerSession
+    /// The window's assistant, for Explain with Assistant and Suggest Rewrites.
+    var assistant: AssistantSession? = nil
     @ObservedObject private var checks = ChecksLibrary.shared
     @AppStorage("findingsGrouping") private var grouping = FindingsGrouping.rule
     @State private var search = ""
@@ -418,6 +422,11 @@ struct FindingsPanel: View {
             Button(String(localized: "Fix All for \(rule)")) { perform { await session.fixAll(rule: rule) > 0 } }
         }
         if !finding.fixes.isEmpty { Divider() }
+        if let assistant, assistant.helpsWithFindings {
+            Button("Explain with Assistant") { assistant.help(with: finding, rewrites: false) }
+            Button("Suggest Rewrites") { assistant.help(with: finding, rewrites: true) }
+            Divider()
+        }
         Button("Ignore Once") { Task { await session.ignoreOnce(finding) } }
         Button("Ignore in This Document") { Task { await session.ignoreInDocument(finding) } }
         if let rule = finding.rule {

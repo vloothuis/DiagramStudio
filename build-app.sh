@@ -78,7 +78,7 @@ cp $buildPath/$configuration/DiagramStudioQuickLook "$appex/Contents/MacOS/Diagr
 bundle="$appex/Contents/Resources/DiagramStudio_DiagramStudioCore.bundle"
 cp -R $buildPath/$configuration/DiagramStudio_DiagramStudioCore.bundle "$bundle"
 rm -rf "$bundle/Contents/Resources/Milkdown" "$bundle/Contents/Resources/Preview" "$bundle/Contents/Resources/Notices" \
-  "$bundle/Contents/Resources/Pandoc" "$bundle/Contents/Resources/Scripts" "$bundle/Contents/Resources/Vale"
+  "$bundle/Contents/Resources/Pandoc" "$bundle/Contents/Resources/Scripts" "$bundle/Contents/Resources/Vale" "$bundle/Contents/Resources/Assistant"
 
 # The Spotlight import extension. It only reads text, so it needs none of
 # the resources.

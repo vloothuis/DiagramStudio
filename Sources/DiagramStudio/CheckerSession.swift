@@ -222,7 +222,8 @@ final class CheckerSession: ObservableObject {
     /// A checker, style, rule or profile changed: the findings of checkers
     /// that are off go, and the checkers that are on run again.
     static func checkersChanged() {
-        let ids = ChecksLibrary.shared.enabledCheckers.map(\.id)
+        // The Assistant checker runs on its own; see AssistantSession.
+        let ids = ChecksLibrary.shared.enabledCheckers.map(\.id) + [AssistantChecker.id]
         for session in sessions.compactMap(\.session) {
             Task { [weak session] in
                 _ = try? await session?.editor?.callAsyncJavaScript("return window.diagramStudio?.keepFindings?.(ids) ?? null", arguments: ["ids": ids], contentWorld: .page)
@@ -479,6 +480,28 @@ final class CheckerSession: ObservableObject {
         return CheckerSnapshot(text: text, revision: revision)
     }
 
+    /// The text that the checkers read now, for the Assistant checker.
+    func currentSnapshot() async -> CheckerSnapshot? { await readText() }
+
+    /// The Vale rules that find something in a text, such as a rewrite of
+    /// a sentence, with the configuration that checks the document. Nil
+    /// when Vale cannot check it. The panel's status stays as it is.
+    func valeRules(in text: String) async -> Set<String>? {
+        let (fileURL, kind) = document()
+        guard kind == .markdown else { return nil }
+        let markdown = language?.snapshot.text ?? text
+        let code = DocumentLanguage.detect(markdown, kind: kind)
+        let savedStatus = status, savedFailure = valeFailure
+        let invocation = valeInvocation(fileURL: fileURL, markdown: markdown, language: ValeLanguage(code: code), environment: ProcessInfo.processInfo.environment)
+        status = savedStatus
+        valeFailure = savedFailure
+        guard let invocation else { return nil }
+        let run = await Self.run(invocation.executable, arguments: invocation.arguments, input: text, environment: invocation.environment,
+                                 directory: invocation.directory, timeout: Self.timeout)
+        guard case .finished(let result) = run, case .findings(let findings) = ValeOutput.read(result.output, error: result.error) else { return nil }
+        return Set(findings.compactMap(\.rule))
+    }
+
     /// The language of a text, found once for all checkers of a run.
     private func languageCode(of snapshot: CheckerSnapshot, kind: DocumentKind) async -> String {
         if let language, language.snapshot == snapshot { return language.code }
@@ -597,6 +620,13 @@ final class CheckerSession: ObservableObject {
     }
 
     private func show(_ findings: [CheckerFinding], of checker: Checker, for snapshot: CheckerSnapshot) async {
+        await show(findings, checkerID: checker.id, title: checker.title, for: snapshot)
+    }
+
+    /// Shows the findings of a checker that runs outside the scheduler,
+    /// such as the Assistant checker. Findings for an older text are dropped.
+    func show(_ findings: [CheckerFinding], checkerID: String, title: String, for snapshot: CheckerSnapshot) async {
+        let checker = (id: checkerID, title: title)
         delivered = delivered.filter { $0.value.checkerID != checker.id }
         var shown: [[String: Any]] = []
         for (index, finding) in findings.enumerated() {
