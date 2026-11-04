@@ -64,7 +64,7 @@ struct TextScriptsTests {
     @Test func listsTheBuiltInScripts() throws {
         let folder = try #require(BuiltInScripts.folder)
         let scripts = ScriptFolder.entries(in: folder, isBuiltIn: true, excluding: [ScriptFolder.checkersFolderName]).flatMap(\.scripts)
-        #expect(scripts.map(\.title) == ["Number Headings", "Remove Heading Numbers", "Table of Contents"])
+        #expect(scripts.map(\.title) == ["Number Headings", "Remove Heading Numbers", "Table of Contents", "Demote Headings", "Promote Headings"])
         #expect(scripts.allSatisfy { $0.isBuiltIn })
     }
 
@@ -72,7 +72,7 @@ struct TextScriptsTests {
         let source = try #require(BuiltInScripts.folder)
         try await withFolder { folder in
             let copied = try ScriptLibrary.copyScripts(from: source, to: folder)
-            #expect(copied.map(\.lastPathComponent) == ["10 Number Headings.zsh", "20 Remove Heading Numbers.zsh", "30 Table of Contents.zsh"])
+            #expect(copied.map(\.lastPathComponent) == ["10 Number Headings.zsh", "20 Remove Heading Numbers.zsh", "30 Table of Contents.zsh", "40 Demote Headings.zsh", "50 Promote Headings.zsh"])
             #expect(copied.allSatisfy { FileManager.default.isExecutableFile(atPath: $0.path) })
             #expect(try ScriptLibrary.copyScripts(from: source, to: folder).isEmpty)
         }
@@ -273,6 +273,56 @@ struct BuiltInScriptsTests {
         #expect(fenced == "```\n# 1 Code\n```\n# Real\n")
     }
 
+    @Test func demotesAndPromotesHeadings() async throws {
+        let (exit, demoted, _) = try await run("Demote Headings", document)
+        #expect(exit == .exited(0))
+        #expect(demoted == """
+        ## Project Plan
+
+        Intro with a # sign.
+
+        ### 4 Goals
+
+        ```plantuml
+        ## Not a heading
+        Alice -> Bob
+        ```
+
+        #### Details: the "fine" print!
+
+        ~~~
+        # Also not a heading
+        ~~~
+
+        ##### Deep
+
+        ### 2.1. Risks
+
+        #### Ünïcode & More ##
+
+        """)
+        let (promotedExit, promoted, _) = try await run("Promote Headings", demoted)
+        #expect(promotedExit == .exited(0))
+        #expect(promoted == document)
+        // Indentation and a closing sequence stay.
+        let (_, indented, _) = try await run("Promote Headings", "  ## Part ##\n#not a heading\n")
+        #expect(indented == "  # Part ##\n#not a heading\n")
+    }
+
+    /// A heading that cannot move stops the script, so the outline stays.
+    @Test func headingsAtTheLimitDoNotMove() async throws {
+        let (exit, output, error) = try await run("Promote Headings", document)
+        #expect(exit == .exited(1))
+        #expect(output.isEmpty)
+        #expect(error == "A heading is at level 1 already, the highest level.\n")
+        let (deepExit, _, deepError) = try await run("Demote Headings", "## Part\n\n###### Deepest\n")
+        #expect(deepExit == .exited(1))
+        #expect(deepError == "A heading is at level 6 already, the lowest level.\n")
+        let (fencedExit, fenced, _) = try await run("Promote Headings", "```\n# Code\n```\n## Real\n")
+        #expect(fencedExit == .exited(0))
+        #expect(fenced == "```\n# Code\n```\n# Real\n")
+    }
+
     @Test func addsATableOfContentsAfterTheTitle() async throws {
         let (exit, output, _) = try await run("Table of Contents", document)
         #expect(exit == .exited(0))
@@ -311,11 +361,13 @@ struct BuiltInScriptsTests {
             #expect(removed == front + "\n## A\n")
             let (_, contents, _) = try await run("Table of Contents", front + "\n## A\n")
             #expect(contents == front + "\n* [A](#a)\n\n## A\n")
+            let (_, promoted, _) = try await run("Promote Headings", front + "\n## A\n")
+            #expect(promoted == front + "\n# A\n")
         }
     }
 
     @Test func builtInScriptsRefuseDiagramFiles() async throws {
-        for title in ["Number Headings", "Remove Heading Numbers", "Table of Contents"] {
+        for title in ["Number Headings", "Remove Heading Numbers", "Table of Contents", "Demote Headings", "Promote Headings"] {
             let (exit, output, error) = try await run(title, "@startuml\n@enduml\n", kind: "plantuml")
             #expect(exit == .exited(1))
             #expect(output.isEmpty)

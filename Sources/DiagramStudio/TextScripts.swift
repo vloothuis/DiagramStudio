@@ -155,6 +155,8 @@ enum BuiltInScriptTitle {
         case "Number Headings": String(localized: "Number Headings") // Not localised: the case is the file name
         case "Remove Heading Numbers": String(localized: "Remove Heading Numbers") // Not localised: the case is the file name
         case "Table of Contents": String(localized: "Table of Contents") // Not localised: the case is the file name
+        case "Demote Headings": String(localized: "Demote Headings") // Not localised: the case is the file name
+        case "Promote Headings": String(localized: "Promote Headings") // Not localised: the case is the file name
         default: title
         }
     }

@@ -104,7 +104,7 @@ def walk(items, prefix=""):
         walk(item.get("items", []), prefix + item["title"] + "/")
 menu = next(m for m in json.load(sys.stdin) if m["title"] == "Scripts")
 walk(menu["items"])')"
-for item in "$folder_name/Upper" "$folder_name/Slow" "Number Headings" "Remove Heading Numbers" "Table of Contents" "Open Scripts Folder" "Copy Built-in Scripts to Folder"; do
+for item in "$folder_name/Upper" "$folder_name/Slow" "Number Headings" "Remove Heading Numbers" "Table of Contents" "Demote Headings" "Promote Headings" "Open Scripts Folder" "Copy Built-in Scripts to Folder"; do
   grep -qxF "$item" <<<"$items" || fail "the Scripts menu has no item $item: $items"
 done
 # Whether the items are enabled is not checked: SwiftUI enables them for the
