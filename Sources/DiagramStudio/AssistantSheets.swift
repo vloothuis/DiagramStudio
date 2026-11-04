@@ -337,6 +337,7 @@ struct PlanPanel: View {
             }
             HStack {
                 TextField("Add a point", text: $newPoint)
+                    .accessibilityLabel("Add a point")
                     .onSubmit(addPoint)
                 Button("Add", action: addPoint).disabled(newPoint.trimmingCharacters(in: .whitespaces).isEmpty)
             }

@@ -190,14 +190,22 @@ enum LineDiff {
             while i < x.count || j < y.count {
                 if i < x.count, j < y.count, x[i] == y[j] {
                     result.append((.kept, x[i])); i += 1; j += 1
-                } else if j < y.count, i == x.count || table[i][j + 1] >= table[i + 1][j] {
-                    result.append((.added, y[j])); j += 1
-                } else {
+                } else if i < x.count, j == y.count || table[i + 1][j] >= table[i][j + 1] {
+                    // Removed lines come before the lines that replace them.
                     result.append((.removed, x[i])); i += 1
+                } else {
+                    result.append((.added, y[j])); j += 1
                 }
             }
         }
         result += a[(a.count - suffix)...].map { (.kept, $0) }
         return result.enumerated().map { Line(id: $0.offset, kind: $0.element.0, text: $0.element.1) }
+    }
+
+    /// The new text with the line breaks that ended the old text, because
+    /// a model answer loses them.
+    static func keepingEnding(of old: String, _ new: String) -> String {
+        let ending = old.reversed().prefix { $0 == "\n" || $0 == "\r" }
+        return new.trimmingCharacters(in: .newlines) + String(ending.reversed())
     }
 }
