@@ -229,7 +229,7 @@ final class AssistantService: ObservableObject {
         case .appleOnDevice:
             return AppleOnDeviceProvider()
         case .localServer:
-            return OpenAICompatibleProvider(baseURL: try checkedAddress(for: kind), model: model(for: kind), apiKey: nil, http: http)
+            return OpenAICompatibleProvider(baseURL: try checkedAddress(for: kind), model: model(for: kind), apiKey: nil, sendsReasoningEffort: true, http: http)
         case .openAICompatible:
             guard let key = secrets.key(for: kind.rawValue) else { throw AssistantError.missingKey }
             return OpenAICompatibleProvider(baseURL: try checkedAddress(for: kind), model: model(for: kind), apiKey: key, http: http)

@@ -11,6 +11,11 @@ struct OpenAICompatibleProvider: AssistantProvider {
     var baseURL: URL
     var model: String
     var apiKey: String?
+    /// Whether requests carry `reasoning_effort`. Local servers such as
+    /// Ollama read it: without it, a thinking model such as Gemma 4 thinks
+    /// first and takes ten times as long. Cloud services leave it out,
+    /// because models that do not reason refuse it there.
+    var sendsReasoningEffort = false
     var http = AssistantHTTP()
 
     private var headers: [String: String] {
@@ -23,8 +28,21 @@ struct OpenAICompatibleProvider: AssistantProvider {
         var messages: [[String: Any]] = []
         if !request.instructions.isEmpty { messages.append(["role": "system", "content": request.instructions]) }
         messages += request.messages.map { ["role": $0.role.rawValue, "content": $0.text] }
-        let body: [String: Any] = ["model": model, "messages": messages, "max_tokens": request.maxTokens, "stream": false]
-        let object = try await http.json(baseURL.appendingPathComponent("chat/completions"), headers: headers, body: body, errorMessage: Self.errorMessage)
+        var body: [String: Any] = ["model": model, "messages": messages, "max_tokens": request.maxTokens, "stream": false]
+        let url = baseURL.appendingPathComponent("chat/completions")
+        let object: [String: Any]
+        if sendsReasoningEffort {
+            body["reasoning_effort"] = Self.reasoningEffort(request.effort)
+            do {
+                object = try await http.json(url, headers: headers, body: body, errorMessage: Self.errorMessage)
+            } catch AssistantError.http(400, let message?) where message.localizedCaseInsensitiveContains("reasoning") {
+                // A server that does not know the setting gets the request without it.
+                body["reasoning_effort"] = nil
+                object = try await http.json(url, headers: headers, body: body, errorMessage: Self.errorMessage)
+            }
+        } else {
+            object = try await http.json(url, headers: headers, body: body, errorMessage: Self.errorMessage)
+        }
         guard let choice = (object["choices"] as? [[String: Any]])?.first,
               let text = (choice["message"] as? [String: Any])?["content"] as? String else { throw AssistantError.unreadable }
         if choice["finish_reason"] as? String == "length" { throw AssistantError.truncated }
@@ -37,6 +55,16 @@ struct OpenAICompatibleProvider: AssistantProvider {
         let object = try await http.json(baseURL.appendingPathComponent("models"), headers: headers, errorMessage: Self.errorMessage)
         let ids = (object["data"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
         return Array(Set(ids)).sorted()
+    }
+
+    /// Low effort turns thinking off: the assistant's quick requests, such
+    /// as a hint or a word, need no reasoning.
+    static func reasoningEffort(_ effort: AssistantRequest.Effort) -> String {
+        switch effort {
+        case .low: "none" // Not localised: API value
+        case .medium: "medium" // Not localised: API value
+        case .high: "high" // Not localised: API value
+        }
     }
 
     /// OpenAI's `{"error": {"message": …}}`, or a bare `{"error": "…"}` as

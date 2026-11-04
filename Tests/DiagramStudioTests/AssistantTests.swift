@@ -97,6 +97,25 @@ struct AssistantProviderTests {
         let provider = OpenAICompatibleProvider(baseURL: URL(string: "https://\(host)/v1")!, model: "llama", apiKey: nil, http: AssistantStub.http())
         #expect(try await provider.complete(request).text == "OK")
         #expect(AssistantStub.requests(to: host).first?.headers["Authorization"] == nil)
+        #expect(AssistantStub.requests(to: host).first?.body?["reasoning_effort"] == nil)
+    }
+
+    @Test func turnsThinkingOffOnALocalServer() async throws {
+        let host = AssistantStub.host("local-effort")
+        AssistantStub.set("https://\(host)/v1/chat/completions", json: ["choices": [["message": ["content": "OK"]]]])
+        let provider = OpenAICompatibleProvider(baseURL: URL(string: "https://\(host)/v1")!, model: "gemma4:12b", apiKey: nil,
+                                                sendsReasoningEffort: true, http: AssistantStub.http())
+        _ = try await provider.complete(request)
+        var high = request
+        high.effort = .high
+        _ = try await provider.complete(high)
+        #expect(AssistantStub.requests(to: host).map { $0.body?["reasoning_effort"] as? String } == ["none", "high"])
+
+        // A server that refuses the setting gets the request again without it.
+        AssistantStub.set("https://\(host)/v1/chat/completions", status: 400, json: ["error": ["message": "unknown field reasoning_effort"]])
+        await #expect(throws: AssistantError.self) { try await provider.complete(request) }
+        let last = AssistantStub.requests(to: host).suffix(2).map { $0.body?["reasoning_effort"] as? String }
+        #expect(last == ["none", nil])
     }
 
     @Test func readsOpenAIErrorsAndLimits() async throws {
@@ -307,5 +326,25 @@ struct AssistantServiceTests {
         #expect(prompt.question == nil)
         // An answer without a question does nothing.
         prompt.answer(false)
+    }
+}
+
+/// Talks to a real local server, only when `DIAGRAMSTUDIO_OLLAMA_MODEL`
+/// names a model, such as `gemma4:12b`. `swift test` skips it otherwise.
+struct AssistantOllamaTests {
+    static let model = ProcessInfo.processInfo.environment["DIAGRAMSTUDIO_OLLAMA_MODEL"]
+
+    @Test(.enabled(if: model != nil)) func answersInDutch() async throws {
+        let provider = OpenAICompatibleProvider(baseURL: URL(string: "http://localhost:11434/v1")!, model: Self.model ?? "",
+                                                apiKey: nil, sendsReasoningEffort: true)
+        #expect(try await provider.models().contains(Self.model ?? ""))
+        let started = Date()
+        let reply = try await provider.complete(AssistantRequest(
+            instructions: "Answer with the rewritten sentence only.",
+            prompt: "Herschrijf in eenvoudig Nederlands (B1): 'Indien u wenst gebruik te maken van deze faciliteit, dient u zich voorafgaand te registreren.'"))
+        let seconds = Date().timeIntervalSince(started)
+        print("Ollama \(Self.model ?? ""): \(reply.text) (\(reply.outputTokens ?? 0) tokens, \(String(format: "%.1f", seconds)) s)") // Not localised: test output
+        #expect(!reply.text.isEmpty)
+        #expect(reply.text.localizedCaseInsensitiveContains("indien") == false)
     }
 }
