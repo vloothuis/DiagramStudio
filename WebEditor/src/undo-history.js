@@ -85,7 +85,7 @@ const commandNames = {
   bold: 'Bold', italic: 'Italic', strikethrough: 'Strikethrough', inlineCode: 'Code', link: 'Link',
   heading: 'Paragraph Style', paragraph: 'Paragraph Style', codeBlock: 'Paragraph Style',
   bulletList: 'List', orderedList: 'List', taskList: 'List', quote: 'Block Quote',
-  horizontalRule: 'Horizontal Line', insertTable: 'Insert Table', insertPlantUML: 'Insert Diagram', insertMermaid: 'Insert Diagram',
+  horizontalRule: 'Horizontal Line', insertTable: 'Insert Table', insertPlantUML: 'Insert Diagram', insertMermaid: 'Insert Diagram', insertDiagram: 'Insert Diagram',
   insertRowAbove: 'Insert Row', insertRowBelow: 'Insert Row', insertColumnLeft: 'Insert Column', insertColumnRight: 'Insert Column',
   deleteRow: 'Delete Row', deleteColumn: 'Delete Column', deleteTable: 'Delete Table',
   moveRowUp: 'Move Row', moveRowDown: 'Move Row', moveColumnLeft: 'Move Column', moveColumnRight: 'Move Column',

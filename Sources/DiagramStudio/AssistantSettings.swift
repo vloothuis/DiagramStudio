@@ -25,6 +25,8 @@ struct AssistantSettings: View {
                     .id(kind)
             }
             Divider()
+            AssistantWritingSettings(service: service)
+            Divider()
             AssistantActivityList(service: service)
         }
         .settingsPane()
@@ -237,6 +239,29 @@ private struct AssistantProviderSettings: View {
     }
 }
 
+/// Ghost text and the Assistant checker.
+private struct AssistantWritingSettings: View {
+    @ObservedObject var service: AssistantService
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Ghost text:", selection: $service.ghostText.mode) {
+                ForEach(GhostTextSettings.Mode.allCases) { Text($0.title).tag($0) }
+            }
+            .fixedSize()
+            Text("Assistant > Suggest Next Words shows a few keywords at the cursor, in grey. With Hint Only, you write the text in your own words.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Toggle("Suggest after a pause at the end of a paragraph", isOn: $service.ghostText.pauses)
+                .disabled(service.ghostText.mode == .off)
+            Toggle("Check Markdown documents with the assistant when saving", isOn: Binding(get: { service.checksOnSave }, set: { service.checksOnSave = $0 }))
+            Text("The Assistant checker finds unclear references, unexplained terms and claims without support. It sends only the paragraphs that changed.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 /// The recent requests: when, to which provider, for what and how much text.
 private struct AssistantActivityList: View {
     @ObservedObject var service: AssistantService
@@ -309,10 +334,12 @@ private struct AssistantActivityRow: View {
 
 extension View {
     /// Shows the consent questions of `prompt` as an alert.
-    func assistantConsent(_ prompt: AssistantConsentPrompt) -> some View {
+    /// A window that shows a sheet passes false while it does, so the
+    /// sheet's own alert asks.
+    func assistantConsent(_ prompt: AssistantConsentPrompt, isActive: Bool = true) -> some View {
         alert(
             Text("Send text to \(prompt.question?.provider ?? "")?"),
-            isPresented: Binding(get: { prompt.question != nil }, set: { if !$0 { prompt.answer(false) } }),
+            isPresented: Binding(get: { isActive && prompt.question != nil }, set: { if !$0 { prompt.answer(false) } }),
             presenting: prompt.question
         ) { _ in
             Button("Allow") { prompt.answer(true) }

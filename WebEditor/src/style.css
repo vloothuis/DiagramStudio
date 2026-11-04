@@ -168,3 +168,16 @@ body.find-bar-open #editor { padding-top: calc(28px + var(--find-bar-height, 0px
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
+
+/* Ghost text of the assistant: a hint at the cursor that is not part of
+   the document. See assistant.js. */
+.ProseMirror .ghost-text {
+  color: inherit;
+  opacity: 0.45;
+  font-style: italic;
+  pointer-events: none;
+  user-select: none;
+}
+.ProseMirror .ghost-text::before {
+  content: ' ';
+}

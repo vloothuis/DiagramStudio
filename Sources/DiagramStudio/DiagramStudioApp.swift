@@ -184,6 +184,40 @@ private struct TableMenu: View {
     }
 }
 
+/// The Assistant menu, after the Scripts menu. Its commands propose; see
+/// `AssistantSession`.
+private struct AssistantMenu: View {
+    @FocusedValue(\.documentActions) private var actions
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        let assistant = actions?.assistant ?? AssistantActions()
+        Button(AssistantFeature.fixDiagram.title, systemImage: "wrench.and.screwdriver") { assistant.suggestFix() }
+            .disabled(!assistant.canSuggestFix)
+        Button("Diagram from Description\u{2026}", systemImage: "rectangle.connected.to.line.below") { assistant.describeDiagram(false) }
+            .disabled(!assistant.canDescribe)
+        Button("Diagram from Selection\u{2026}") { assistant.describeDiagram(true) }
+            .disabled(!assistant.canWrite)
+        Divider()
+        Button("Suggest Words\u{2026}", systemImage: "character.book.closed") { assistant.suggestWords() }
+            .keyboardShortcut("w", modifiers: [.command, .control])
+            .disabled(!assistant.canWrite)
+        Button("Help with Sentence\u{2026}", systemImage: "text.bubble") { assistant.helpWithSentence() }
+            .keyboardShortcut("h", modifiers: [.command, .control])
+            .disabled(!assistant.canWrite)
+        Button("Suggest Next Words", systemImage: "text.append") { assistant.suggestNextWords() }
+            .keyboardShortcut(.escape, modifiers: .option)
+            .disabled(!assistant.canSuggestNextWords)
+        Divider()
+        Button("Check Document with Assistant", systemImage: "text.magnifyingglass") { assistant.runChecker() }
+            .disabled(!assistant.canCheck)
+        Button("Show Plan", systemImage: "list.bullet.clipboard") { assistant.showPlan() }
+            .disabled(actions?.isMarkdownDocument != true)
+        Divider()
+        Button("Assistant Settings\u{2026}") { SettingsNavigation.shared.showAssistant { openSettings() } }
+    }
+}
+
 /// SwiftUI creates an untitled document at launch before it opens the files
 /// the app was launched with from Finder or `open`, and before the system
 /// restores the windows of the last run. This closes that document again when
@@ -282,6 +316,7 @@ struct DiagramStudioApp: App {
             }
             CommandMenu("Table") { TableMenu() }
             CommandMenu("Scripts") { ScriptsMenu() }
+            CommandMenu("Assistant") { AssistantMenu() }
         }
         // Its tabs remember the last one; see SettingsView.
         Settings {

@@ -58,6 +58,7 @@ import { createTableSource } from './table-source.js'
 import { createFrontMatterSource, frontMatter, inFrontMatter } from './front-matter.js'
 import { tableStrings, watchTableControls } from './table-controls.js'
 import { markdownScriptChange, markdownScriptInput, sourceScriptChange, sourceScriptInput } from './script-text.js'
+import { ghostInsertText, ghostTextInput, ghostTextKey, ghostTextPlugin, proseContext, proseReplacement, sourceContext, sourceReplacement } from './assistant.js'
 import { adjacentFinding, documentRanges, findingsKey, findingsPlugin, keepSourceFindings, proseFindings, proseFixTransaction, proseRevealTransaction, removeSourceFindings, revealedFindingField, revealedFindingPlugin, revealedKey, revealScroll, setSourceFindings, sourceFindings, sourceFindingsField, sourceFixSpec, sourceRevealSpec, textRanges } from './findings.js'
 
 let crepe
@@ -392,6 +393,46 @@ function initializeSourceEditor() {
       if (focus) sourceEditor.focus()
       return true
     },
+    // The assistant: the line around the selection, with its offsets.
+    // See assistant.js and AssistantSession.swift.
+    assistantSelection() {
+      if (!sourceEditor) return null
+      const { from, to, empty } = sourceEditor.state.selection.main
+      return { context: sourceContext(sourceEditor.state, from, to), isEmpty: empty, markdown: '' }
+    },
+    assistantReplace(expected, replacement, name) {
+      if (!sourceEditor || sourceIsReadOnly()) return false
+      const { from, to } = sourceEditor.state.selection.main
+      const spec = sourceReplacement(sourceEditor.state, from, to, expected, replacement)
+      if (!spec) return false
+      sourceEditor.dispatch({ ...spec, annotations: [isolateHistory.of('full'), sourceChangeName.of(name)], userEvent: 'input.assistant' })
+      sourceEditor.focus()
+      return true
+    },
+    findingContext(id) {
+      if (!sourceEditor) return null
+      const finding = sourceFindings(sourceEditor.state).find(item => item.id === id)
+      return finding ? sourceContext(sourceEditor.state, finding.from, finding.to) : null
+    },
+    replaceAtFinding(id, expected, replacement, name) {
+      if (!sourceEditor || sourceIsReadOnly()) return false
+      const finding = sourceFindings(sourceEditor.state).find(item => item.id === id)
+      const spec = finding && sourceReplacement(sourceEditor.state, finding.from, finding.to, expected, replacement)
+      if (!spec) return false
+      sourceEditor.dispatch({ ...spec, annotations: [isolateHistory.of('full'), sourceChangeName.of(name)], userEvent: 'input.assistant' })
+      return true
+    },
+    // Suggest Fix: replaces the whole text when it is still `expected`, as
+    // one undo step called `name`. Returns `changed`, `unchanged` or
+    // `documentChanged`.
+    replaceText(expected, text, name) {
+      if (!sourceEditor || sourceIsReadOnly()) return 'documentChanged'
+      const current = sourceEditor.state.sliceDoc()
+      if (current !== expected) return 'documentChanged'
+      if (current === text) return 'unchanged'
+      sourceEditor.dispatch({ changes: { from: 0, to: sourceEditor.state.doc.length, insert: text }, annotations: [isolateHistory.of('full'), sourceChangeName.of(name)], userEvent: 'input.assistant', scrollIntoView: true })
+      return 'changed'
+    },
     undo() { if (sourceEditor) undo(sourceEditor) },
     redo() { if (sourceEditor) redo(sourceEditor) },
     // A script from the Scripts menu reads the selection, or the whole
@@ -508,6 +549,38 @@ let changedByHistory = false
 // meanwhile, and whether the app replaces the text, as it does when the file
 // changed on disk; see beginScript.
 let markdownScriptRun = null
+// Ghost text of the assistant: Off, Hint (shown only) or Tab (Tab accepts
+// it), whether a pause at the end of a paragraph asks for it, and the
+// request that waits for an answer. See assistant.js.
+let ghostTextMode = 'off'
+let ghostTextPauses = false
+let ghostTextRequest = null
+let ghostTextRequestID = 0
+
+// Starts a request for ghost text at the cursor, or returns null where
+// there is none to give, as in a code block.
+function beginGhostText(view) {
+  if (ghostTextMode === 'off' || markdownScriptRun) return null
+  const input = ghostTextInput(view.state)
+  if (!input || !input.before.trim()) return null
+  ghostTextRequestID += 1
+  ghostTextRequest = { id: ghostTextRequestID, doc: view.state.doc, head: view.state.selection.head }
+  return { id: ghostTextRequestID, ...input }
+}
+
+const ghostText = () => ghostTextPlugin({
+  mode: () => ghostTextMode,
+  pauses: () => ghostTextPauses,
+  onPause: (view) => {
+    const request = beginGhostText(view)
+    if (request) notify('ghostTextRequest', request)
+  },
+  accept: (view, value) => {
+    pendingChangeName.set('Accept Suggestion')
+    const text = ghostInsertText(view.state, value.text)
+    view.dispatch(closeHistory(view.state.tr.insertText(text, value.position).setMeta(ghostTextKey, null)).scrollIntoView())
+  },
+})
 // The Markdown that the checkers of Scripts > Checkers read last, with the
 // revision of the document it came from, and whether the app has given the
 // editor its text yet. See findings.js.
@@ -1200,7 +1273,7 @@ async function initialize() {
   crepe.editor.use((ctx) => async () => {
     await ctx.wait(SchemaReady)
     // WebKit handles the other Emacs-style keys of Cocoa text, such as ⌃T and ⌃O.
-    ctx.update(prosePluginsCtx, plugins => [scriptLockPlugin(), findingsPlugin(), revealedFindingPlugin(), markdownUndoPlugin(), typingStylePlugin(), ...diagramBlockPlugins(isDiagramBlock), proseKeymap({ ...proseMirrorKillBindings(killRing), ...tableKeys, 'Mod-e': () => useSelectionForFind(markdownFinder) }), markdownSearch(), ...plugins, new Plugin({
+    ctx.update(prosePluginsCtx, plugins => [scriptLockPlugin(), ghostText(), findingsPlugin(), revealedFindingPlugin(), markdownUndoPlugin(), typingStylePlugin(), ...diagramBlockPlugins(isDiagramBlock), proseKeymap({ ...proseMirrorKillBindings(killRing), ...tableKeys, 'Mod-e': () => useSelectionForFind(markdownFinder) }), markdownSearch(), ...plugins, new Plugin({
       view: () => ({
         update: (view, previous) => {
           reportFormattingState(ctx)
@@ -1548,6 +1621,86 @@ async function initialize() {
         return 'changed'
       })
     },
+    // The assistant: the paragraph around the selection, with the
+    // selection's offsets in it, or null outside a paragraph. `markdown`
+    // is the selection as Markdown, as a script reads it, for Diagram from
+    // Selection; it is empty without a selection. See AssistantSession.swift.
+    assistantSelection() {
+      return crepe.editor.action((ctx) => {
+        const { state } = ctx.get(editorViewCtx)
+        const { from, to, empty } = state.selection
+        const input = markdownScriptInput(state, ctx.get(serializerCtx), markdown)
+        return { context: proseContext(state.doc, from, to), isEmpty: empty, markdown: input.isSelection ? input.text : '' }
+      })
+    },
+    // Replaces `expected` in the paragraph of the selection, as one undo
+    // step called `name`. Returns false when the paragraph no longer has it.
+    assistantReplace(expected, replacement, name) {
+      if (markdownScriptRun) return false
+      return crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        const { from, to } = view.state.selection
+        const transaction = proseReplacement(view.state, from, to, expected, replacement)
+        if (!transaction) return false
+        pendingChangeName.set(name)
+        view.dispatch(closeHistory(transaction))
+        view.focus()
+        return true
+      })
+    },
+    // The paragraph around a finding, with the finding's offsets in it.
+    findingContext(id) {
+      return crepe.editor.action((ctx) => {
+        const { state } = ctx.get(editorViewCtx)
+        const finding = proseFindings(state).find(item => item.id === id)
+        return finding ? proseContext(state.doc, finding.from, finding.to) : null
+      })
+    },
+    // Replaces `expected`, such as the sentence of a finding, in the
+    // finding's paragraph, as one undo step called `name`.
+    replaceAtFinding(id, expected, replacement, name) {
+      if (markdownScriptRun) return false
+      return crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        const finding = proseFindings(view.state).find(item => item.id === id)
+        const transaction = finding && proseReplacement(view.state, finding.from, finding.to, expected, replacement)
+        if (!transaction) return false
+        pendingChangeName.set(name)
+        view.dispatch(closeHistory(transaction))
+        return true
+      })
+    },
+    // Ghost text: the mode ('off', 'hint' or 'tab') and whether a pause
+    // asks for it.
+    setGhostText(mode, pauses) {
+      ghostTextMode = ['off', 'hint', 'tab'].includes(mode) ? mode : 'off'
+      ghostTextPauses = Boolean(pauses)
+      if (ghostTextMode === 'off') {
+        crepe.editor.action((ctx) => {
+          const view = ctx.get(editorViewCtx)
+          if (ghostTextKey.getState(view.state)) view.dispatch(view.state.tr.setMeta(ghostTextKey, null).setMeta('addToHistory', false))
+        })
+      }
+      return true
+    },
+    // Assistant > Suggest Next Words: the text around the cursor for a
+    // request, or null where ghost text cannot show.
+    requestGhostText() {
+      return crepe.editor.action(ctx => beginGhostText(ctx.get(editorViewCtx)))
+    },
+    // Shows the answer of a request at the cursor, unless the document or
+    // the cursor changed since the request. Returns whether it shows.
+    showGhostText(id, text) {
+      return crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        const request = ghostTextRequest
+        if (!request || request.id !== id || typeof text !== 'string' || !text.trim()) return false
+        ghostTextRequest = null
+        if (!view.state.doc.eq(request.doc) || view.state.selection.head !== request.head || !view.state.selection.empty) return false
+        view.dispatch(view.state.tr.setMeta(ghostTextKey, { position: request.head, text: text.trim() }).setMeta('addToHistory', false))
+        return true
+      })
+    },
     command(name, payload = '') {
       crepe.editor.action((ctx) => {
         const commands = ctx.get(commandsCtx)
@@ -1585,6 +1738,19 @@ async function initialize() {
           case 'quote': commands.call(wrapInBlockTypeCommand.key, { nodeType: node(blockquoteSchema) }); break
           case 'horizontalRule': commands.call(addBlockTypeCommand.key, { nodeType: node(hrSchema) }); break
           case 'insertTable': insertTable(payload)(view.state, view.dispatch); break
+          case 'insertDiagram': {
+            // A diagram from the assistant, after the selection.
+            let diagram = null
+            try { diagram = JSON.parse(payload) } catch { break }
+            if (typeof diagram?.source !== 'string' || !['mermaid', 'plantuml'].includes(diagram.language)) break
+            // It goes after the top-level block that ends the selection.
+            const $end = view.state.doc.resolve(view.state.selection.to)
+            const position = $end.depth > 0 ? $end.after(1) : $end.pos
+            const codeBlock = node(codeBlockSchema).create({ language: diagram.language }, diagram.source ? view.state.schema.text(diagram.source) : null)
+            const tr = view.state.tr.insert(position, codeBlock)
+            view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(position + 1))).scrollIntoView())
+            break
+          }
           case 'insertPlantUML':
           case 'insertMermaid': {
             const isMermaid = name === 'insertMermaid'

@@ -47,6 +47,7 @@ struct ContentView: View {
     /// Runs the scripts of the Scripts menu on this window's document.
     @StateObject private var scriptSession = ScriptSession()
     @StateObject private var checkerSession = CheckerSession()
+    @StateObject private var assistant = AssistantSession()
     @State private var printer = DocumentPrinter()
     @State private var printError: String?
     @State private var sharer = DiagramSharer()
@@ -64,6 +65,7 @@ struct ContentView: View {
     @State private var sourceReveal: SourceReveal?
     /// The window's appearance. Diagrams render dark in a dark window.
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openSettings) private var openSettings
     // The display settings in System Settings > Accessibility.
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     @AppStorage(EditorTextSize.key) private var editorTextSize = 1.0
@@ -166,10 +168,12 @@ struct ContentView: View {
                         guard model.focusedDiagramID == index else { return }
                         revealSource(of: hits, in: source, renderer: renderer, textID: index, focus: true)
                     },
-                    onError: { markdownEditorError = $0 }, onReady: {}, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) },
-                    onWebView: { [scriptSession, checkerSession] in
+                    onGhostTextRequest: { [assistant] id, before, after in assistant.answerGhostText(id: id, before: before, after: after) },
+                    onError: { markdownEditorError = $0 }, onReady: { [assistant] in assistant.applyGhostText() }, renderDiagram: { [model] source, renderer in try await model.renderEmbeddedDiagram(source, renderer: renderer) },
+                    onWebView: { [scriptSession, checkerSession, assistant] in
                         scriptSession.editor = $0
                         checkerSession.editor = $0
+                        assistant.editor = $0
                     })
                     // The editor stays, hidden, under an expanded diagram.
                     .accessibilityHidden(expandedDiagram != nil)
@@ -190,9 +194,10 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     paneHeader(String(localized: "Source"), detail: model.fileURL?.lastPathComponent ?? String(localized: "Untitled") + (model.document.kind == .mermaid ? ".mmd" : ".puml"))
                     SourceCodeEditor(text: model.source, historyID: model.historyID, language: model.selectedRenderer, diagnostic: model.sourceDiagnostic, viewState: editorViewState, onViewState: { editorViewState = $0 }, textScale: editorTextSize,
-                                     reveal: sourceReveal, onWebView: { [scriptSession, checkerSession] in
+                                     reveal: sourceReveal, onWebView: { [scriptSession, checkerSession, assistant] in
                         scriptSession.editor = $0
                         checkerSession.editor = $0
+                        assistant.editor = $0
                     }) { text, isUndoOrRedo in
                         model.editSource(text, isUndoOrRedo: isUndoOrRedo)
                     }
@@ -210,7 +215,13 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     previewHeader
                     if let error = model.error {
-                        ContentUnavailableView("Preview unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
+                        ContentUnavailableView {
+                            Label("Preview unavailable", systemImage: "exclamationmark.triangle")
+                        } description: {
+                            Text(error)
+                        } actions: {
+                            suggestFixButton
+                        }
                     } else if !model.svg.isEmpty {
                         SVGPreview(svg: model.svg, description: model.previewDescription?.text ?? String(localized: "Diagram"), zoom: previewZoomBinding, fitScale: $previewFitScale, scroll: $previewScroll, makeDrag: { [model] current in
                             let diagram = model.copyableDiagram
@@ -408,7 +419,31 @@ struct ContentView: View {
             revealFinding: { [checkerSession] direction in Task { await checkerSession.revealFinding(direction) } },
             showsFindings: showsFindings,
             toggleFindings: { toggleFindings() },
-            exportFindingsReport: { [checkerSession] in FindingsReportExporter.run(checkerSession) })
+            exportFindingsReport: { [checkerSession] in FindingsReportExporter.run(checkerSession) },
+            assistant: assistantActions)
+    }
+
+    /// The Assistant menu's commands for this window.
+    private var assistantActions: AssistantActions {
+        let configured = assistant.isConfigured
+        let markdown = model.isMarkdownDocument && markdownEditorError == nil && canFormat
+        return AssistantActions(
+            isConfigured: configured,
+            canSuggestFix: configured && assistant.canSuggestFix,
+            canDescribe: configured,
+            canWrite: configured && markdown,
+            canCheck: configured && model.isMarkdownDocument && !assistant.checkerRunning,
+            canSuggestNextWords: configured && markdown && assistant.offersGhostText,
+            suggestFix: { [assistant] in assistant.suggestFix() },
+            describeDiagram: { [assistant] in assistant.describeDiagram(fromSelection: $0) },
+            suggestWords: { [assistant] in assistant.suggestWords() },
+            helpWithSentence: { [assistant] in assistant.helpWithSentence() },
+            suggestNextWords: { [assistant] in assistant.requestGhostText() },
+            runChecker: { [assistant] in assistant.runChecker() },
+            showPlan: {
+                inspectorTab = .plan
+                isSelectionInspectorPresented = true
+            })
     }
 
     /// Whether the inspector shows the findings panel. A diagram file's
@@ -507,7 +542,18 @@ struct ContentView: View {
             .onDisappear {
                 scriptSession.stop()
                 checkerSession.stop()
+                assistant.stop()
             }
+            .sheet(item: Binding(get: { assistant.sheet }, set: { if $0 == nil { assistant.dismissSheet() } })) { sheet in
+                AssistantSheet(session: assistant, sheet: sheet) { sendMarkdownCommand($0, payload: $1) }
+            }
+            .assistantConsent(assistant.consent, isActive: assistant.sheet == nil)
+            .alert(assistant.failure?.title ?? "", isPresented: Binding(get: { assistant.failure != nil }, set: { if !$0 { assistant.failure = nil } }), presenting: assistant.failure) { failure in
+                if failure.opensSettings {
+                    Button("Assistant Settings…") { SettingsNavigation.shared.showAssistant { openSettings() } }
+                }
+                Button("OK", role: .cancel) { assistant.failure = nil }
+            } message: { Text($0.message) }
             .onChange(of: model.source) { checkerSession.textChanged() }
             // VoiceOver reads the new zoom once a pinch or a run of Zoom In
             // presses has paused. A new value cancels the wait.
@@ -541,11 +587,21 @@ struct ContentView: View {
                 Divider()
                 switch inspectorTab {
                 case .diagram: selectionInspector
-                case .findings: FindingsPanel(session: checkerSession)
+                case .findings: FindingsPanel(session: checkerSession, assistant: assistant)
+                case .plan: PlanPanel(session: assistant)
                 }
             }
         } else {
-            FindingsPanel(session: checkerSession)
+            FindingsPanel(session: checkerSession, assistant: assistant)
+        }
+    }
+
+    /// Suggest Fix beside a render error, when a provider is chosen.
+    @ViewBuilder private var suggestFixButton: some View {
+        if assistant.isConfigured, assistant.canSuggestFix {
+            Button(AssistantFeature.fixDiagram.title, systemImage: "sparkles") { assistant.suggestFix() }
+                .controlSize(.small)
+                .help("Ask the assistant for a fix that renders. You see the changes before they apply.")
         }
     }
 
@@ -556,17 +612,21 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     paneHeader(String(localized: "Diagram Source"), detail: String(localized: "Diagram \(block.id + 1) · \(model.fileURL?.lastPathComponent ?? String(localized: "Markdown"))"))
                     if let markdownDiagramError = model.markdownDiagramError {
-                        Label(markdownDiagramError, systemImage: "exclamationmark.triangle.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.red)
-                            .textSelection(.enabled)
+                        HStack(alignment: .firstTextBaseline) {
+                            Label(markdownDiagramError, systemImage: "exclamationmark.triangle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.red)
+                                .textSelection(.enabled)
+                            Spacer()
+                            suggestFixButton
+                        }
                             .padding(.horizontal, 12).padding(.vertical, 8)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.red.opacity(0.08))
                     }
                     // A script on the document keeps the diagram's code as it is too.
                     SourceCodeEditor(text: model.focusedDiagramCode, textID: block.id, language: block.renderer, diagnostic: model.focusedDiagramDiagnostic, textScale: editorTextSize,
-                                     isReadOnly: scriptSession.running != nil, reveal: sourceReveal) { code, isUndoOrRedo in
+                                     isReadOnly: scriptSession.running != nil, reveal: sourceReveal, onWebView: { [assistant] in assistant.inspectorEditor = $0 }) { code, isUndoOrRedo in
                         model.focusedDiagramCode = code
                         model.focusedDiagramCodeChanged(code, isUndoOrRedo: isUndoOrRedo)
                     }
@@ -597,7 +657,13 @@ struct ContentView: View {
         scriptSession.document = { [model] in (model.fileURL, model.document.kind) }
         checkerSession.window = { hostWindow.window }
         checkerSession.document = { [model] in (model.fileURL, model.document.kind) }
-        model.onSave = { [checkerSession] in checkerSession.documentSaved() }
+        model.onSave = { [checkerSession, assistant] in
+            checkerSession.documentSaved()
+            assistant.documentSaved()
+        }
+        assistant.window = { hostWindow.window }
+        assistant.model = model
+        assistant.checkerSession = checkerSession
         checkerSession.documentOpened()
         // Web editors keep their own undo history, so edits mark the document
         // as edited directly instead of through the window's undo manager.

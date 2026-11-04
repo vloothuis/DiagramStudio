@@ -81,6 +81,12 @@ final class SettingsNavigation: ObservableObject {
         open()
     }
 
+    /// Chooses the Assistant tab and opens Settings with `open`.
+    func showAssistant(open: () -> Void) {
+        tab = .assistant
+        open()
+    }
+
     /// The selection that waits for the Checks tab, once.
     func takeChecksRequest() -> ChecksSelection? {
         defer { checksRequest = nil }

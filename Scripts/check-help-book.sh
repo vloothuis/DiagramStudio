@@ -19,6 +19,7 @@ topics=(
   "find.html find"
   "scripts.html scripts"
   "checks.html checks"
+  "assistant.html assistant-features"
   "renderers.html renderers"
   "export.html export"
   "copy-drag.html copy-drag"

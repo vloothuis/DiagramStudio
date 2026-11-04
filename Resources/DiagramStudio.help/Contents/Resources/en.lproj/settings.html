@@ -67,7 +67,7 @@
 <p>The settings show how much disk space the drawn diagrams use. Click <span class="menu">Clear Cache</span> to remove them. The app draws them again when it needs them.</p>
 
 <h2><a name="assistant"></a>Assistant</h2>
-<p>The assistant uses a language model, a program that writes text, to help with diagrams and writing. It is off until you choose a provider in <span class="menu">Settings &gt; Assistant</span>. It proposes changes and never changes a document without you.</p>
+<p>The assistant uses a language model, a program that writes text, to help with diagrams and writing. It is off until you choose a provider in <span class="menu">Settings &gt; Assistant</span>. It proposes changes and never changes a document without you. See <a href="assistant.html">Get help from the assistant</a>.</p>
 <ul>
 <li><span class="menu">Apple on-device model</span>: runs on your Mac, so your text stays there. It needs macOS 26 with Apple Intelligence on.</li>
 <li><span class="menu">Local server</span>: a program on your Mac that runs models, such as Ollama or LM Studio. Enter its address, such as <code>http://localhost:11434/v1</code>, and a model. Your text stays on your Mac.</li>
@@ -76,6 +76,7 @@
 </ul>
 <p>An API key is a password for a service. The app keeps it in your Keychain. Click <span class="menu">Load Models</span> to list the models of the provider, and <span class="menu">Test</span> to send a short request without your text.</p>
 <p>Before the first request to a service on the internet, the app asks whether it may send text there. It sends only the text that a request needs. To take back your permission, click <span class="menu">Withdraw</span>. <span class="menu">Activity</span> lists the requests since the app started: when, to which provider, and how much text. It does not keep the text.</p>
+<p>Below the provider, choose how <a href="assistant.html#ghost-text">ghost text</a> works, and whether saving a Markdown document runs the <a href="assistant.html#checker">Assistant checker</a>.</p>
 
 <h2><a name="toolbar"></a>Change the toolbar</h2>
 <p>Choose <span class="menu">View &gt; Customize Toolbar</span>, or Control-click the toolbar. Then drag items into the toolbar or out of it. You can also show the items as icons, as text, or both.</p>

@@ -309,9 +309,9 @@ for (const component of config.components) {
 
 // The diagram themes are the app's own, built by Scripts/theme-mockups, and
 // so are the scripts and checkers of the Scripts menu, the built-in Vale
-// style with Vale's output template and sandbox profile, and the sandbox
-// profile of the native PlantUML engine.
-const isOwn = (file) => file.startsWith('Themes/') || file.startsWith('Scripts/') || file.startsWith('Vale/') || file === 'PlantUMLNative/plantuml-native.sb'
+// style with Vale's output template and sandbox profile, the assistant's
+// prompts, and the sandbox profile of the native PlantUML engine.
+const isOwn = (file) => file.startsWith('Themes/') || file.startsWith('Scripts/') || file.startsWith('Vale/') || file.startsWith('Assistant/') || file === 'PlantUMLNative/plantuml-native.sb'
 for (const file of shipped.filter((file) => !covered.has(file) && !isOwn(file))) {
   errors.push(`${file} has no known source. Add it to notices/build.js or to a component in notices/components.json.`)
 }
