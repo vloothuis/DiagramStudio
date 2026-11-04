@@ -47,6 +47,8 @@ When a diagram fails, the error view gets a **Suggest Fix** button: below the pr
 2. The app renders the answer. When it still fails, the app sends the new error back, up to three times in all.
 3. The app shows the change as a diff next to the rendered result. The user accepts or discards it.
 
+The app renders answers without the document's folder (`renderCandidate`), so an answer cannot include local files and a render error cannot carry their text back to the model. A diagram that needs its includes to render cannot be fixed this way.
+
 A failed fix says so and changes nothing. An answer that is the same code as the failing diagram is no fix. Accept replaces the code in the editor as one undo step, "Suggest Fix", and only when the code is still what the assistant read. In a Markdown document this works for the diagram that the inspector shows.
 
 ### 2. Help with check findings

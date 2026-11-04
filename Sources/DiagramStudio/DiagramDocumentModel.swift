@@ -406,6 +406,17 @@ final class DiagramDocumentModel: ObservableObject {
         return try result.get()
     }
 
+    /// Renders a diagram from the assistant, without the document's folder,
+    /// so an answer cannot include local files and a render error cannot
+    /// carry their text back to the model.
+    func renderCandidate(_ source: String, renderer id: String) async throws -> String {
+        guard let renderer = registry.renderer(for: id) else {
+            throw RendererError.renderFailed(String(localized: "The requested diagram renderer is not available."))
+        }
+        let input = RenderInput(renderer: renderer.id, source: source, folder: nil, appearance: diagramAppearance, theme: diagramTheme)
+        return try await sharedRender(input, with: renderer).get()
+    }
+
     /// Waits until the pending render and diagram search have finished. Used by tests.
     func waitForRender() async {
         await markdownParseTask?.value
