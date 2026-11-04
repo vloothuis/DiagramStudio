@@ -282,7 +282,7 @@ final class AssistantSession: ObservableObject {
             let values = ["engine": engine.name, "fence": engine.fence, "error": input.error, "source": input.source]
             let first = try AssistantPrompts.request("fix-diagram", values, language: nil, maxTokens: 6_000)
             let loop = AssistantDiagramLoop(send: { try await self.send($0, for: .fixDiagram) },
-                                            render: { try await model.renderEmbeddedDiagram($0, renderer: input.renderer) },
+                                            render: { try await model.renderCandidate($0, renderer: input.renderer) },
                                             progress: { self.progress = $0 > 1 ? String(localized: "Try \($0) of 3") : nil })
             let result = try await loop.run(first, original: input.source) { error in
                 guard let retry = try AssistantPrompts.sections("fix-diagram", ["error": error])["retry"] else { throw AssistantPrompts.Failure.missingPrompt("fix-diagram") }
@@ -343,7 +343,7 @@ final class AssistantSession: ObservableObject {
             let values = ["engine": engine.name, "engineRule": rule, "description": description]
             let first = try AssistantPrompts.request("describe-diagram", values, language: AssistantPrompts.Language.of(description), maxTokens: 6_000)
             let loop = AssistantDiagramLoop(send: { try await self.send($0, for: .diagramFromDescription) },
-                                            render: { try await model.renderEmbeddedDiagram($0, renderer: draft.renderer) },
+                                            render: { try await model.renderCandidate($0, renderer: draft.renderer) },
                                             progress: { self.progress = $0 > 1 ? String(localized: "Try \($0) of 3") : nil })
             let result = try await loop.run(first) { error in
                 guard let retry = try AssistantPrompts.sections("describe-diagram", ["error": error])["retry"] else { throw AssistantPrompts.Failure.missingPrompt("describe-diagram") }
