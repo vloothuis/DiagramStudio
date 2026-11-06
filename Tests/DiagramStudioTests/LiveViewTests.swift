@@ -103,6 +103,19 @@ struct LiveViewTests {
         #expect(backend.share.published.count == 1)
     }
 
+    @Test func changesBeforeStartAreNotPublished() async {
+        let backend = FakeBackend()
+        let live = session(backend)
+        live.server = "https://tincan.test"
+        live.update(title: "Flow", svg: "<svg>old</svg>")
+        live.start(title: "Flow", svg: "<svg>new</svg>")
+        await waitUntil { live.isSharing }
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(backend.share.published.isEmpty)
+        #expect(backend.snapshots?.value.svg == "<svg>new</svg>")
+        live.stop()
+    }
+
     @Test func linksTheMacFirst() async {
         let backend = FakeBackend()
         backend.linkFirst = true

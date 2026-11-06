@@ -140,6 +140,8 @@ final class LiveViewSession: ObservableObject {
         defaults.set(server, forKey: LiveView.serverDefaultsKey)
         self.server = server
         snapshots.set(LiveViewSnapshot(title: title, svg: svg, revision: 0))
+        // A change reported before now is older than this diagram.
+        pending = nil
         state = .starting
         startTask = Task { [weak self, snapshots] in
             do {

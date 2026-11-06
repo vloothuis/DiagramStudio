@@ -24,7 +24,8 @@ function setStatus(text, kind = "") {
 
 function show(snapshot) {
   if (!snapshot || typeof snapshot.svg !== "string") return;
-  if (snapshot.revision <= shown.revision && shown.url) return;
+  // The first call and the first update can bring the same or an older revision.
+  if (snapshot.revision <= shown.revision) return;
   const name = snapshot.title || "Untitled diagram";
   title.textContent = name;
   document.title = `${name} · Diagram Studio live view`;
