@@ -161,6 +161,18 @@ private struct ShareMenu: View {
     }
 }
 
+/// File > Share Live View shows the window's diagram in web browsers through a
+/// Tin Can link. It is checked while the window shares. See `LiveView`.
+private struct LiveViewButton: View {
+    @FocusedValue(\.documentActions) private var actions
+
+    var body: some View {
+        Button(actions?.isSharingLiveView == true ? "Live View Shared…" : "Share Live View…",
+               systemImage: "dot.radiowaves.left.and.right") { actions?.showLiveView() }
+            .disabled(actions?.canShareLiveView != true)
+    }
+}
+
 /// Diagram > Return to Markdown Document closes the inspector of the active
 /// window. ⌥⌘I is the shortcut that hides the inspector in Apple's apps.
 private struct ReturnToDocumentButton: View {
@@ -308,6 +320,7 @@ struct DiagramStudioApp: App {
             CommandGroup(replacing: .importExport) {
                 ExportMenu()
                 ShareMenu()
+                if LiveView.isAvailable { LiveViewButton() }
             }
             CommandMenu("Diagram") {
                 RendererMenu()

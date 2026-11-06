@@ -48,6 +48,7 @@ struct ContentView: View {
     @StateObject private var scriptSession = ScriptSession()
     @StateObject private var checkerSession = CheckerSession()
     @StateObject private var assistant = AssistantSession()
+    @StateObject private var liveView = LiveViewSession()
     @State private var printer = DocumentPrinter()
     @State private var printError: String?
     @State private var sharer = DiagramSharer()
@@ -420,7 +421,20 @@ struct ContentView: View {
             showsFindings: showsFindings,
             toggleFindings: { toggleFindings() },
             exportFindingsReport: { [checkerSession] in FindingsReportExporter.run(checkerSession) },
-            assistant: assistantActions)
+            assistant: assistantActions,
+            canShareLiveView: liveView.isAvailable && !model.isMarkdownDocument,
+            isSharingLiveView: liveView.isSharing,
+            showLiveView: { liveView.isSheetPresented = true })
+    }
+
+    /// The title viewers of the live view see.
+    private var liveViewTitle: String {
+        hostWindow.document?.displayName ?? model.fileURL?.deletingPathExtension().lastPathComponent ?? String(localized: "Untitled")
+    }
+
+    /// The diagram as viewers see it: light, with named font fallbacks.
+    private func liveViewSVG() async -> String {
+        (try? await model.lightSVG()) ?? model.svg
     }
 
     /// The Assistant menu's commands for this window.
@@ -543,6 +557,19 @@ struct ContentView: View {
                 scriptSession.stop()
                 checkerSession.stop()
                 assistant.stop()
+                liveView.stop()
+            }
+            .sheet(isPresented: $liveView.isSheetPresented) {
+                LiveViewSheet(session: liveView) {
+                    Task { liveView.start(title: liveViewTitle, svg: await liveViewSVG()) }
+                }
+            }
+            // Viewers of the live view follow the preview.
+            .task(id: LiveViewInput(svg: model.svg, title: liveViewTitle, isActive: liveView.isActive)) {
+                guard liveView.isActive else { return }
+                let svg = await liveViewSVG()
+                guard !Task.isCancelled else { return }
+                liveView.update(title: liveViewTitle, svg: svg)
             }
             .sheet(item: Binding(get: { assistant.sheet }, set: { if $0 == nil { assistant.dismissSheet() } })) { sheet in
                 AssistantSheet(session: assistant, sheet: sheet) { sendMarkdownCommand($0, payload: $1) }
@@ -1158,4 +1185,11 @@ extension DiagramAppearance {
     init(_ colorScheme: ColorScheme) {
         self = colorScheme == .dark ? .dark : .light
     }
+}
+
+/// What the live view of a window follows.
+private struct LiveViewInput: Equatable {
+    var svg: String
+    var title: String
+    var isActive: Bool
 }
