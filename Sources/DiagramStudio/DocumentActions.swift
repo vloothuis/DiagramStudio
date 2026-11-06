@@ -70,6 +70,13 @@ struct DocumentActions {
     var exportFindingsReport: @MainActor () -> Void = {}
     /// The Assistant menu's commands.
     var assistant = AssistantActions()
+    /// Whether File > Share Live View can show the sheet: a diagram file, in a
+    /// build with the Tin Can SDK. See `LiveView`.
+    var canShareLiveView = false
+    /// Whether this window's diagram is shared as a live view.
+    var isSharingLiveView = false
+    /// Shows the Share Live View sheet.
+    var showLiveView: @MainActor () -> Void = {}
 
     func canShare(_ item: DiagramShare.Item) -> Bool {
         switch item {

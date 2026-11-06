@@ -143,6 +143,26 @@ The assistant uses a language model to help with diagrams and writing; `docs/ass
 
 The OpenAI-compatible providers call `/chat/completions` and `/models`; Anthropic's calls `/v1/messages` and `/v1/models`. Requests to a local server carry `reasoning_effort`, which is `none` for quick requests: without it a thinking model such as Gemma 4 thinks first, and a one-sentence answer took 25 to 48 seconds instead of 2 on an M1 Pro. A server that refuses the field gets the request again without it. Cloud services do not get it, because models that do not reason refuse it there. `AssistantHTTP` sends the requests with an ephemeral URLSession: no cookies, no cache, a 120-second time limit per request and answers of at most 4 MB. Keys are stored in the login Keychain as generic passwords of the service `<bundle id>.assistant`, so the debug build has keys of its own; they never go into the preferences. A provider that sends text off the Mac asks before its first request (`AssistantConsentPrompt`). The consent is stored per provider and, for an OpenAI-compatible service, per host, so a new address asks again; Settings shows it and can withdraw it. Activity keeps the last 50 requests in memory: the time, the provider, the feature, the number of characters sent, the tokens and the outcome, but not the text. `AssistantService` holds the settings and sends every request, so each feature gets the consent and Activity without code of its own. The tests (`AssistantTests.swift` and `AssistantFeatureTests.swift`) use a fake server through a URLProtocol and a key store in memory; they use no network and no Keychain. `AssistantOllamaTests` talks to a real Ollama on `localhost:11434` only when `DIAGRAMSTUDIO_OLLAMA_MODEL` names a model, such as `DIAGRAMSTUDIO_OLLAMA_MODEL=gemma4:12b swift test --filter AssistantOllamaTests`.
 
+## Share Live View
+
+File > Share Live View shows the diagram of a diagram file in other people's web browsers, and keeps it up to date while you edit. It uses a Tin Can server: the diagram goes end to end from this Mac to the viewer, and the server only relays encrypted traffic. Viewers see the diagram as an image, so scripts in an SVG never run. They cannot edit it.
+
+The sheet asks for the Tin Can server address the first time. The first share links this Mac to your Tin Can account: approve it on the page that opens. The sheet then shows the link, with Copy Link and Stop Sharing. The share stops when you choose Stop Sharing or close the window. Markdown documents cannot be shared this way yet.
+
+The command is only in builds with the Tin Can Swift SDK. Build the SDK's XCFramework in a Tin Can checkout (`just xcframework`), then point the build at its `swift` directory:
+
+```sh
+TINCAN_SWIFT_PACKAGE=/path/to/TinCan/swift swift build
+```
+
+The web viewer is in `Viewer/`. The Tin Can server operator registers it once per version:
+
+```sh
+tincan-server bundles add --app diagramstudio --version <version> --activate Viewer
+```
+
+How it works: the share serves the method `diagram` and the topic `updates` on the protocol `diagramstudio/view/1`. Both carry `{"title", "svg", "revision"}` as JSON. The SVG is the light rendering of the preview. Changes go out 300 ms after the last edit. See `LiveView.swift`. Tin Can's `just m3-gate` tests the viewer against a host that serves the same protocol.
+
 ## Shortcuts
 
 Diagram Studio adds four actions to the Shortcuts app:

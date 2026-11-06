@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Diagram Studio live view</title>
+  <link rel="stylesheet" href="viewer.css">
+  <script type="module" src="viewer.js"></script>
+</head>
+<body>
+  <header>
+    <h1 id="title">Diagram Studio</h1>
+    <p id="status" role="status">Connecting…</p>
+  </header>
+  <main>
+    <form id="pin" hidden>
+      <label for="pin-input" id="pin-label">This diagram needs a PIN.</label>
+      <input id="pin-input" type="password" inputmode="numeric" autocomplete="off" required>
+      <button type="submit">Open</button>
+    </form>
+    <figure id="diagram" hidden>
+      <img id="image" alt="">
+    </figure>
+    <p id="empty" hidden>The diagram is empty or does not render yet. It shows here as soon as it does.</p>
+  </main>
+  <footer>
+    <span>Shared from Diagram Studio. The diagram comes straight from the sharer's Mac.</span>
+    <a href="/_tincan/report">Report this share</a>
+  </footer>
+</body>
+</html>
