@@ -61,6 +61,8 @@ struct LiveViewTests {
     @Test func serverAddresses() {
         #expect(LiveView.serverURL(" https://tincan.example.com/ ") == "https://tincan.example.com")
         #expect(LiveView.serverURL("http://localhost:3340") == "http://localhost:3340")
+        #expect(LiveView.serverURL("http://127.0.0.1:3340") == "http://127.0.0.1:3340")
+        #expect(LiveView.serverURL("http://tincan.example.com") == nil)
         #expect(LiveView.serverURL("tincan.example.com") == nil)
         #expect(LiveView.serverURL("ftp://tincan.example.com") == nil)
         #expect(LiveView.serverURL("https://tincan.example.com/?x=1") == nil)

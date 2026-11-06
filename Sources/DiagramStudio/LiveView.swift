@@ -34,14 +34,19 @@ enum LiveView {
     }
 
     /// Checks a server address from the sheet. Returns the URL without a
-    /// trailing slash, or nil when it is not an http or https URL with a host.
+    /// trailing slash, or nil when it is not an https URL with a host. Plain
+    /// http is accepted only for a development server on this Mac.
     static func serverURL(_ text: String) -> String? {
         var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         while text.hasSuffix("/") { text.removeLast() }
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased(),
-              scheme == "https" || scheme == "http", url.host?.isEmpty == false,
+              let host = url.host?.lowercased(), !host.isEmpty,
               url.query == nil, url.fragment == nil else { return nil }
-        return text
+        switch scheme {
+        case "https": return text
+        case "http": return ["localhost", "127.0.0.1", "::1"].contains(host) ? text : nil
+        default: return nil
+        }
     }
 }
 
