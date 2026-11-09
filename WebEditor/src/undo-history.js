@@ -90,6 +90,7 @@ const commandNames = {
   deleteRow: 'Delete Row', deleteColumn: 'Delete Column', deleteTable: 'Delete Table',
   moveRowUp: 'Move Row', moveRowDown: 'Move Row', moveColumnLeft: 'Move Column', moveColumnRight: 'Move Column',
   alignLeft: 'Align Left', alignCenter: 'Align Centre', alignRight: 'Align Right',
+  smartQuotes: 'Smart Quotes', straightQuotes: 'Straight Quotes',
 }
 
 // The name of a change that a command of the Markdown editor makes.

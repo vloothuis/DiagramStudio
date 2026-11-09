@@ -57,6 +57,7 @@ import { cellBelow, cellPosAt, inLastCell, insertTable, nextCell, previousCell, 
 import { createTableSource } from './table-source.js'
 import { createFrontMatterSource, frontMatter, inFrontMatter } from './front-matter.js'
 import { tableStrings, watchTableControls } from './table-controls.js'
+import { quotesTransaction } from './smart-quotes.js'
 import { markdownScriptChange, markdownScriptInput, sourceScriptChange, sourceScriptInput } from './script-text.js'
 import { ghostInsertText, ghostTextInput, ghostTextKey, ghostTextPlugin, proseContext, proseReplacement, sourceContext, sourceReplacement } from './assistant.js'
 import { adjacentFinding, documentRanges, findingsKey, findingsPlugin, keepSourceFindings, proseFindings, proseFixTransaction, proseRevealTransaction, removeSourceFindings, revealedFindingField, revealedFindingPlugin, revealedKey, revealScroll, setSourceFindings, sourceFindings, sourceFindingsField, sourceFixSpec, sourceRevealSpec, textRanges } from './findings.js'
@@ -1706,9 +1707,20 @@ async function initialize() {
         const commands = ctx.get(commandsCtx)
         const view = ctx.get(editorViewCtx)
         const node = (schema) => schema.type(ctx)
+        const changeName = commandChangeName(name)
+        // Converting quotes changes the prose of the selection, or of the
+        // whole document, so it runs with the cursor in front matter too.
+        if (name === 'smartQuotes' || name === 'straightQuotes') {
+          const style = name === 'smartQuotes' ? 'smart' : 'straight'
+          if (!quotesTransaction(view.state, style)) return
+          // Naming the change ends the undo step before it, which changes
+          // the state, so the transaction is made again after it.
+          nameNextChange(view, changeName)
+          view.dispatch(quotesTransaction(view.state, style).scrollIntoView())
+          return
+        }
         // Formatting and inserting do not apply in front matter.
         if (inFrontMatter(view.state)) return
-        const changeName = commandChangeName(name)
         if (changeName) nameNextChange(view, changeName)
         switch (name) {
           case 'bold': commands.call(toggleStrongCommand.key); break

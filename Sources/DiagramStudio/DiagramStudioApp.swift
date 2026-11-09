@@ -248,6 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // ⌘= reaches View > Zoom In as ⌘+.
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { PreviewZoom.zoomInEvent(for: $0) ?? $0 }
+        EditorTextServices.validateMenusWhenOpened()
         #if DEBUG
         // Lets scripts drive a debug build; see DebugControlServer.
         DebugControlServer.startIfRequested()
@@ -306,9 +307,13 @@ struct DiagramStudioApp: App {
                 NewMermaidDiagramButton()
             }
             CommandGroup(after: .pasteboard) { CopyDiagramButton() }
-            // Edit > Writing Checks, after Spelling and Grammar and the
-            // other text items of TextEditingCommands.
-            CommandGroup(after: .textEditing) { WritingChecksMenu() }
+            // Edit > Convert to Smart Quotes, Convert to Straight Quotes and
+            // Writing Checks, after Spelling and Grammar and the other text
+            // items of TextEditingCommands.
+            CommandGroup(after: .textEditing) {
+                ConvertQuotesButtons()
+                WritingChecksMenu()
+            }
             CommandGroup(replacing: .printItem) { PrintButtons() }
             CommandGroup(before: .sidebar) { ShowOutlineButton() }
             CommandGroup(after: .sidebar) {

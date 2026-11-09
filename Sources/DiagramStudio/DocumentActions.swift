@@ -37,6 +37,9 @@ struct DocumentActions {
     /// Whether a script from the Scripts menu can run: the editor is ready
     /// and no other script runs in the window.
     var canRunScripts = false
+    /// Whether Edit > Convert to Smart Quotes and Convert to Straight Quotes
+    /// can run: in a Markdown document whose editor can be formatted.
+    var canConvertQuotes = false
 
     var export: @MainActor (DiagramExporter.Kind) -> Void
     /// Copies the diagram file, or the selected diagram, as an image.
@@ -59,6 +62,8 @@ struct DocumentActions {
     var insertTable: @MainActor (MarkdownTableSize) -> Void = { _ in }
     /// Runs a script on the selection, or on the whole document.
     var runScript: @MainActor (TextScript) -> Void = { _ in }
+    /// Converts the quotes of the selection, or of the whole document.
+    var convertQuotes: @MainActor (QuoteStyle) -> Void = { _ in }
     /// Selects the next (1) or previous (-1) finding of the checkers.
     var revealFinding: @MainActor (Int) -> Void = { _ in }
     /// Whether the inspector shows the findings panel.
