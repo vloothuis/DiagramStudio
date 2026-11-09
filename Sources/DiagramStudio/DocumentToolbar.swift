@@ -42,7 +42,7 @@ enum DocumentToolbarItem: String, CaseIterable {
     static func defaultItems(in toolbar: Toolbar) -> [DocumentToolbarItem] {
         switch toolbar {
         case .diagram: [.renderer, .export, .share]
-        case .markdown: [.textStyle, .bold, .italic, .link, .bulletList, .table, .insertDiagram, .inspector, .share]
+        case .markdown: [.textStyle, .bold, .italic, .link, .bulletList, .numberedList, .table, .insertDiagram, .inspector, .share]
         }
     }
 

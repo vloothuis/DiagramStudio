@@ -34,7 +34,7 @@ import Testing
 @Test func markdownDefaultsAreCalm() {
     let defaults = DocumentToolbarItem.defaultItems(in: .markdown)
     #expect(defaults.count <= 10)
-    for item in [DocumentToolbarItem.strikethrough, .inlineCode, .numberedList, .taskList, .quote, .horizontalRule, .insertPlantUML, .insertMermaid] {
+    for item in [DocumentToolbarItem.strikethrough, .inlineCode, .taskList, .quote, .horizontalRule, .insertPlantUML, .insertMermaid] {
         #expect(!defaults.contains(item))
     }
 }

@@ -99,7 +99,7 @@ expect_items() {
 }
 
 diagram_defaults="renderer export share"
-markdown_defaults="textStyle bold italic link bulletList table insertDiagram inspector share"
+markdown_defaults="textStyle bold italic link bulletList numberedList table insertDiagram inspector share"
 
 launch
 diagram="$(client new '{"kind": "plantuml"}' | field id)"
@@ -142,7 +142,7 @@ client toolbar "{\"window\": $markdown, \"remove\": $index}" >/dev/null
 client toolbar "{\"window\": $markdown, \"insert\": \"taskList\", \"index\": $index}" >/dev/null
 client toolbar "{\"window\": $markdown, \"insert\": \"print\", \"index\": $((index + 1))}" >/dev/null
 client toolbar "{\"window\": $markdown, \"displayMode\": \"iconAndLabel\"}" >/dev/null
-customised="textStyle bold italic link bulletList taskList print insertDiagram inspector share"
+customised="textStyle bold italic link bulletList numberedList taskList print insertDiagram inspector share"
 expect_items "$markdown" "$customised" "customised Markdown toolbar"
 check_labels "$markdown" "customised Markdown toolbar"
 [[ "$(client windows | field active)" == false ]] || fail "the app became active"

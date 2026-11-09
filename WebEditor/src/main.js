@@ -58,6 +58,7 @@ import { createTableSource } from './table-source.js'
 import { createFrontMatterSource, frontMatter, inFrontMatter } from './front-matter.js'
 import { tableStrings, watchTableControls } from './table-controls.js'
 import { quotesTransaction } from './smart-quotes.js'
+import { listState, toggleList } from './list-commands.js'
 import { markdownScriptChange, markdownScriptInput, sourceScriptChange, sourceScriptInput } from './script-text.js'
 import { ghostInsertText, ghostTextInput, ghostTextKey, ghostTextPlugin, proseContext, proseReplacement, sourceContext, sourceReplacement } from './assistant.js'
 import { adjacentFinding, documentRanges, findingsKey, findingsPlugin, keepSourceFindings, proseFindings, proseFixTransaction, proseRevealTransaction, removeSourceFindings, revealedFindingField, revealedFindingPlugin, revealedKey, revealScroll, setSourceFindings, sourceFindings, sourceFindingsField, sourceFixSpec, sourceRevealSpec, textRanges } from './findings.js'
@@ -1244,9 +1245,8 @@ async function initialize() {
       strikethrough: selectedMarks('strike_through'),
       inlineCode: selectedMarks('inlineCode'),
       link: selectedMarks('link'),
-      bulletList: nodeActive('bullet_list'),
-      orderedList: nodeActive('ordered_list'),
-      taskList: nodeActive('list_item') && ancestors.some((node) => node.type.name === 'list_item' && node.attrs.checked != null),
+      // The kind of the innermost list.
+      ...listState(state),
       blockquote: nodeActive('blockquote'),
       inTable: nodeActive('table'),
       // What the table commands can do here; null outside a table.
@@ -1744,9 +1744,10 @@ async function initialize() {
           case 'heading': commands.call(wrapInHeadingCommand.key, Number(payload)); break
           case 'paragraph': commands.call(setBlockTypeCommand.key, { nodeType: node(paragraphSchema) }); break
           case 'codeBlock': commands.call(setBlockTypeCommand.key, { nodeType: node(codeBlockSchema) }); break
-          case 'bulletList': commands.call(wrapInBlockTypeCommand.key, { nodeType: node(bulletListSchema) }); break
-          case 'orderedList': commands.call(wrapInBlockTypeCommand.key, { nodeType: node(orderedListSchema) }); break
-          case 'taskList': commands.call(wrapInBlockTypeCommand.key, { nodeType: node(listItemSchema), attrs: { checked: false } }); break
+          // In a list these change its kind, or end it; outside one they start one.
+          case 'bulletList': if (!toggleList('bullet')(view.state, view.dispatch)) commands.call(wrapInBlockTypeCommand.key, { nodeType: node(bulletListSchema) }); break
+          case 'orderedList': if (!toggleList('ordered')(view.state, view.dispatch)) commands.call(wrapInBlockTypeCommand.key, { nodeType: node(orderedListSchema) }); break
+          case 'taskList': if (!toggleList('task')(view.state, view.dispatch)) commands.call(wrapInBlockTypeCommand.key, { nodeType: node(listItemSchema), attrs: { checked: false } }); break
           case 'quote': commands.call(wrapInBlockTypeCommand.key, { nodeType: node(blockquoteSchema) }); break
           case 'horizontalRule': commands.call(addBlockTypeCommand.key, { nodeType: node(hrSchema) }); break
           case 'insertTable': insertTable(payload)(view.state, view.dispatch); break
