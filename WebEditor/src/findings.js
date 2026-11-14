@@ -12,7 +12,8 @@ import { Decoration as ProseDecoration, DecorationSet as ProseDecorationSet } fr
 import { StateEffect, StateField } from '@codemirror/state'
 import { Decoration, EditorView } from '@codemirror/view'
 
-export const severities = ['error', 'warning', 'note']
+// 'review' marks the quotes of review comments; see ReviewSession.swift.
+export const severities = ['error', 'warning', 'note', 'review']
 const severityOf = value => severities.includes(value) ? value : 'warning'
 
 // What the hover shows: the message and the checker's name.

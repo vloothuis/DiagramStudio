@@ -110,6 +110,16 @@
    "licenseFile": "pandoc.txt",
    "files": ["Pandoc/pandoc.wasm"],
    "note": "pandoc is included in object code form: pandoc.wasm is the unchanged official WebAssembly build of pandoc 3.10, from the pandoc-wasm package. Diagram Studio runs it as a separate program for Word and OpenDocument export. It contains Haskell libraries under licences that are compatible with the GPL; pandoc.cabal in the source names them. The complete corresponding source code, with build instructions, is available from {sourceURL}, from https://hackage.haskell.org/package/pandoc-3.10 and from https://github.com/jgm/pandoc/tree/3.10. The App Store version of Diagram Studio does not include pandoc."
+  },
+  {
+   "name": "swift-textanchor",
+   "version": "0.1.0",
+   "license": "MIT",
+   "url": "https://github.com/vloothuis/swift-textanchor",
+   "licenseFile": "swift-textanchor.txt",
+   "linked": true,
+   "use": "Reviewers",
+   "note": "Review mode uses its TextAnchor library to tie reviewers' comments to the text, so a comment finds its passage again after edits."
   }
  ],
  "sourceURL": "https://example.invalid/diagram-studio/source",
@@ -165,6 +175,12 @@
    "main": "dompurify",
    "summary": "DOMPurify removes scripts and other unsafe parts from HTML before Mermaid and the Markdown editor show it.",
    "packages": ["dompurify"]
+  },
+  {
+   "name": "swift-textanchor",
+   "main": "swift-textanchor",
+   "summary": "swift-textanchor ties the comments of review mode to the passages they are about, also after the text changes.",
+   "packages": ["swift-textanchor"]
   }
  ],
  "stdlib": {

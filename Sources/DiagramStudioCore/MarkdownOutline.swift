@@ -28,7 +28,7 @@ package struct MarkdownOutlineItem: Identifiable, Equatable {
 /// An outline item as the web editor's `revealOutlineItem` expects it. The
 /// index finds the node; the text and level find a heading again when the
 /// editor counts headings differently, for example in a list item.
-package struct MarkdownOutlineTarget: Codable, Equatable {
+package struct MarkdownOutlineTarget: Codable, Equatable, Sendable {
     package let kind: String
     package let index: Int
     package let level: Int

@@ -27,7 +27,7 @@ struct SettingsTests {
     }
 
     @Test func tabsHaveTitlesAndSymbols() {
-        #expect(SettingsTab.allCases.map(\.title) == ["General", "Diagrams", "Checks", "Assistant"])
+        #expect(SettingsTab.allCases.map(\.title) == ["General", "Diagrams", "Checks", "Assistant", "Reviews"])
         for tab in SettingsTab.allCases {
             #expect(NSImage(systemSymbolName: tab.symbol, accessibilityDescription: nil) != nil, "\(tab.symbol)")
         }

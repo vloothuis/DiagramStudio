@@ -48,6 +48,7 @@ struct ContentView: View {
     @StateObject private var scriptSession = ScriptSession()
     @StateObject private var checkerSession = CheckerSession()
     @StateObject private var assistant = AssistantSession()
+    @StateObject private var review = ReviewSession()
     @StateObject private var liveView = LiveViewSession()
     @State private var printer = DocumentPrinter()
     @State private var printError: String?
@@ -103,6 +104,7 @@ struct ContentView: View {
         .onChange(of: fileURL) { _, url in
             model.fileURLChanged(url)
             watchFile()
+            review.documentOpened()
         }
         .background { windowAlerts }
         // The inspector shows the focused diagram, so closing it ends the focus.
@@ -459,6 +461,12 @@ struct ContentView: View {
             showPlan: {
                 inspectorTab = .plan
                 isSelectionInspectorPresented = true
+            },
+            canReview: model.isMarkdownDocument && markdownEditorError == nil && !review.isRunning,
+            review: { [review] in
+                inspectorTab = .review
+                isSelectionInspectorPresented = true
+                review.showSheet()
             })
     }
 
@@ -559,6 +567,7 @@ struct ContentView: View {
                 scriptSession.stop()
                 checkerSession.stop()
                 assistant.stop()
+                review.close()
                 liveView.stop()
             }
             .sheet(isPresented: $liveView.isSheetPresented) {
@@ -576,14 +585,25 @@ struct ContentView: View {
             .sheet(item: Binding(get: { assistant.sheet }, set: { if $0 == nil { assistant.dismissSheet() } })) { sheet in
                 AssistantSheet(session: assistant, sheet: sheet) { sendMarkdownCommand($0, payload: $1) }
             }
-            .assistantConsent(assistant.consent, isActive: assistant.sheet == nil)
+            .assistantConsent(assistant.consent, isActive: assistant.sheet == nil && !review.showsSheet)
+            .sheet(isPresented: $review.showsSheet) { ReviewSheet(session: review) }
+            .alert("Keep Reviews in the Project?", isPresented: Binding(get: { review.folderQuestion != nil }, set: { if !$0 { review.folderQuestion = nil } }),
+                   presenting: review.folderQuestion) { _ in
+                Button("Use Project Folder") { review.answerFolderQuestion(useProject: true) }
+                Button("Keep on This Mac") { review.answerFolderQuestion(useProject: false) }
+            } message: { question in
+                Text("Reviews can go in “.diagramstudio/reviews” in \(question.project.lastPathComponent), so they travel with the project. Git can track them or ignore them.")
+            }
             .alert(assistant.failure?.title ?? "", isPresented: Binding(get: { assistant.failure != nil }, set: { if !$0 { assistant.failure = nil } }), presenting: assistant.failure) { failure in
                 if failure.opensSettings {
                     Button("Assistant Settings…") { SettingsNavigation.shared.showAssistant { openSettings() } }
                 }
                 Button("OK", role: .cancel) { assistant.failure = nil }
             } message: { Text($0.message) }
-            .onChange(of: model.source) { checkerSession.textChanged() }
+            .onChange(of: model.source) {
+                checkerSession.textChanged()
+                review.textChanged()
+            }
             // VoiceOver reads the new zoom once a pinch or a run of Zoom In
             // presses has paused. A new value cancels the wait.
             .task(id: previewZoom) {
@@ -618,6 +638,7 @@ struct ContentView: View {
                 case .diagram: selectionInspector
                 case .findings: FindingsPanel(session: checkerSession, assistant: assistant)
                 case .plan: PlanPanel(session: assistant)
+                case .review: ReviewPanel(session: review)
                 }
             }
         } else {
@@ -693,6 +714,11 @@ struct ContentView: View {
         assistant.window = { hostWindow.window }
         assistant.model = model
         assistant.checkerSession = checkerSession
+        review.window = { hostWindow.window }
+        review.model = model
+        review.assistant = assistant
+        review.checkerSession = checkerSession
+        review.documentOpened()
         checkerSession.documentOpened()
         // Web editors keep their own undo history, so edits mark the document
         // as edited directly instead of through the window's undo manager.

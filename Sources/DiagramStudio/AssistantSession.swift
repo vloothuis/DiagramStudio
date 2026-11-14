@@ -209,7 +209,7 @@ final class AssistantSession: ObservableObject {
         }
     }
 
-    private func report(_ error: Error, title: String) {
+    func report(_ error: Error, title: String) {
         if error is CancellationError || (error as? AssistantError) == .consentDeclined { return }
         let opensSettings = [AssistantError.notConfigured, .missingKey, .missingModel].contains(error as? AssistantError)
         failure = Failure(title: title, message: error.localizedDescription, opensSettings: opensSettings)

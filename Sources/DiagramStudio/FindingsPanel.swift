@@ -114,7 +114,7 @@ enum ChecksStatus: Equatable {
 
 /// The tabs of a Markdown document's inspector.
 enum InspectorTab: String, CaseIterable, Identifiable {
-    case diagram, findings, plan
+    case diagram, findings, plan, review
 
     var id: String { rawValue }
 
@@ -123,6 +123,7 @@ enum InspectorTab: String, CaseIterable, Identifiable {
         case .diagram: String(localized: "Diagram")
         case .findings: String(localized: "Findings")
         case .plan: String(localized: "Plan")
+        case .review: String(localized: "Review")
         }
     }
 
@@ -131,6 +132,7 @@ enum InspectorTab: String, CaseIterable, Identifiable {
         case .diagram: "point.3.connected.trianglepath.dotted"
         case .findings: DocumentToolbarItem.findings.symbol
         case .plan: "list.bullet.clipboard"
+        case .review: "text.bubble"
         }
     }
 }

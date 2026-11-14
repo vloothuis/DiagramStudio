@@ -68,7 +68,7 @@ final class MemorySecretStore: AssistantSecretStore, @unchecked Sendable {
 /// What a request is for. Activity names it, and later each feature can
 /// use a provider of its own.
 enum AssistantFeature: String, Sendable, CaseIterable {
-    case connectionTest, fixDiagram, findingHint, findingRewrites, suggestWords, sentenceHelp, diagramFromDescription, planPoints, planCoverage, checker, ghostText
+    case connectionTest, fixDiagram, findingHint, findingRewrites, suggestWords, sentenceHelp, diagramFromDescription, planPoints, planCoverage, checker, ghostText, review, reviewAgain, reviewTry
 
     var title: String {
         switch self {
@@ -83,6 +83,9 @@ enum AssistantFeature: String, Sendable, CaseIterable {
         case .planCoverage: String(localized: "Check Coverage")
         case .checker: String(localized: "Assistant Checker")
         case .ghostText: String(localized: "Ghost Text")
+        case .review: String(localized: "Review")
+        case .reviewAgain: String(localized: "Review Again")
+        case .reviewTry: String(localized: "Try Reviewer")
         }
     }
 }
@@ -158,6 +161,7 @@ final class AssistantService: ObservableObject {
         static let ghostText = "assistantGhostText"
         static let ghostTextPauses = "assistantGhostTextPauses"
         static let checkOnSave = "assistantCheckOnSave"
+        static let reviewProvider = "assistantReviewProvider"
     }
 
     nonisolated static let defaultLocalURL = "http://localhost:11434/v1" // Not localised: URL
@@ -238,6 +242,19 @@ final class AssistantService: ObservableObject {
             defaults.set(ghostText.pauses, forKey: Keys.ghostTextPauses)
         }
     }
+
+    /// The provider for reviews, or nil for the same as the assistant's.
+    /// A strong cloud model can then review while a local one does ghost text.
+    var reviewKind: AssistantProviderKind? {
+        get { defaults.string(forKey: Keys.reviewProvider).flatMap(AssistantProviderKind.init(rawValue:)) }
+        set {
+            objectWillChange.send()
+            defaults.set(newValue?.rawValue ?? "", forKey: Keys.reviewProvider)
+        }
+    }
+
+    /// The provider that reviews go to, or nil when the assistant is off.
+    var effectiveReviewKind: AssistantProviderKind? { reviewKind ?? kind }
 
     /// Whether saving a Markdown document runs the Assistant checker.
     var checksOnSave: Bool {
@@ -346,6 +363,16 @@ final class AssistantService: ObservableObject {
         consents[id] = nil
     }
 
+    /// Asks for consent once, before requests that run side by side, so
+    /// their questions do not decline each other.
+    func ensureConsent(for kind: AssistantProviderKind, consent: (AssistantConsentQuestion) async -> Bool) async throws {
+        guard !hasConsent(for: kind) else { return }
+        guard let host = host(for: kind) else { throw AssistantError.notConfigured }
+        let question = AssistantConsentQuestion(id: consentID(for: kind) ?? kind.rawValue, provider: kind.displayName, host: host)
+        guard await consent(question) else { throw AssistantError.consentDeclined }
+        grantConsent(for: kind)
+    }
+
     // MARK: Requests
 
     /// Sends a request to the chosen provider, or to `kind`. A provider that
@@ -355,12 +382,7 @@ final class AssistantService: ObservableObject {
               consent: (AssistantConsentQuestion) async -> Bool) async throws -> AssistantReply {
         guard let kind = kind ?? self.kind else { throw AssistantError.notConfigured }
         let provider = try provider(for: kind)
-        if !hasConsent(for: kind) {
-            guard let host = host(for: kind) else { throw AssistantError.notConfigured }
-            let question = AssistantConsentQuestion(id: consentID(for: kind) ?? kind.rawValue, provider: kind.displayName, host: host)
-            guard await consent(question) else { throw AssistantError.consentDeclined }
-            grantConsent(for: kind)
-        }
+        try await ensureConsent(for: kind, consent: consent)
         let entry = AssistantActivity(date: Date(), provider: kind.displayName, feature: feature, characters: request.characterCount, outcome: .running)
         record(entry)
         do {
