@@ -222,8 +222,9 @@ final class CheckerSession: ObservableObject {
     /// A checker, style, rule or profile changed: the findings of checkers
     /// that are off go, and the checkers that are on run again.
     static func checkersChanged() {
-        // The Assistant checker runs on its own; see AssistantSession.
-        let ids = ChecksLibrary.shared.enabledCheckers.map(\.id) + [AssistantChecker.id]
+        // The Assistant checker and review mode run on their own; see
+        // AssistantSession and ReviewSession.
+        let ids = ChecksLibrary.shared.enabledCheckers.map(\.id) + [AssistantChecker.id, ReviewSession.checkerID]
         for session in sessions.compactMap(\.session) {
             Task { [weak session] in
                 _ = try? await session?.editor?.callAsyncJavaScript("return window.diagramStudio?.keepFindings?.(ids) ?? null", arguments: ["ids": ids], contentWorld: .page)

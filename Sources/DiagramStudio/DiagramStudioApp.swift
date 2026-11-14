@@ -225,6 +225,9 @@ private struct AssistantMenu: View {
             .disabled(!assistant.canCheck)
         Button("Show Plan", systemImage: "list.bullet.clipboard") { assistant.showPlan() }
             .disabled(actions?.isMarkdownDocument != true)
+        Button("Review Document\u{2026}", systemImage: "text.bubble") { assistant.review() }
+            .keyboardShortcut("r", modifiers: [.command, .option])
+            .disabled(!assistant.canReview)
         Divider()
         Button("Assistant Settings\u{2026}") { SettingsNavigation.shared.showAssistant { openSettings() } }
     }

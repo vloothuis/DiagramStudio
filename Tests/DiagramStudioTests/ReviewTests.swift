@@ -1,0 +1,246 @@
+import DiagramStudioCore
+import Foundation
+import Testing
+import TextAnchor
+@testable import DiagramStudio
+
+struct ReviewerTests {
+    @Test func readsAndWritesAReviewerFile() throws {
+        let text = """
+        ---
+        name: Security Reviewer
+        audience: "The CISO: of a customer"
+        goal: Decide whether to approve
+        strictness: strict
+        model: strong
+        ---
+        ## focus
+        - Which data leaves the system
+
+        ## reference
+        Our policy.
+        """
+        let reviewer = try #require(Reviewer(text: text, source: .user))
+        #expect(reviewer.name == "Security Reviewer")
+        #expect(reviewer.audience == "The CISO: of a customer")
+        #expect(reviewer.strictness == .strict)
+        #expect(reviewer.model == .strong)
+        #expect(reviewer.focus == "- Which data leaves the system")
+        #expect(reviewer.reference == "Our policy.")
+        // The text it writes reads back the same.
+        let again = try #require(Reviewer(text: reviewer.text, source: .user))
+        #expect(again == reviewer)
+        #expect(again.hash == reviewer.hash)
+        #expect(Reviewer(text: "## focus\n- x", source: .user) == nil)
+        #expect(Reviewer.fileName(for: "A/B: C") == "AB C.md")
+    }
+
+    @Test func theStartersAllRead() {
+        let starters = ReviewerLibrary.reviewers(in: ReviewerLibrary.startersFolder, source: .starter)
+        #expect(starters.map(\.name) == ["Decision Maker", "Domain Expert", "Editor", "First-time Reader", "Security Reviewer"])
+        #expect(starters.allSatisfy { !$0.focus.isEmpty && !$0.audience.isEmpty })
+    }
+
+    @Test func aStrongerSourceWinsByName() {
+        let merged = ReviewerLibrary.merge([
+            Reviewer(name: "Editor", source: .starter), Reviewer(name: "editor", goal: "mine", source: .user),
+            Reviewer(name: "Legal", source: .project), Reviewer(name: "Alpha", source: .starter),
+        ])
+        #expect(merged.map(\.name) == ["Legal", "editor", "Alpha"])
+        #expect(merged[1].goal == "mine")
+    }
+
+    @Test func findsTheProjectFolder() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let docs = root.appendingPathComponent("docs/design")
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        let document = docs.appendingPathComponent("plan.md")
+        #expect(ReviewerLibrary.projectFolder(for: document)?.standardizedFileURL.path == root.standardizedFileURL.path)
+        let project = try #require(ReviewerLibrary.projectFolder(for: document))
+        #expect(ReviewStore.projectFile(for: document, project: project)?.path.hasSuffix(".diagramstudio/reviews/docs/design/plan.md.json") == true)
+    }
+}
+
+struct ReviewAnchoringTests {
+    static let text = """
+    # Design
+
+    Intro text.
+
+    ## Sign-in
+
+    The session lasts 90 days. Users sign in with a passkey.
+
+    ### Tokens
+
+    Tokens expire after an hour.
+
+    ## Rollout
+
+    The session lasts 90 days for everyone.
+    """
+
+    @Test func sectionsRunToTheNextHeadingOfTheSameLevel() throws {
+        let outline = ReviewOutline(Self.text)
+        #expect(outline.sections.map(\.title) == ["Design", "Sign-in", "Tokens", "Rollout"])
+        #expect(outline.listing == "1. Design\n  2. Sign-in\n    3. Tokens\n  4. Rollout")
+        let signIn = try #require(outline.section(number: 2))
+        let body = (Self.text as NSString).substring(with: signIn.range)
+        #expect(body.contains("Tokens expire"))
+        #expect(!body.contains("Rollout"))
+        #expect(outline.section(titled: "rollout")?.number == 4)
+    }
+
+    @Test func aQuoteMustBeInItsSection() throws {
+        let outline = ReviewOutline(Self.text)
+        // The same words are in two sections; each finds its own.
+        let rollout = try #require(ReviewAnchoring.anchor(quote: "The session lasts 90 days", in: outline.section(number: 4), of: Self.text))
+        let range = try #require(rollout.resolve(in: Self.text).utf16Range)
+        #expect(range.lowerBound > (Self.text as NSString).range(of: "## Rollout").location)
+        #expect(ReviewAnchoring.anchor(quote: "Tokens expire after an hour", in: outline.section(number: 4), of: Self.text) == nil)
+        // Other white space still matches.
+        #expect(ReviewAnchoring.anchor(quote: "Users sign in\nwith  a passkey", in: outline.section(number: 2), of: Self.text) != nil)
+    }
+
+    @Test func locationsFollowEditsAndGoOutdated() throws {
+        let outline = ReviewOutline(Self.text)
+        var quoted = ReviewComment(round: 1, reviewer: "A", heading: "Sign-in", kind: "claim", severity: .major, message: "Why 90 days?", quote: "lasts 90 days")
+        quoted.anchor = ReviewAnchoring.anchor(quote: "lasts 90 days", in: outline.section(number: 2), of: Self.text)
+        let section = ReviewComment(round: 1, reviewer: "B", heading: "Rollout", kind: "gap", severity: .minor, message: "Say when.")
+        let whole = ReviewComment(round: 1, reviewer: "B", heading: "", kind: "structure", severity: .note, message: "Add a summary.")
+        let edited = "Preface.\n\n" + Self.text
+        let moved = ReviewAnchoring.locate([quoted, section, whole], in: edited)
+        guard case .text(let range) = moved[quoted.id] else { Issue.record("not found"); return }
+        #expect((edited as NSString).substring(with: range) == "lasts 90 days")
+        guard case .heading = moved[section.id] else { Issue.record("no heading"); return }
+        #expect(moved[whole.id] == .document)
+        let rewritten = Self.text.replacingOccurrences(of: "The session lasts 90 days. Users", with: "Users")
+        guard case .outdated(let heading) = ReviewAnchoring.locate([quoted], in: rewritten)[quoted.id] else { Issue.record("not outdated"); return }
+        #expect(heading != nil)
+    }
+
+    @Test func overlappingCommentsMakeAThread() {
+        let a = ReviewComment(round: 1, reviewer: "A", heading: "Sign-in", kind: "claim", severity: .major, message: "a")
+        let b = ReviewComment(round: 1, reviewer: "B", heading: "Sign-in", kind: "claim", severity: .minor, message: "b")
+        let c = ReviewComment(round: 1, reviewer: "C", heading: "Sign-in", kind: "gap", severity: .note, message: "c")
+        let d = ReviewComment(round: 1, reviewer: "A", heading: "Sign-in", kind: "gap", severity: .note, message: "d")
+        let e = ReviewComment(round: 1, reviewer: "B", heading: "Sign-in", kind: "gap", severity: .note, message: "e")
+        let locations: [UUID: ReviewAnchoring.Location] = [
+            a.id: .text(NSRange(location: 10, length: 10)), b.id: .text(NSRange(location: 15, length: 10)),
+            c.id: .text(NSRange(location: 40, length: 5)), d.id: .heading(NSRange(location: 0, length: 5)), e.id: .heading(NSRange(location: 0, length: 5)),
+        ]
+        let threads = ReviewAnchoring.threads([a, b, c, d, e], locations: locations)
+        #expect(threads.map { $0.map(\.message) } == [["a", "b"], ["c"], ["d", "e"]])
+    }
+
+    @Test func linesAndColumnsCountCodePoints() throws {
+        let text = "# T\n\nAn 😀 emoji here.\n"
+        let range = (text as NSString).range(of: "emoji")
+        let position = try #require(ReviewAnchoring.lineColumns(of: range, in: text))
+        #expect(position.line == 3)
+        #expect(position.column == 6)
+        #expect(position.endLine == 3)
+        #expect(position.endColumn == 10)
+    }
+}
+
+struct ReviewAnswerTests {
+    @Test func readsAVerdictAndComments() throws {
+        let text = ReviewAnchoringTests.text
+        let outline = ReviewOutline(text)
+        let object: [String: Any] = [
+            "verdict": "Not Ready", "summary": " Needs work. ", "points": ["One", "", "Two", "Three", "Four"],
+            "comments": [
+                ["heading": 2, "quote": "lasts 90 days", "kind": "Claim", "severity": "major", "message": "Why?", "related": [4, 9]],
+                ["heading": "4", "kind": "gap", "message": "When?", "quote": "not in the text"],
+                ["heading": 0, "message": "Add a summary."],
+                ["heading": 12, "message": "Gone."],
+                ["heading": 2],
+            ],
+        ]
+        let result = try #require(ReviewAnswer.read(object, reviewer: "A", round: 1, outline: outline, text: text))
+        #expect(result.verdict.verdict == .notReady)
+        #expect(result.verdict.summary == "Needs work.")
+        #expect(result.verdict.points == ["One", "Two", "Three"])
+        #expect(result.comments.map(\.message) == ["Why?", "When?", "Add a summary."])
+        #expect(result.comments[0].kind == "claim")
+        #expect(result.comments[0].related == ["Rollout"])
+        #expect(result.comments[0].anchor != nil)
+        #expect(result.comments[1].quoteNotFound)
+        #expect(result.comments[1].severity == .minor)
+        #expect(result.comments[2].heading.isEmpty)
+        #expect(ReviewAnswer.read(["verdict": "maybe"], reviewer: "A", round: 1, outline: outline, text: text) == nil)
+    }
+
+    @Test func readsUpdatesOfReviewAgain() throws {
+        let object: [String: Any] = ["verdict": "ready", "updates": [
+            ["comment": 1, "status": "resolved"], ["comment": 2, "status": "still-open", "reason": "Not yet."], ["comment": 3, "status": "odd"],
+        ]]
+        let result = try #require(ReviewAnswer.read(object, reviewer: "A", round: 2, outline: ReviewOutline(""), text: ""))
+        #expect(result.updates == [.init(comment: 1, status: .resolved, reason: nil), .init(comment: 2, status: .open, reason: "Not yet.")])
+    }
+}
+
+struct ReviewStoreTests {
+    @Test func savesAndLoadsAReview() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let text = ReviewAnchoringTests.text
+        var review = Review()
+        review.rounds = [ReviewRound(number: 1, date: Date(timeIntervalSince1970: 1_800_000_000), kind: .full, provider: "Anthropic", model: "m",
+                                     verdicts: [ReviewVerdict(reviewer: "A", verdict: .changes, summary: "S")])]
+        var comment = ReviewComment(round: 1, reviewer: "A", heading: "Sign-in", kind: "claim", severity: .major, message: "Why?", quote: "lasts 90 days")
+        comment.anchor = ReviewAnchoring.anchor(quote: "lasts 90 days", in: ReviewOutline(text).section(number: 2), of: text)
+        review.comments = [comment]
+        let file = folder.appendingPathComponent("docs/a.md.json")
+        try ReviewStore.save(review, to: file)
+        #expect(ReviewStore.load(file) == review)
+        // The anchor is stored in textanchor's JSON.
+        let json = try String(contentsOf: file, encoding: .utf8)
+        #expect(json.contains("\"heading_context\""))
+        #expect(!json.contains("Tokens expire"))
+        let one = ReviewStore.supportFile(for: URL(fileURLWithPath: "/a/b.md"), folder: folder)
+        #expect(one == ReviewStore.supportFile(for: URL(fileURLWithPath: "/a/./b.md"), folder: folder))
+        #expect(one != ReviewStore.supportFile(for: URL(fileURLWithPath: "/a/c.md"), folder: folder))
+    }
+
+    @Test func aReviewIsDoneWhenAllAreReadyAndNothingIsOpen() {
+        var review = Review()
+        #expect(!review.isDone)
+        review.rounds = [ReviewRound(number: 1, date: Date(), kind: .full, provider: "", model: "", verdicts: [ReviewVerdict(reviewer: "A", verdict: .changes, summary: "")]),
+                         ReviewRound(number: 2, date: Date(), kind: .again, provider: "", model: "", verdicts: [ReviewVerdict(reviewer: "A", verdict: .ready, summary: "")])]
+        #expect(review.latestVerdicts.map(\.verdict) == [.ready])
+        review.comments = [ReviewComment(round: 1, reviewer: "A", heading: "", kind: "gap", severity: .minor, message: "m")]
+        #expect(!review.isDone)
+        review.comments[0].status = .resolved
+        #expect(review.isDone)
+    }
+}
+
+struct ReviewRequestTests {
+    @Test @MainActor func buildsAFullReviewAndReviewAgain() throws {
+        let text = "---\ntitle: Private\n---\n" + ReviewAnchoringTests.text
+        let outline = ReviewOutline(text)
+        let reviewer = Reviewer(name: "Editor", audience: "Managers", goal: "Decide", strictness: .gentle, focus: "- Plain words")
+        let full = try ReviewSession.request(.full, reviewer: reviewer, earlier: [], outline: outline, text: text, language: nil).get()
+        #expect(full.instructions.contains("Your name: Editor"))
+        #expect(full.instructions.contains("Strictness: gentle"))
+        #expect(full.instructions.contains("- Plain words"))
+        #expect(!full.instructions.contains("{{"))
+        let prompt = full.messages[0].text
+        #expect(prompt.contains("2. Sign-in"))
+        #expect(prompt.contains("Tokens expire"))
+        #expect(!prompt.contains("title: Private"))
+
+        var dismissed = ReviewComment(round: 1, reviewer: "Editor", heading: "Rollout", kind: "gap", severity: .minor, message: "Say when.")
+        dismissed.status = .dismissed
+        dismissed.reason = "Out of scope."
+        let again = try ReviewSession.request(.again, reviewer: reviewer, earlier: [dismissed], outline: outline, text: text, language: nil).get()
+        let user = again.messages[0].text
+        #expect(user.contains("1. [dismissed] Section “Rollout”. Say when. The writer dismissed it: Out of scope."))
+        #expect(user.contains("for everyone"))
+        #expect(!user.contains("Tokens expire"))
+    }
+}

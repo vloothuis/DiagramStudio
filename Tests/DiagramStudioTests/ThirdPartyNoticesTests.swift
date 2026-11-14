@@ -115,7 +115,7 @@ struct ThirdPartyNoticesTests {
     /// and each group lists every licence text of its components once.
     @Test func groupsComponentsByWhatShips() throws {
         let catalog = try ThirdPartyNotices.catalog()
-        #expect(catalog.groups.map(\.name) == ["Mermaid", "PlantUML", "Milkdown and ProseMirror", "CodeMirror", "unified, remark and micromark", "pandoc", "DOMPurify"]
+        #expect(catalog.groups.map(\.name) == ["Mermaid", "PlantUML", "Milkdown and ProseMirror", "CodeMirror", "unified, remark and micromark", "pandoc", "DOMPurify", "swift-textanchor"]
             || !PandocEngine.isBundled)
         let grouped = catalog.groups.flatMap(\.components)
         #expect(grouped.count == catalog.notices.count && Set(grouped) == Set(catalog.notices.map(\.name)))

@@ -154,6 +154,11 @@ body.find-bar-open #editor { padding-top: calc(28px + var(--find-bar-height, 0px
   .finding-warning { --finding-color: #ffb340; }
   .finding-note { --finding-color: #409cff; }
 }
+/* Quotes of review comments: a soft highlight, not a wavy line, because
+   a comment is about a passage, not an error in it. See ReviewSession.swift. */
+.finding-review { text-decoration-line: none; background: rgba(255, 204, 0, 0.22); border-bottom: 1px solid rgba(255, 179, 0, 0.7); --finding-color: #ffb300; }
+@media (prefers-color-scheme: dark) { .finding-review { background: rgba(255, 214, 10, 0.18); } }
+@media (prefers-contrast: more) { .finding-review { background: rgba(255, 204, 0, 0.4); border-bottom-width: 2px; border-bottom-color: #a05a00; } }
 /* The finding that the findings panel or Next Finding revealed: the
    selection's active colour, also while the panel has the keyboard focus
    and the selection itself is grey, with a thicker underline and a short

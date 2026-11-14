@@ -5,7 +5,7 @@ import SwiftUI
 /// A tab of the Settings window. The window remembers the last tab under
 /// `key`, so ⌘, opens it again.
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, diagrams, checks, assistant
+    case general, diagrams, checks, assistant, reviews
 
     static let key = "settingsTab"
 
@@ -17,6 +17,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .diagrams: String(localized: "Diagrams")
         case .checks: String(localized: "Checks")
         case .assistant: String(localized: "Assistant")
+        case .reviews: String(localized: "Reviews")
         }
     }
 
@@ -26,6 +27,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .diagrams: "point.3.connected.trianglepath.dotted"
         case .checks: "checklist"
         case .assistant: "sparkles"
+        case .reviews: "text.bubble"
         }
     }
 
@@ -119,6 +121,10 @@ struct SettingsView: View {
                 .settingsWindow(for: .assistant)
                 .tabItem { Label(SettingsTab.assistant.title, systemImage: SettingsTab.assistant.symbol) }
                 .tag(SettingsTab.assistant)
+            ReviewerSettings()
+                .settingsWindow(for: .reviews)
+                .tabItem { Label(SettingsTab.reviews.title, systemImage: SettingsTab.reviews.symbol) }
+                .tag(SettingsTab.reviews)
         }
     }
 }

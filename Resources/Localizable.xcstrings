@@ -193,6 +193,7 @@
         }
       }
     },
+    "%lld findings remain. Reviewers do not repeat what the checks find.": {},
     "%lld lines": {
       "localizations": {
         "en": {
@@ -217,6 +218,16 @@
     },
     "%lld models.": {},
     "%lld more": {},
+    "%lld of %lld reviewers: ready": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$lld of %2$lld reviewers: ready"
+          }
+        }
+      }
+    },
     "%lld of %lld sentences (%@)": {
       "localizations": {
         "en": {
@@ -228,6 +239,7 @@
       }
     },
     "%lld percent": {},
+    "%lld reviewers": {},
     "%lld rules": {
       "localizations": {
         "en": {
@@ -300,6 +312,8 @@
     "A local server must be on this Mac: use localhost or 127.0.0.1. For a server elsewhere, choose OpenAI-compatible service.": {},
     "A profile name is one line of at most 64 characters, without spaces at the start or end.": {},
     "A profile named “%@” already exists.": {},
+    "A project's own reviewers go in “.diagramstudio/reviewers” in the project folder. They win over yours with the same name.": {},
+    "A reviewer asks for a strong model. Models on this Mac can miss problems in a whole document.": {},
     "A rule name has only letters, digits, “-” and “_”, and starts with a letter or digit.": {},
     "A server on this Mac with the OpenAI API, such as Ollama, LM Studio or llama.cpp. Text stays on this Mac.": {},
     "A service with the OpenAI API, such as OpenAI, Mistral or OpenRouter, with your own key. Text that a request needs goes to the service.": {},
@@ -326,6 +340,7 @@
     "Add at least one word.": {},
     "Add from URL": {},
     "Add from URL…": {},
+    "Add reviewers in Settings > Reviews.": {},
     "Add “%@” to Accepted Words": {},
     "Add “%@” to Rejected Words": {},
     "Add “%@” to the project’s accepted words?": {},
@@ -334,6 +349,8 @@
     "Added: %@": {},
     "Address": {},
     "Address:": {},
+    "Addressed": {},
+    "Again": {},
     "Align Centre": {},
     "Align Left": {},
     "Align Right": {},
@@ -345,6 +362,7 @@
     "Another script is running in this window.": {},
     "Anthropic": {},
     "Anthropic’s Claude models with your own key. Text that a request needs goes to Anthropic.": {},
+    "Any": {},
     "Anyone with the link can watch this diagram in a web browser while this window is open. They see each change you make. They cannot edit it.": {},
     "Apache License 2.0": {},
     "Apple on-device model": {},
@@ -400,6 +418,7 @@
     "Checks.zip": {},
     "Choose a PlantUML, Mermaid or Markdown file.": {},
     "Choose a model in Settings > Assistant.": {},
+    "Choose a provider in Settings > Assistant.": {},
     "Choose a provider to get points.": {},
     "Choose a replacement": {},
     "Choose a style folder or a zip file. Diagram Studio copies the rules and does not run anything in them.": {},
@@ -407,6 +426,7 @@
     "Classic": {},
     "Clear": {},
     "Clear Cache": {},
+    "Clear Review": {},
     "Click Save to save the document in its original location again, or Save As to choose a new location. Click Close to close the window without saving.": {},
     "Close": {},
     "Code": {},
@@ -414,6 +434,7 @@
     "Code Block": {},
     "Collapse Diagram": {},
     "Column": {},
+    "Comments": {},
     "Components": {},
     "Configuration": {},
     "Configuration: %@": {},
@@ -426,6 +447,7 @@
     "Copied diagram as SVG": {},
     "Copied diagram as image": {},
     "Copied diagram source": {},
+    "Copy": {},
     "Copy Built-in Scripts to Folder": {},
     "Copy Diagram": {},
     "Copy Image": {},
@@ -535,6 +557,10 @@
     "Diagram, %@": {},
     "Diagrams": {},
     "Diagrams use Increased Contrast now, because Increase Contrast is on in System Settings. They use %@ again when it is off.": {},
+    "Dismiss": {},
+    "Dismiss Comment": {},
+    "Dismissed": {},
+    "Dismiss…": {},
     "Document": {},
     "Document Format": {},
     "Document Kind": {},
@@ -544,6 +570,7 @@
     "Documents that name it in their front matter use the default profile instead.": {},
     "Document…": {},
     "Done": {},
+    "Done: every reviewer says the document is ready.": {},
     "Don’t Allow": {},
     "Download": {},
     "Download Vale styles that others publish, such as Microsoft, Google and Red Hat.": {},
@@ -569,6 +596,7 @@
     "Duplicate to Style": {},
     "Dutch": {},
     "EBNF diagram": {},
+    "Each reviewer reads the whole document for its reader and goal, and gives a verdict and comments.": {},
     "Edit %@.%@": {
       "localizations": {
         "en": {
@@ -650,8 +678,10 @@
     "Format:": {},
     "Formula": {},
     "Front Matter": {},
+    "Full Review": {},
     "Gantt chart": {},
     "General": {},
+    "Gentle": {},
     "Get Styles": {},
     "Get Styles…": {},
     "Ghost Text": {},
@@ -664,6 +694,7 @@
     "GitHub’s answer could not be read.": {},
     "Glass": {},
     "Goal": {},
+    "Goal:": {},
     "Grade %lld (%@)": {
       "localizations": {
         "en": {
@@ -744,6 +775,8 @@
     "Its settings go too. You can put the folder back from the Trash and import it again.": {},
     "JSON diagram": {},
     "Kanban board": {},
+    "Keep Reviews in the Project?": {},
+    "Keep on This Mac": {},
     "Kind": {},
     "Language": {},
     "Language:": {},
@@ -771,9 +804,12 @@
     "Load Models": {},
     "Local server": {},
     "Longest sentence": {},
+    "Look for": {},
+    "Look for:": {},
     "Lowest score": {},
     "MIT License": {},
     "Make a new style or import a Vale style to add it here.": {},
+    "Mark as Addressed": {},
     "Markdown": {
       "comment": "A name, which stays the same in every language.",
       "shouldTranslate": false
@@ -805,13 +841,17 @@
     "Move Row": {},
     "Move Row Down": {},
     "Move Row Up": {},
+    "Move the reviewer to the Trash": {},
     "Move the rule %@ to the Trash?": {},
     "Move the selected style to the Trash.": {},
     "Move the style %@ to the Trash?": {},
     "Move to Trash": {},
     "My Checks": {},
+    "My Reviewers": {},
     "Name": {},
+    "Name:": {},
     "Native (faster)": {},
+    "New": {},
     "New ${kind} with ${text}": {
       "comment": "The summary of the New Diagram action in Shortcuts.",
       "extractionState": "manual"
@@ -822,6 +862,7 @@
     "New Mermaid Diagram": {},
     "New Profile": {},
     "New Profile…": {},
+    "New Reviewer": {},
     "New Rule in %@": {},
     "New Rule…": {},
     "New Script": {},
@@ -832,12 +873,17 @@
     "No Findings": {},
     "No Outline": {},
     "No Points": {},
+    "No Review": {},
+    "No Reviewer": {},
+    "No Reviewers": {},
     "No Selection": {},
     "No Vale style was found. A style is a folder of rules: YAML files with a line such as “extends: existence”.": {},
     "No assistant provider is chosen in Settings > Assistant.": {},
+    "No comments.": {},
     "No findings": {},
     "No findings in the sample": {},
     "No license text.": {},
+    "No open comments.": {},
     "No profile is named “%@”, so the default profile %@ checks this document.": {
       "localizations": {
         "en": {
@@ -852,10 +898,12 @@
     "No text is selected.": {},
     "No updates. Checked %@.": {},
     "No, downloaded when needed": {},
+    "Normal": {},
     "Not checked": {},
     "Not checked yet": {},
     "Not covered": {},
     "Not downloaded.": {},
+    "Not ready": {},
     "Not verified. Nothing published a SHA-256 checksum for this file, so Diagram Studio cannot tell whether it is the file that its author published. Install it only if you trust the address.": {},
     "Notes": {},
     "Nothing Selected": {},
@@ -870,6 +918,7 @@
     "One per line: spelling: other spelling": {},
     "One per line: word: replacement": {},
     "Only a word or a short phrase on one line can be added.": {},
+    "Open": {},
     "Open %@ in your browser": {},
     "Open Approval Page": {},
     "Open Checkers Folder": {},
@@ -885,6 +934,7 @@
     "OpenDocument Text…": {},
     "OpenDocument text": {},
     "Other languages": {},
+    "Outdated": {},
     "PDF": {
       "comment": "A name, which stays the same in every language.",
       "shouldTranslate": false
@@ -933,14 +983,22 @@
     "Profile: %@": {},
     "Profile: %@, from the front matter": {},
     "Profile: %@, the default": {},
+    "Project": {},
     "Promote Headings": {},
     "Provider:": {},
     "Put the cursor in a sentence of a paragraph first.": {},
     "Question": {},
+    "Quote not found": {},
     "Readability": {},
     "Readability Limit": {},
+    "Reader:": {},
     "Reading level": {},
+    "Ready": {},
+    "Ready after changes": {},
     "Ready. Uses %@.": {},
+    "Reason (optional)": {},
+    "Reference text": {},
+    "Reference text, such as a glossary (at most %lld characters):": {},
     "Remove": {},
     "Remove API key": {},
     "Remove Download": {},
@@ -965,10 +1023,36 @@
     "Rendering diagrams…": {},
     "Rendering…": {},
     "Renders a PlantUML or Mermaid diagram as a PNG, PDF or SVG image. Give a diagram file or diagram text. The image is light, like an export.": {},
+    "Reopen": {},
     "Replace": {},
     "Replace %@?": {},
     "Replace with “%@”": {},
+    "Resolved": {},
     "Return to Markdown Document": {},
+    "Revert": {},
+    "Review": {},
+    "Review Again": {},
+    "Review Again checks the active comments against the current text. Full Review reads the whole document again.": {},
+    "Review Document": {},
+    "Review Document asks reviewers to read the whole document, as an editor does before publishing.": {},
+    "Review Document…": {},
+    "Review a short sample document with this reviewer.": {},
+    "Review provider:": {},
+    "Reviewer: %@": {},
+    "Reviews": {},
+    "Reviews can go in “.diagramstudio/reviews” in %@, so they travel with the project. Git can track them or ignore them.": {},
+    "Reviews can use a strong cloud model while the rest of the assistant uses a model on this Mac. Set up each provider in the Assistant tab.": {},
+    "Round %lld: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Round %1$lld: %2$@"
+          }
+        }
+      }
+    },
+    "Rounds": {},
     "Rule": {},
     "Rules": {},
     "Rules for plain language in English and Dutch: long sentences, passive voice, em dashes, abbreviations without their full term and difficult words. Diagram Studio runs them with Vale %@. A .vale.ini in the document's folder or a folder above it is used instead.": {},
@@ -982,6 +1066,7 @@
       "shouldTranslate": false
     },
     "SVG…": {},
+    "Same as Assistant": {},
     "Sample": {},
     "Sample text": {},
     "Sankey diagram": {},
@@ -995,13 +1080,26 @@
     "Score": {},
     "Script": {},
     "Scripts": {},
+    "Scroll to the section.": {},
     "Search": {},
+    "See:": {},
     "Select a component to see its license.": {},
     "Select a diagram or another supported item to inspect it.": {},
+    "Select a reviewer, or duplicate a starter to make your own.": {},
     "Select a style or a script in the sidebar.": {},
     "Select a word or a few words in a paragraph first.": {},
     "Select the text that describes the diagram first.": {},
     "Send text to %@?": {},
+    "Sends %lld characters %@, in %lld requests.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Sends %1$lld characters %2$@, in %3$lld requests."
+          }
+        }
+      }
+    },
     "Sends a short request without document text.": {},
     "Sentence case": {},
     "Sentence lengths": {},
@@ -1042,12 +1140,17 @@
     "Soft Pastel": {},
     "Source": {},
     "Spelling checks and the rules of other styles accept the word. The built-in rules still flag it.": {},
+    "Start Review": {},
     "Start Sharing": {},
+    "Starters": {},
     "Starting…": {},
     "Stop": {},
     "Stop Sharing": {},
     "Stopped.": {},
+    "Strict": {},
+    "Strictness:": {},
     "Strikethrough": {},
+    "Strong": {},
     "Styles are downloaded from GitHub and are not included in Diagram Studio. Each has its own licence.": {},
     "Suggest Fix": {},
     "Suggest Next Words": {},
@@ -1081,6 +1184,7 @@
     "The address must start with https://, so nobody can change the file on its way.": {},
     "The address of a service must start with https://.": {},
     "The answer was cut off because it reached its length limit.": {},
+    "The answer was not a review.": {},
     "The archive has a file in a form that Diagram Studio cannot read: %@.": {},
     "The archive has a file outside its own folder: %@.": {},
     "The archive has a symbolic link: %@. Styles cannot have links.": {},
@@ -1135,6 +1239,7 @@
     "The download is too large. A style can be at most 50 MB.": {},
     "The download matched the SHA-256 checksum that GitHub publishes.": {},
     "The downloaded file did not pass its SHA-256 check.": {},
+    "The editor did not give the text.": {},
     "The editor is not ready. Try again in a moment.": {},
     "The file": {},
     "The file is not a zip archive.": {},
@@ -1160,6 +1265,7 @@
     "The native engine needs a Mac with Apple Silicon. PlantUML diagrams use the built-in engine.": {},
     "The native engine renders PlantUML diagrams much faster. Diagram Studio downloads it from PlantUML's GitHub page when a PlantUML diagram first renders (%@). Diagrams that read other files use the built-in engine.": {},
     "The next request asks again.": {},
+    "The next round sends the reason to the reviewer.": {},
     "The number of times must be 1 or more.": {},
     "The on-device model is not available.": {},
     "The on-device model is not ready yet. macOS may still be downloading it.": {},
@@ -1189,6 +1295,9 @@
     "The release has several zip files: %@. Choose one.": {},
     "The renderer to use. Without one, a .mmd or .mermaid file uses Mermaid and anything else uses PlantUML.": {},
     "The requested diagram renderer is not available.": {},
+    "The review could not be saved.": {},
+    "The review is done: %lld open comments.": {},
+    "The reviewer could not be saved.": {},
     "The rule could not be saved": {},
     "The rule is not complete.": {},
     "The script ended with exit status %lld and gave no message.": {},
@@ -1223,12 +1332,15 @@
     "This copy of Diagram Studio does not include pandoc.": {},
     "This diagram is shared. Anyone with the link can watch it until you stop sharing or close the window.": {},
     "This diagram uses other files, which Quick Look cannot read. Open it in Diagram Studio to render it.": {},
+    "This is a starter. Duplicate it to change it.": {},
     "This phrase occurs too often.": {},
     "This replaces your style %@. Its settings stay.": {},
     "Tin Can server": {},
     "Title Case": {},
+    "Try": {},
     "Try %lld of 3": {},
     "Try Again": {},
+    "Try Reviewer": {},
     "Turn Off %@": {},
     "Turn On": {},
     "Turn it on to check documents with Vale and checker scripts.": {},
@@ -1273,6 +1385,7 @@
     },
     "Use Increased Contrast when Increase Contrast is on in System Settings": {},
     "Use Load Models first": {},
+    "Use Project Folder": {},
     "Use for All Documents": {},
     "Use one spelling: “%s” or “%s”.": {
       "localizations": {
@@ -1303,7 +1416,11 @@
     "Warning": {},
     "Website": {},
     "What should the text do, for whom?": {},
+    "What the reader must be able to do": {},
+    "Who reads the document": {},
+    "Whole Document": {},
     "Withdraw": {},
+    "Withdrawn": {},
     "Word Document": {},
     "Word Document…": {},
     "Word document": {},
@@ -1344,6 +1461,7 @@
     "You already have a style of this name. Its rules and settings are replaced.": {},
     "Your answer": {},
     "Your chosen theme comes back when Increase Contrast is off.": {},
+    "Your reason: %@": {},
     "Zoom": {},
     "Zoom %lld%%": {},
     "Zoom In": {},
@@ -1412,6 +1530,17 @@
     },
     "the service": {},
     "timeline": {},
+    "to %@ at %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "to %1$@ at %2$@"
+          }
+        }
+      }
+    },
+    "to %@, on this Mac": {},
     "treemap": {},
     "unknown version": {},
     "use case diagram": {},

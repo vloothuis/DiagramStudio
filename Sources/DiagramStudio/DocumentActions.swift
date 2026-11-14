@@ -109,6 +109,9 @@ struct AssistantActions {
     var suggestNextWords: @MainActor () -> Void = {}
     var runChecker: @MainActor () -> Void = {}
     var showPlan: @MainActor () -> Void = {}
+    /// Whether Review Document can open its sheet.
+    var canReview = false
+    var review: @MainActor () -> Void = {}
 }
 
 private struct DocumentActionsKey: FocusedValueKey {

@@ -48,6 +48,7 @@ const uses = {
   PlantUML: 'PlantUML diagrams',
   Pandoc: 'Word and OpenDocument export',
   Vale: 'Checks',
+  Reviewers: 'Review mode',
 }
 
 // The app's own files.
@@ -279,13 +280,14 @@ for (const file of shipped.filter((file) => /^PlantUML\/[^/]+\.min\.js$/.test(fi
 }
 // A component can also be a program outside the resources, such as
 // Helpers/dot, which `program` names relative to the app's Contents folder,
-// or a program that the app downloads, with `bundled: false`. Neither has
+// or a program that the app downloads, with `bundled: false`, or a Swift
+// package that is compiled into the app, with `linked: true`. None has
 // files in the resources, so `use` names the resource folder whose use they
-// share: the window lists them only when that folder ships. The app also
-// checks that `program` is in the bundle.
+// share: the window lists them only when that folder ships, or always for
+// a linked package. The app also checks that `program` is in the bundle.
 for (const component of config.components) {
   const files = (component.files ?? []).filter((file) => shipped.includes(file))
-  if (component.bundled !== false && !component.program && !files.length) continue
+  if (component.bundled !== false && !component.program && !component.linked && !files.length) continue
   for (const file of files) covered.add(file)
   add(component.name, {
     version: component.version,
@@ -310,8 +312,8 @@ for (const component of config.components) {
 // The diagram themes are the app's own, built by Scripts/theme-mockups, and
 // so are the scripts and checkers of the Scripts menu, the built-in Vale
 // style with Vale's output template and sandbox profile, the assistant's
-// prompts, and the sandbox profile of the native PlantUML engine.
-const isOwn = (file) => file.startsWith('Themes/') || file.startsWith('Scripts/') || file.startsWith('Vale/') || file.startsWith('Assistant/') || file === 'PlantUMLNative/plantuml-native.sb'
+// prompts and starter reviewers, and the sandbox profile of the native PlantUML engine.
+const isOwn = (file) => file.startsWith('Themes/') || file.startsWith('Scripts/') || file.startsWith('Vale/') || file.startsWith('Assistant/') || file.startsWith('Reviewers/') || file === 'PlantUMLNative/plantuml-native.sb'
 for (const file of shipped.filter((file) => !covered.has(file) && !isOwn(file))) {
   errors.push(`${file} has no known source. Add it to notices/build.js or to a component in notices/components.json.`)
 }
