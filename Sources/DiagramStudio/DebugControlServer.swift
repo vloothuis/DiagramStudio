@@ -659,8 +659,8 @@ final class DebugControlServer {
             return ["exported": path]
         },
         "settings": { arguments in
-            // Opens Settings at a tab, as the menus do: "general", "diagrams", "assistant"
-            // or "checks". The Checks tab selects a style by name, a checker
+            // Opens Settings at a tab, as the menus do: "general", "diagrams", "assistant",
+            // "reviews" or "checks". The Checks tab selects a style by name, a checker
             // script by its path, or a rule by "Style.Rule".
             guard let tab = SettingsTab(rawValue: arguments["tab"] as? String ?? SettingsTab.stored().rawValue) else {
                 throw DebugError("Give a tab: \(SettingsTab.allCases.map(\.rawValue).joined(separator: ", ")).")

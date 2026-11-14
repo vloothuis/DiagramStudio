@@ -102,10 +102,10 @@ struct ReviewerSettings: View {
                     }
                 }
                 Text("Look for:").font(.caption)
-                TextEditor(text: $draft.focus).font(.body).frame(height: 80).border(.quaternary)
+                TextEditor(text: $draft.focus).font(.body).foregroundStyle(isEditable ? .primary : .secondary).frame(height: 80).border(.quaternary)
                     .accessibilityLabel("Look for")
                 Text("Reference text, such as a glossary (at most \(Reviewer.referenceLimit) characters):").font(.caption)
-                TextEditor(text: $draft.reference).font(.body).frame(height: 50).border(.quaternary)
+                TextEditor(text: $draft.reference).font(.body).foregroundStyle(isEditable ? .primary : .secondary).frame(height: 50).border(.quaternary)
                     .accessibilityLabel("Reference text")
                 }
                 .disabled(!isEditable)

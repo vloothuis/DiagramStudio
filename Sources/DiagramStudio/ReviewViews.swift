@@ -33,7 +33,7 @@ struct ReviewSheet: View {
                         }
                     }
                 }
-                .frame(minHeight: 180)
+                .frame(minHeight: 280)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(sendsLine).font(.caption)
