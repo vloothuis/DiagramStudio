@@ -441,7 +441,30 @@ package enum ReviewStore {
         let projectPath = project.standardizedFileURL.path + "/"
         guard documentPath.hasPrefix(projectPath) else { return nil }
         let relative = String(documentPath.dropFirst(projectPath.count))
-        return project.appendingPathComponent(".diagramstudio/reviews", isDirectory: true).appendingPathComponent(relative + ".json")
+        let file = project.appendingPathComponent(".diagramstudio/reviews", isDirectory: true).appendingPathComponent(relative + ".json")
+        return isInside(file, project) ? file : nil
+    }
+
+    /// Whether a file stays in the project once symbolic links are
+    /// followed. A cloned project could link `.diagramstudio` or a folder
+    /// in it elsewhere, and a review must not be written there.
+    package static func isInside(_ file: URL, _ project: URL) -> Bool {
+        let root = resolved(project).path + "/"
+        // The file itself may be a link too.
+        return resolved(file).path.hasPrefix(root) && resolved(file.deletingLastPathComponent()).path.appending("/").hasPrefix(root)
+    }
+
+    /// A path with its links followed. Foundation follows them only in a
+    /// path that exists, so this resolves the nearest folder that does and
+    /// adds the rest.
+    private static func resolved(_ url: URL) -> URL {
+        var existing = url.standardizedFileURL
+        var rest: [String] = []
+        while !FileManager.default.fileExists(atPath: existing.path), existing.path != "/" {
+            rest.insert(existing.lastPathComponent, at: 0)
+            existing.deleteLastPathComponent()
+        }
+        return rest.reduce(existing.resolvingSymlinksInPath()) { $0.appendingPathComponent($1) }
     }
 
     /// The file of a document's review in Application Support, by a hash

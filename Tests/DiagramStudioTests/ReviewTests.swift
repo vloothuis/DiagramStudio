@@ -60,6 +60,12 @@ struct ReviewerTests {
         #expect(ReviewerLibrary.projectFolder(for: document)?.standardizedFileURL.path == root.standardizedFileURL.path)
         let project = try #require(ReviewerLibrary.projectFolder(for: document))
         #expect(ReviewStore.projectFile(for: document, project: project)?.path.hasSuffix(".diagramstudio/reviews/docs/design/plan.md.json") == true)
+        // A linked folder that leads out of the project gets no review file.
+        let outside = root.appendingPathComponent("../\(UUID().uuidString)").standardizedFileURL
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent(".diagramstudio"), withDestinationURL: outside)
+        #expect(ReviewStore.projectFile(for: document, project: project) == nil)
     }
 }
 

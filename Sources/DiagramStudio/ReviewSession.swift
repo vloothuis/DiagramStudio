@@ -422,6 +422,11 @@ final class ReviewSession: ObservableObject {
             }
             write(to: file)
         case .project(let file):
+            // A link may have appeared since the document opened.
+            guard let project = model?.fileURL.flatMap(ReviewerLibrary.projectFolder(for:)), ReviewStore.isInside(file, project) else {
+                assistant?.report(CocoaError(.fileWriteNoPermission), title: String(localized: "The review could not be saved."))
+                return
+            }
             write(to: file)
         }
     }
