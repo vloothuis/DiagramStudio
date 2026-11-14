@@ -66,6 +66,10 @@ struct ReviewerTests {
         defer { try? FileManager.default.removeItem(at: outside) }
         try FileManager.default.createSymbolicLink(at: root.appendingPathComponent(".diagramstudio"), withDestinationURL: outside)
         #expect(ReviewStore.projectFile(for: document, project: project) == nil)
+        // A dangling link too.
+        try FileManager.default.removeItem(at: root.appendingPathComponent(".diagramstudio"))
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent(".diagramstudio"), withDestinationURL: outside.appendingPathComponent("missing"))
+        #expect(ReviewStore.projectFile(for: document, project: project) == nil)
     }
 }
 

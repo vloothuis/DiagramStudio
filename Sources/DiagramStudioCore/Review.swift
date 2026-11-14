@@ -445,26 +445,23 @@ package enum ReviewStore {
         return isInside(file, project) ? file : nil
     }
 
-    /// Whether a file stays in the project once symbolic links are
-    /// followed. A cloned project could link `.diagramstudio` or a folder
-    /// in it elsewhere, and a review must not be written there.
+    /// Whether a file is in the project with no symbolic link on the way.
+    /// A cloned project could link `.diagramstudio` or a folder in it
+    /// elsewhere, also to a place that does not exist yet, and a review
+    /// must not be written there. Links are looked at, not followed.
     package static func isInside(_ file: URL, _ project: URL) -> Bool {
-        let root = resolved(project).path + "/"
-        // The file itself may be a link too.
-        return resolved(file).path.hasPrefix(root) && resolved(file.deletingLastPathComponent()).path.appending("/").hasPrefix(root)
-    }
-
-    /// A path with its links followed. Foundation follows them only in a
-    /// path that exists, so this resolves the nearest folder that does and
-    /// adds the rest.
-    private static func resolved(_ url: URL) -> URL {
-        var existing = url.standardizedFileURL
-        var rest: [String] = []
-        while !FileManager.default.fileExists(atPath: existing.path), existing.path != "/" {
-            rest.insert(existing.lastPathComponent, at: 0)
-            existing.deleteLastPathComponent()
+        let root = project.standardizedFileURL.path
+        let path = file.standardizedFileURL.path
+        guard path.hasPrefix(root + "/") else { return false }
+        var current = URL(fileURLWithPath: root, isDirectory: true)
+        for component in path.dropFirst(root.count + 1).split(separator: "/") {
+            guard component != "..", component != "." else { return false }
+            current.appendPathComponent(String(component))
+            // attributesOfItem does not follow a link, so a dangling one shows too.
+            guard let type = (try? FileManager.default.attributesOfItem(atPath: current.path))?[.type] as? FileAttributeType else { break }
+            if type == .typeSymbolicLink { return false }
         }
-        return rest.reduce(existing.resolvingSymlinksInPath()) { $0.appendingPathComponent($1) }
+        return true
     }
 
     /// The file of a document's review in Application Support, by a hash
