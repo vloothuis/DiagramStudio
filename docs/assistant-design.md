@@ -22,6 +22,7 @@ One protocol in the app target, `AssistantProvider`, with one call that returns 
 | Local server | On the Mac | Ollama, LM Studio, llama.cpp and others, through the OpenAI-compatible API on `localhost` |
 | OpenAI-compatible cloud | Cloud | OpenAI, Mistral, OpenRouter and others. Same code as the local server, with a base URL and a key |
 | Anthropic | Cloud | Messages API with the user's own key |
+| Claude Code | Cloud | The user's `claude` command and its sign-in, without tools |
 
 - Keys are stored in the Keychain, never in preferences or logs.
 - Settings gets an **Assistant** tab: the provider, its address, key and model, Load Models and a Test button. When features arrive, each can get a provider of its own; for example, ghost text can use a local model while diagram fixes use a cloud model.
@@ -97,7 +98,7 @@ The assistant answers in the language of the text, from `DocumentLanguage.detect
 ## Code layout
 
 - `DiagramStudio/AssistantProvider.swift`: the request, the reply, errors, the protocol and `AssistantHTTP`.
-- `DiagramStudio/AssistantProviders.swift`: the four providers.
+- `DiagramStudio/AssistantProviders.swift`: the HTTP and on-device providers. `DiagramStudio/AssistantClaudeCode.swift`: the Claude Code provider.
 - `DiagramStudio/AssistantService.swift`: settings, Keychain, consent and Activity. Every request goes through `AssistantService.send`.
 - `DiagramStudio/AssistantSettings.swift`: the Settings tab and the consent alert.
 - `DiagramStudioCore/AssistantPromptFiles.swift` and `Resources/Assistant`: the prompt files and how they are read and filled.

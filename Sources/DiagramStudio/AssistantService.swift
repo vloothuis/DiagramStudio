@@ -157,6 +157,7 @@ final class AssistantService: ObservableObject {
         static let openAIURL = "assistantOpenAIURL"
         static let openAIModel = "assistantOpenAIModel"
         static let anthropicModel = "assistantAnthropicModel"
+        static let claudeCodeModel = "assistantClaudeCodeModel"
         static let consent = "assistantConsent"
         static let ghostText = "assistantGhostText"
         static let ghostTextPauses = "assistantGhostTextPauses"
@@ -174,6 +175,10 @@ final class AssistantService: ObservableObject {
     let http: AssistantHTTP
     /// Anthropic's API. Tests point it at a fake server.
     var anthropicBaseURL = URL(string: "https://api.anthropic.com/v1")! // Not localised: URL
+    /// Finds the `claude` command of Claude Code. Tests give it a fake.
+    var locateClaudeCode: () -> URL? = { ClaudeCodeProvider.locate() }
+    /// Runs the `claude` command. Tests give it a fake.
+    var claudeCodeRunner: ClaudeCodeProvider.Runner = { try await ClaudeCodeProvider.runProcess($0, $1, $2, $3, $4) }
     @Published private(set) var activity: [AssistantActivity] = []
     /// Changes when consent changes, so Settings can show it.
     @Published private(set) var consentRevision = 0
@@ -201,7 +206,7 @@ final class AssistantService: ObservableObject {
         switch kind {
         case .localServer: defaults.string(forKey: Keys.localURL) ?? Self.defaultLocalURL
         case .openAICompatible: defaults.string(forKey: Keys.openAIURL) ?? Self.defaultOpenAIURL
-        case .appleOnDevice, .anthropic: ""
+        case .appleOnDevice, .anthropic, .claudeCode: ""
         }
     }
 
@@ -210,7 +215,7 @@ final class AssistantService: ObservableObject {
         switch kind {
         case .localServer: defaults.set(address, forKey: Keys.localURL)
         case .openAICompatible: defaults.set(address, forKey: Keys.openAIURL)
-        case .appleOnDevice, .anthropic: break
+        case .appleOnDevice, .anthropic, .claudeCode: break
         }
     }
 
@@ -219,6 +224,7 @@ final class AssistantService: ObservableObject {
         case .localServer: defaults.string(forKey: Keys.localModel) ?? ""
         case .openAICompatible: defaults.string(forKey: Keys.openAIModel) ?? ""
         case .anthropic: defaults.string(forKey: Keys.anthropicModel) ?? AnthropicProvider.defaultModel
+        case .claudeCode: defaults.string(forKey: Keys.claudeCodeModel) ?? ""
         case .appleOnDevice: ""
         }
     }
@@ -230,6 +236,7 @@ final class AssistantService: ObservableObject {
         case .localServer: defaults.set(model, forKey: Keys.localModel)
         case .openAICompatible: defaults.set(model, forKey: Keys.openAIModel)
         case .anthropic: defaults.set(model, forKey: Keys.anthropicModel)
+        case .claudeCode: defaults.set(model, forKey: Keys.claudeCodeModel)
         case .appleOnDevice: break
         }
     }
@@ -294,7 +301,7 @@ final class AssistantService: ObservableObject {
             }
         case .openAICompatible:
             guard scheme == "https" else { throw AssistantError.invalidAddress(String(localized: "The address of a service must start with https://.")) }
-        case .appleOnDevice, .anthropic:
+        case .appleOnDevice, .anthropic, .claudeCode:
             break
         }
         return url
@@ -313,6 +320,8 @@ final class AssistantService: ObservableObject {
         case .anthropic:
             guard let key = secrets.key(for: kind.rawValue) else { throw AssistantError.missingKey }
             return AnthropicProvider(model: model(for: kind), apiKey: key, baseURL: anthropicBaseURL, http: http)
+        case .claudeCode:
+            return ClaudeCodeProvider(executable: locateClaudeCode(), model: model(for: kind), run: claudeCodeRunner)
         }
     }
 
@@ -323,6 +332,8 @@ final class AssistantService: ObservableObject {
         switch kind {
         case .appleOnDevice, .localServer: nil
         case .anthropic: anthropicBaseURL.host?.lowercased()
+        // Claude Code sends to Anthropic with the user's sign-in.
+        case .claudeCode: "api.anthropic.com" // Not localised: host
         case .openAICompatible: (try? checkedAddress(for: kind))?.host?.lowercased()
         }
     }
