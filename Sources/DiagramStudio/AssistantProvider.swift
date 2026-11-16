@@ -92,6 +92,7 @@ enum AssistantProviderKind: String, CaseIterable, Identifiable, Codable, Sendabl
     case localServer = "local"
     case openAICompatible = "openai"
     case anthropic
+    case claudeCode = "claudecode"
 
     var id: String { rawValue }
 
@@ -101,6 +102,7 @@ enum AssistantProviderKind: String, CaseIterable, Identifiable, Codable, Sendabl
         case .localServer: String(localized: "Local server")
         case .openAICompatible: String(localized: "OpenAI-compatible service")
         case .anthropic: String(localized: "Anthropic")
+        case .claudeCode: String(localized: "Claude Code")
         }
     }
 
@@ -108,14 +110,13 @@ enum AssistantProviderKind: String, CaseIterable, Identifiable, Codable, Sendabl
     var sendsTextOffDevice: Bool {
         switch self {
         case .appleOnDevice, .localServer: false
-        case .openAICompatible, .anthropic: true
+        case .openAICompatible, .anthropic, .claudeCode: true
         }
     }
 
     var needsKey: Bool {
         switch self {
-        case .appleOnDevice: false
-        case .localServer: false
+        case .appleOnDevice, .localServer, .claudeCode: false
         case .openAICompatible, .anthropic: true
         }
     }

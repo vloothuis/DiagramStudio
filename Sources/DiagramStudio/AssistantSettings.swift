@@ -55,6 +55,9 @@ private struct AssistantProviderSettings: View {
             if kind == .appleOnDevice {
                 appleStatus
             }
+            if kind == .claudeCode {
+                claudeCodeStatus
+            }
             if kind.hasAddress {
                 LabeledContent("Address:") {
                     TextField("Address", text: $address, prompt: Text(kind == .localServer ? AssistantService.defaultLocalURL : AssistantService.defaultOpenAIURL))
@@ -125,6 +128,7 @@ private struct AssistantProviderSettings: View {
     private var modelPrompt: Text {
         switch kind {
         case .anthropic: Text(verbatim: AnthropicProvider.defaultModel)
+        case .claudeCode: Text("Claude Code’s default")
         case .localServer: Text(verbatim: "llama3.2") // Not localised: model id
         default: Text("Model name")
         }
@@ -140,6 +144,8 @@ private struct AssistantProviderSettings: View {
             String(localized: "A service with the OpenAI API, such as OpenAI, Mistral or OpenRouter, with your own key. Text that a request needs goes to the service.")
         case .anthropic:
             String(localized: "Anthropic’s Claude models with your own key. Text that a request needs goes to Anthropic.")
+        case .claudeCode:
+            String(localized: "Claude models through Claude Code on this Mac, with your Claude Code sign-in instead of an API key. Requests run without tools, so Claude only answers with text. Text that a request needs goes to Anthropic.")
         }
     }
 
@@ -151,6 +157,16 @@ private struct AssistantProviderSettings: View {
                 .foregroundStyle(.secondary)
         case .unavailable(let reason):
             Text(reason).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var claudeCodeStatus: some View {
+        if let url = service.locateClaudeCode() {
+            Text("Found at \(url.path).").foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        } else {
+            Text(ClaudeCodeProvider.notFoundMessage).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
