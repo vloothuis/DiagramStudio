@@ -131,6 +131,35 @@ struct ReviewAnchoringTests {
         #expect(heading != nil)
     }
 
+    @Test func anAcceptedSuggestionThatKeepsItsQuoteStaysAddressed() throws {
+        let quote = "Tokens expire after an hour."
+        var comment = ReviewComment(round: 1, reviewer: "A", heading: "Tokens", kind: "gap", severity: .minor, message: "Say how to renew.", quote: quote)
+        comment.anchor = ReviewAnchoring.anchor(quote: quote, in: ReviewOutline(Self.text).section(number: 3), of: Self.text)
+        comment.suggestion = quote + "\n\n- The app **renews** them.\n- Sign in again otherwise."
+        var review = Review()
+        review.comments = [comment]
+        func follow(_ text: String) -> Bool {
+            let locations = ReviewAnchoring.locate(review.comments, in: text)
+            return review.followEdits(edited: ReviewAnchoring.edited(review.comments, locations: locations, in: text), located: [comment.id])
+        }
+
+        // The suggestion is not in the text yet.
+        #expect(!follow(Self.text))
+        #expect(review.comments[0].status == .open)
+
+        // Accepted, as the Markdown editor writes the list: the quote is
+        // still there, and the comment does not open again.
+        let accepted = Self.text.replacingOccurrences(of: quote, with: quote + "\n\n* The app **renews** them.\n* Sign in again otherwise.")
+        review.comments[0].status = .addressed
+        review.comments[0].edit = .addressed
+        #expect(!follow(accepted))
+        #expect(review.comments[0].status == .addressed)
+
+        // Undo opens it again.
+        #expect(follow(Self.text))
+        #expect(review.comments[0].status == .open)
+    }
+
     @Test func anEditOfTheQuoteAddressesTheComment() throws {
         let outline = ReviewOutline(Self.text)
         var quoted = ReviewComment(round: 1, reviewer: "A", heading: "Sign-in", kind: "claim", severity: .major, message: "Why 90 days?", quote: "lasts 90 days")

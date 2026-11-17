@@ -358,6 +358,11 @@ package enum ReviewAnchoring {
     /// space, as after rewrapping a paragraph, is not a change. Comments
     /// without an anchor are never in the result, because no passage
     /// tells whether an edit was about them.
+    ///
+    /// A suggestion that keeps its quote, such as one that adds a sentence
+    /// after it, leaves the words at the anchor as they were. Such a
+    /// comment is edited while the text around the anchor has the
+    /// suggestion, so accepting it does not offer it again.
     package static func edited(_ comments: [ReviewComment], locations: [UUID: Location], in text: String) -> Set<UUID> {
         func words(_ text: String) -> [Substring] { text.split(whereSeparator: \.isWhitespace) }
         var result = Set<UUID>()
@@ -366,7 +371,9 @@ package enum ReviewAnchoring {
             switch locations[comment.id] {
             case .text(let range):
                 guard NSMaxRange(range) <= (text as NSString).length else { continue }
-                if words((text as NSString).substring(with: range)) != words(anchor.quote) { result.insert(comment.id) }
+                if words((text as NSString).substring(with: range)) != words(anchor.quote) || hasSuggestion(comment, around: range, in: text) {
+                    result.insert(comment.id)
+                }
             case .outdated:
                 result.insert(comment.id)
             case .heading, .document, nil:
@@ -374,6 +381,27 @@ package enum ReviewAnchoring {
             }
         }
         return result
+    }
+
+    /// Whether the text around a comment's quote already has its suggestion,
+    /// for a suggestion that keeps the quote and adds to it. Markdown marks
+    /// and white space do not count, because the Markdown editor writes
+    /// them in its own way.
+    static func hasSuggestion(_ comment: ReviewComment, around range: NSRange, in text: String) -> Bool {
+        guard let suggestion = comment.suggestion, let quote = comment.anchor?.quote else { return false }
+        func words(_ text: String) -> [String] {
+            text.split(whereSeparator: \.isWhitespace).map { $0.filter { $0.isLetter || $0.isNumber } }.filter { !$0.isEmpty }
+        }
+        let suggested = words(suggestion), quoted = words(quote)
+        func has(_ all: [String], _ part: [String]) -> Bool {
+            part.count <= all.count && (0...(all.count - part.count)).contains { all[$0..<($0 + part.count)].elementsEqual(part) }
+        }
+        guard suggested.count > quoted.count, !quoted.isEmpty, has(suggested, quoted) else { return false }
+        let source = text as NSString
+        let margin = (suggestion as NSString).length * 2 + 64
+        let start = max(range.location - margin, 0)
+        let end = min(NSMaxRange(range) + margin, source.length)
+        return has(words(source.substring(with: NSRange(location: start, length: end - start))), suggested)
     }
 
     /// Comments about the same text, from more than one reviewer: comments
