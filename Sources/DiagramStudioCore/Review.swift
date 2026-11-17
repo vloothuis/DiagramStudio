@@ -28,6 +28,31 @@ package struct Review: Codable, Equatable, Sendable {
         return result.sorted { $0.reviewer.localizedStandardCompare($1.reviewer) == .orderedAscending }
     }
 
+    /// Follows the writer's edits. An open comment whose quoted text was
+    /// edited becomes addressed. A comment that an edit addressed opens
+    /// again when its text is as the reviewer read it, as after Undo.
+    /// `edited` has the comments of `located` whose quoted text changed;
+    /// see `ReviewAnchoring.edited`. Returns whether a comment changed.
+    package mutating func followEdits(edited: Set<UUID>, located: Set<UUID>) -> Bool {
+        var changed = false
+        for index in comments.indices where located.contains(comments[index].id) {
+            let before = comments[index]
+            if edited.contains(before.id) {
+                if before.status == .open, before.edit == nil {
+                    comments[index].status = .addressed
+                    comments[index].edit = .addressed
+                }
+            } else if before.edit == .addressed, before.status == .addressed {
+                comments[index].status = .open
+                comments[index].edit = nil
+            } else if before.edit != nil {
+                comments[index].edit = nil
+            }
+            changed = changed || comments[index] != before
+        }
+        return changed
+    }
+
     /// Whether every reviewer says the document is ready and no comment is
     /// open.
     package var isDone: Bool {
@@ -113,6 +138,18 @@ package struct ReviewComment: Codable, Equatable, Identifiable, Sendable {
     package var status = Status.open
     /// The writer's reason to dismiss, or the reviewer's to keep it open.
     package var reason: String?
+    /// What an edit of the quoted text did to the comment, or nil when
+    /// its status does not come from an edit.
+    package var edit: EditMark?
+
+    package enum EditMark: String, Codable, Sendable {
+        /// The writer edited the quoted text, which made the comment
+        /// addressed. It opens again when the text is as it was.
+        case addressed
+        /// The quoted text is edited, but the writer or the reviewer keeps
+        /// the comment open. Edits do not mark it as addressed again.
+        case kept
+    }
 
     package init(round: Int, reviewer: String, heading: String, kind: String, severity: Severity, message: String,
                  question: String? = nil, related: [String] = [], quote: String? = nil, anchor: Anchor? = nil) {
@@ -229,6 +266,29 @@ package enum ReviewAnchoring {
                 }
             } else {
                 result[comment.id] = heading.map(Location.heading) ?? .document
+            }
+        }
+        return result
+    }
+
+    /// The comments whose quoted text is not as the reviewer read it: the
+    /// words at the anchor changed, or the anchor is outdated. Other white
+    /// space, as after rewrapping a paragraph, is not a change. Comments
+    /// without an anchor are never in the result, because no passage
+    /// tells whether an edit was about them.
+    package static func edited(_ comments: [ReviewComment], locations: [UUID: Location], in text: String) -> Set<UUID> {
+        func words(_ text: String) -> [Substring] { text.split(whereSeparator: \.isWhitespace) }
+        var result = Set<UUID>()
+        for comment in comments {
+            guard let anchor = comment.anchor else { continue }
+            switch locations[comment.id] {
+            case .text(let range):
+                guard NSMaxRange(range) <= (text as NSString).length else { continue }
+                if words((text as NSString).substring(with: range)) != words(anchor.quote) { result.insert(comment.id) }
+            case .outdated:
+                result.insert(comment.id)
+            case .heading, .document, nil:
+                break
             }
         }
         return result

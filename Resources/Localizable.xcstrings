@@ -149,6 +149,7 @@
         }
       }
     },
+    "%lld comments that are no longer open are hidden.": {},
     "%lld components, collapsed": {
       "localizations": {
         "en": {
@@ -350,6 +351,7 @@
     "Address": {},
     "Address:": {},
     "Addressed": {},
+    "Addressed by your edit": {},
     "Again": {},
     "Align Centre": {},
     "Align Left": {},
@@ -370,6 +372,8 @@
     "Applies to the Markdown editor and the source editors.": {},
     "Applies to the preview and to diagrams in Markdown documents. Exports are always light.": {},
     "Applies to the preview, diagrams in Markdown documents, exports, copies and Quick Look. A diagram's own theme and styles still apply. Classic keeps the look of PlantUML and Mermaid.": {},
+    "Apply": {},
+    "Apply Suggestion": {},
     "Approve this Mac in Tin Can. The approval page opened in your browser. If it did not, open it and check that it shows this code:": {},
     "Ask the assistant for a fix that renders. You see the changes before they apply.": {},
     "Assistant": {},
@@ -1036,6 +1040,7 @@
     "Reopen": {},
     "Replace": {},
     "Replace %@?": {},
+    "Replace the quote with the suggestion": {},
     "Replace with “%@”": {},
     "Resolved": {},
     "Return to Markdown Document": {},
@@ -1471,6 +1476,7 @@
     "You already have a style of this name. Its rules and settings are replaced.": {},
     "Your answer": {},
     "Your chosen theme comes back when Increase Contrast is off.": {},
+    "Your edit addressed a comment: %lld open comments.": {},
     "Your reason: %@": {},
     "Zoom": {},
     "Zoom %lld%%": {},
