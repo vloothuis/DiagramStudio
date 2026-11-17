@@ -165,6 +165,8 @@ body.find-bar-open #editor { padding-top: calc(28px + var(--find-bar-height, 0px
 .finding-deleted { text-decoration-line: line-through; text-decoration-style: solid; text-decoration-color: #d70015; background: rgba(255, 59, 48, 0.14); border-bottom: none; }
 .suggested-edit { user-select: none; -webkit-user-select: none; white-space: pre-wrap; }
 .suggested-text { margin-left: 2px; padding: 0 1px; border-radius: 2px; text-decoration: underline; text-decoration-color: #248a3d; background: rgba(52, 199, 89, 0.2); }
+/* A suggestion of more than one block, such as a paragraph and a list. */
+.suggested-text:has(> :is(p, ul, ol, pre, blockquote, table, h1, h2, h3, h4, h5, h6)) { display: block; margin: 4px 0; white-space: normal; text-decoration: none; }
 .suggestion-button { margin: 0 0 0 3px; padding: 0 5px; border: 1px solid rgba(128, 128, 128, 0.45); border-radius: 4px; background: Canvas; color: CanvasText; font: 11px/1.4 -apple-system, system-ui, sans-serif; vertical-align: 1px; cursor: pointer; }
 .suggestion-accept { color: #248a3d; }
 .suggestion-reject { color: #d70015; }

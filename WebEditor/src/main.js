@@ -1279,7 +1279,7 @@ async function initialize() {
   crepe.editor.use((ctx) => async () => {
     await ctx.wait(SchemaReady)
     // WebKit handles the other Emacs-style keys of Cocoa text, such as ⌃T and ⌃O.
-    ctx.update(prosePluginsCtx, plugins => [scriptLockPlugin(), ghostText(), findingsPlugin(), revealedFindingPlugin(), markdownUndoPlugin(), typingStylePlugin(), ...diagramBlockPlugins(isDiagramBlock), proseKeymap({ ...proseMirrorKillBindings(killRing), ...tableKeys, 'Mod-e': () => useSelectionForFind(markdownFinder) }), markdownSearch(), ...plugins, new Plugin({
+    ctx.update(prosePluginsCtx, plugins => [scriptLockPlugin(), ghostText(), findingsPlugin(() => { try { return ctx.get(parserCtx) } catch { return null } }), revealedFindingPlugin(), markdownUndoPlugin(), typingStylePlugin(), ...diagramBlockPlugins(isDiagramBlock), proseKeymap({ ...proseMirrorKillBindings(killRing), ...tableKeys, 'Mod-e': () => useSelectionForFind(markdownFinder) }), markdownSearch(), ...plugins, new Plugin({
       view: () => ({
         update: (view, previous) => {
           reportFormattingState(ctx)
@@ -1573,7 +1573,7 @@ async function initialize() {
       if (markdownScriptRun) return 0
       return crepe.editor.action((ctx) => {
         const view = ctx.get(editorViewCtx)
-        const transaction = proseFixTransaction(view.state, edits)
+        const transaction = proseFixTransaction(view.state, edits, ctx.get(parserCtx))
         if (!transaction) return 0
         const count = transaction.getMeta(findingsKey).remove.length
         // A step of its own, as nameNextChange makes.

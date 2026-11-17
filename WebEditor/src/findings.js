@@ -7,6 +7,7 @@
 //
 // Lines count from 1. Columns count characters (Unicode code points) from
 // 1. A finding without an end column underlines the word at its column.
+import { DOMSerializer, Slice } from '@milkdown/kit/prose/model'
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
 import { Decoration as ProseDecoration, DecorationSet as ProseDecorationSet } from '@milkdown/kit/prose/view'
 import { StateEffect, StateField } from '@codemirror/state'
@@ -235,8 +236,9 @@ export function adjacentFinding(ranges, selection, direction) {
 // The changes that fix findings, last first, so earlier ranges stay where
 // they are. `found` are the findings that an editor shows, with `text`,
 // the text of their range. `edits` come from the app: { id, text,
-// expected }. A finding is fixed only when its range still holds the
-// text that the checker reported, so a fix touches nothing else.
+// expected, markdown }. A finding is fixed only when its range still holds
+// the text that the checker reported, so a fix touches nothing else. The
+// text of an edit with `markdown` is Markdown, as a reviewer writes it.
 export function fixChanges(found, edits) {
   const byId = new Map(found.filter(finding => finding.id).map(finding => [finding.id, finding]))
   const changes = []
@@ -248,7 +250,7 @@ export function fixChanges(found, edits) {
     // Two fixes for the same text would overlap.
     if (taken.some(range => finding.from < range.to && range.from < finding.to)) continue
     taken.push(finding)
-    changes.push({ id: finding.id, from: finding.from, to: finding.to, insert: edit.text })
+    changes.push({ id: finding.id, from: finding.from, to: finding.to, insert: edit.text, ...(edit.markdown === true ? { markdown: true } : {}) })
   }
   return changes.sort((a, b) => b.from - a.from)
 }
@@ -267,15 +269,29 @@ export const suggestedEdits = { choose: null, strings: { accept: 'Accept', rejec
 const hasSuggestion = range => typeof range.suggestion === 'string'
 const findingClass = range => `finding finding-${range.severity}${hasSuggestion(range) ? ' finding-deleted' : ''}`
 
+// The content of Markdown text in Milkdown: `inline` for text that stays
+// in its paragraph, or `blocks` for more than one block. Null when the
+// text does not parse.
+export function markdownContent(parse, text) {
+  let parsed = null
+  try { parsed = parse(text) } catch { return null }
+  if (!parsed || typeof parsed === 'string' || !parsed.childCount) return null
+  const single = parsed.childCount === 1 && parsed.firstChild.type.name === 'paragraph'
+  return single ? { inline: parsed.firstChild.content } : { blocks: parsed.content }
+}
+
 // The suggested text and its buttons, after the text that it replaces.
-function suggestionElement(id, text) {
+// `render` gives the nodes that show the text, or null for the text itself.
+function suggestionElement(id, text, render) {
   const element = document.createElement('span')
   element.className = 'suggested-edit'
   element.contentEditable = 'false'
   if (text) {
     const inserted = document.createElement('ins')
     inserted.className = 'suggested-text'
-    inserted.textContent = text
+    const nodes = render?.(text)
+    if (nodes) inserted.append(nodes)
+    else inserted.textContent = text
     element.append(inserted)
   }
   for (const [action, symbol] of [['accept', '✓'], ['reject', '✕']]) {
@@ -300,14 +316,22 @@ function suggestionElement(id, text) {
 
 export const findingsKey = new PluginKey('checkerFindings')
 
+// Shows a suggestion's Markdown as Milkdown shows it once accepted.
+function renderSuggestion(schema, parse, text) {
+  const content = parse && markdownContent(parse, text)
+  if (!content) return null
+  return DOMSerializer.fromSchema(schema).serializeFragment(content.inline ?? content.blocks)
+}
+
 // A finding's decorations: its mark, and the widget of its suggestion.
-function proseDecorations(range, checker, name) {
+// `parse` reads Markdown into a document.
+function proseDecorations(range, checker, name, schema, parse) {
   const mark = ProseDecoration.inline(range.from, range.to, {
     class: findingClass(range),
     title: findingTitle(range.message, name),
   }, { checker, name, severity: range.severity, message: range.message, id: range.id, rule: range.rule, match: range.match, fixes: range.fixes, suggestion: range.suggestion })
   if (!hasSuggestion(range)) return [mark]
-  const widget = ProseDecoration.widget(range.to, () => suggestionElement(range.id, range.suggestion), {
+  const widget = ProseDecoration.widget(range.to, () => suggestionElement(range.id, range.suggestion, text => renderSuggestion(schema, parse, text)), {
     side: 1, key: `suggestion:${range.id}:${range.suggestion}`, ignoreSelection: true, stopEvent: () => true,
     checker, id: range.id, widget: true,
   })
@@ -318,7 +342,8 @@ function proseDecorations(range, checker, name) {
 // The revision changes with each change of the document, so findings for
 // an older text are not shown. Transactions set them with meta values:
 // { set: checker, name, ranges }, { keep: [checker] } or { remove: [id] }.
-export function findingsPlugin() {
+// `parse()` gives Milkdown's Markdown parser, which shows suggestions.
+export function findingsPlugin(parse = () => null) {
   return new Plugin({
     key: findingsKey,
     state: {
@@ -332,7 +357,7 @@ export function findingsPlugin() {
         const meta = transaction.getMeta(findingsKey)
         if (meta?.set) {
           decorations = decorations.remove(decorations.find(undefined, undefined, spec => spec.checker === meta.set))
-          decorations = decorations.add(state.doc, meta.ranges.flatMap(range => proseDecorations(range, meta.set, meta.name)))
+          decorations = decorations.add(state.doc, meta.ranges.flatMap(range => proseDecorations(range, meta.set, meta.name, state.schema, parse())))
         }
         if (meta?.keep) {
           const keep = new Set(meta.keep)
@@ -363,15 +388,20 @@ export function proseFindings(state) {
 
 // The transaction that fixes findings in Milkdown, or null when none can
 // be fixed. Each fix replaces the text of its range and keeps its marks;
-// the fixed findings go.
-export function proseFixTransaction(state, edits) {
+// the fixed findings go. A Markdown fix goes in as `parse` reads it: with
+// its own marks, and as blocks of their own when it has more than one.
+export function proseFixTransaction(state, edits, parse) {
   const found = proseFindings(state).map(finding => ({ ...finding, text: state.doc.textBetween(finding.from, finding.to) }))
   const changes = fixChanges(found, edits)
   if (!changes.length) return null
   const { tr } = state
   for (const change of changes) {
-    if (change.insert) tr.insertText(change.insert, change.from, change.to)
-    else tr.delete(change.from, change.to)
+    const content = change.markdown && parse ? markdownContent(parse, change.insert) : null
+    const plain = content?.inline?.childCount === 1 && content.inline.firstChild.isText && !content.inline.firstChild.marks.length
+    if (!change.insert) tr.delete(change.from, change.to)
+    else if (!content || plain) tr.insertText(plain ? content.inline.firstChild.text : change.insert, change.from, change.to)
+    else if (content.inline) tr.replaceWith(change.from, change.to, content.inline)
+    else tr.replaceRange(change.from, change.to, Slice.maxOpen(content.blocks))
   }
   return tr.setMeta(findingsKey, { remove: changes.map(change => change.id) })
 }

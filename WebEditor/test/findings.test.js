@@ -174,6 +174,20 @@ test('a suggestion shows as a struck-through finding with a widget, in both edit
   assert.equal(state.doc.textContent, 'Alpha delta gamma.')
   assert.deepEqual(findingsKey.getState(state).decorations.find().map(d => d.spec.id), ['review#2'])
 
+  // A Markdown suggestion goes in as Milkdown reads it, not as its source.
+  const accept = (text, suggestion) => {
+    let prose = ProseState.create({ doc: parse(text), plugins: [findingsPlugin()] })
+    const column = text.indexOf('beta') + 1
+    const [range] = documentRanges(prose.doc, text, [{ line: 1, column, endColumn: column + 3, message: 'm', severity: 'review', id: 'r', suggestion }], blockText)
+    prose = prose.apply(prose.tr.setMeta(findingsKey, { set: 'review', name: 'Review', ranges: [range] }))
+    return serialize(prose.apply(proseFixTransaction(prose, [{ id: 'r', text: suggestion, markdown: true }], parse)).doc)
+  }
+  assert.equal(accept('Alpha beta gamma.\n', '**delta** and `code`'), 'Alpha **delta** and `code` gamma.\n')
+  assert.equal(accept('Alpha *beta* gamma.\n', 'delta'), 'Alpha *delta* gamma.\n')
+  assert.equal(accept('Alpha beta\n', 'beta\n\n- one\n- **two**'), 'Alpha beta\n\n* one\n* **two**\n')
+  // Without `markdown`, a fix is the text itself.
+  assert.equal(state.apply(proseFixTransaction(state, [{ id: 'review#2', text: '**x**' }], parse)).doc.textContent, '**x** delta gamma.')
+
   let source = EditorState.create({ doc: 'Alpha beta gamma.\n', extensions: [sourceFindingsField] })
   const found = textRanges(source.doc.toString(), [{ line: 1, column: 7, endColumn: 10, message: 'm', severity: 'review', id: 'review#1', suggestion: '' }])
   assert.equal(found[0].suggestion, '')

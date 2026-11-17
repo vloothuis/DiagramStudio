@@ -351,17 +351,18 @@ final class CheckerSession: ObservableObject {
     }
 
     /// Replaces the text of a finding in the editor by its id, as one undo
-    /// step `name`, such as a review comment's suggestion.
+    /// step `name`, such as a review comment's suggestion. The text is
+    /// Markdown: the Markdown editor shows it formatted.
     @discardableResult
     func replace(findingID id: String, with text: String, name: String) async -> Bool {
-        await applyFixes([FixEdit(id: id, text: text)], name: name) > 0
+        await applyFixes([FixEdit(id: id, text: text, isMarkdown: true)], name: name) > 0
     }
 
-    /// Replaces the texts of several findings as one undo step `name`.
-    /// Returns how many were replaced.
+    /// Replaces the texts of several findings with Markdown as one undo
+    /// step `name`. Returns how many were replaced.
     @discardableResult
     func replace(findings: [(id: String, text: String)], name: String) async -> Int {
-        await applyFixes(findings.map { FixEdit(id: $0.id, text: $0.text) }, name: name)
+        await applyFixes(findings.map { FixEdit(id: $0.id, text: $0.text, isMarkdown: true) }, name: name)
     }
 
     private struct FixEdit {
@@ -369,9 +370,12 @@ final class CheckerSession: ObservableObject {
         var text: String
         /// The text that the finding must still have, when known.
         var expected: String?
+        /// Whether the text is Markdown rather than plain text.
+        var isMarkdown = false
         var json: [String: Any] {
             var json: [String: Any] = ["id": id, "text": text]
             if let expected { json["expected"] = expected }
+            if isMarkdown { json["markdown"] = true }
             return json
         }
     }
