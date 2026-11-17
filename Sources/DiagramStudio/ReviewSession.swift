@@ -217,7 +217,7 @@ final class ReviewSession: ObservableObject {
             let earlier = review.comments
             let requests = chosen.map { reviewer in
                 (reviewer, Self.request(kind, reviewer: reviewer, earlier: earlier.filter { $0.reviewer == reviewer.name },
-                                        outline: outline, text: snapshot.text, language: language))
+                                        outline: outline, text: snapshot.text, language: language, provider: kindOfProvider))
             }
             // A server on the Mac answers one request at a time.
             let parallel = kindOfProvider.sendsTextOffDevice
@@ -247,9 +247,19 @@ final class ReviewSession: ObservableObject {
         isRunning = false
     }
 
+    /// The most tokens of a reviewer's answer. With high effort, Claude's
+    /// thinking counts toward the limit too, so it gets more room. Other
+    /// services stay under 16,384, a common limit of their models.
+    static func maxTokens(_ kind: ReviewRound.Kind, provider: AssistantProviderKind?) -> Int {
+        switch provider {
+        case .anthropic, .claudeCode: 32_000
+        default: kind == .full ? 16_000 : 12_000
+        }
+    }
+
     /// The request of one reviewer.
     static func request(_ kind: ReviewRound.Kind, reviewer: Reviewer, earlier: [ReviewComment], outline: ReviewOutline, text: String,
-                        language: AssistantPrompts.Language?) -> Result<AssistantRequest, Error> {
+                        language: AssistantPrompts.Language?, provider: AssistantProviderKind? = nil) -> Result<AssistantRequest, Error> {
         Result {
             var request: AssistantRequest
             switch kind {
@@ -261,13 +271,13 @@ final class ReviewSession: ObservableObject {
                     + ReviewRequestText.earlier(earlier)
                 request = try AssistantPrompts.request("review", ["reviewer": ReviewRequestText.reviewer(reviewer), "earlier": context, "limit": "25",
                                                                   "outline": outline.listing, "document": ReviewRequestText.body(of: text)],
-                                                       language: language, maxTokens: 8_000)
+                                                       language: language, maxTokens: maxTokens(kind, provider: provider))
             case .again:
                 let active = earlier.filter { $0.status.isActive }
                 request = try AssistantPrompts.request("review-again", ["reviewer": ReviewRequestText.reviewer(reviewer), "limit": "10",
                                                                         "outline": outline.listing, "earlier": ReviewRequestText.earlier(active),
                                                                         "sections": ReviewRequestText.sections(for: active, outline: outline, text: text)],
-                                                       language: language, maxTokens: 6_000)
+                                                       language: language, maxTokens: maxTokens(kind, provider: provider))
             }
             request.effort = .high
             return request
@@ -332,6 +342,25 @@ final class ReviewSession: ObservableObject {
         review.comments[index].reason = status == .dismissed ? reason.flatMap { $0.isEmpty ? nil : $0 } : review.comments[index].reason
         save()
         Task { await highlight() }
+    }
+
+    /// Whether a comment's suggestion can replace its quote now: the quote
+    /// is found and the Review tab shows, so the editor has it.
+    func canApplySuggestion(_ comment: ReviewComment) -> Bool {
+        guard comment.suggestion != nil, comment.status == .open || comment.status == .addressed, isPanelVisible,
+              case .text = locations[comment.id] else { return false }
+        return true
+    }
+
+    /// Apply Suggestion: replaces the comment's quote with the reviewer's
+    /// suggestion, as one undo step, and marks the comment as addressed.
+    func applySuggestion(_ comment: ReviewComment) {
+        guard let suggestion = comment.suggestion, canApplySuggestion(comment) else { return }
+        Task {
+            guard await checkerSession?.replace(findingID: Self.findingID(comment.id), with: suggestion,
+                                                name: String(localized: "Apply Suggestion")) == true else { return }
+            setStatus(.addressed, of: comment.id)
+        }
     }
 
     /// Selects a comment's quote in the editor, or scrolls to its heading.

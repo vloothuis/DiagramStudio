@@ -107,6 +107,9 @@ package struct ReviewComment: Codable, Equatable, Identifiable, Sendable {
     package var quote: String?
     /// Where the quote is, or nil when it has no quote or was not found.
     package var anchor: Anchor?
+    /// Text that the reviewer suggests in place of the quote, for a small
+    /// edit. Only comments with a quote that was found have one.
+    package var suggestion: String?
     package var status = Status.open
     /// The writer's reason to dismiss, or the reviewer's to keep it open.
     package var reason: String?
@@ -342,6 +345,7 @@ package enum ReviewAnswer {
                                         severity: clean(item["severity"]).flatMap { ReviewComment.Severity(rawValue: $0.lowercased()) } ?? .minor,
                                         message: message, question: clean(item["question"]), related: related, quote: quote)
             if let quote { comment.anchor = ReviewAnchoring.anchor(quote: quote, in: section, of: text) }
+            if comment.anchor != nil, let suggestion = clean(item["suggestion"]), suggestion != quote { comment.suggestion = suggestion }
             comments.append(comment)
         }
         let updates = (object["updates"] as? [[String: Any]] ?? []).compactMap { item -> Update? in

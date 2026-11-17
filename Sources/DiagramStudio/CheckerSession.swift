@@ -350,11 +350,23 @@ final class CheckerSession: ObservableObject {
         return await applyFixes(edits, name: String(localized: "Fix All"))
     }
 
+    /// Replaces the text of a finding in the editor by its id, as one undo
+    /// step `name`, such as a review comment's suggestion.
+    @discardableResult
+    func replace(findingID id: String, with text: String, name: String) async -> Bool {
+        await applyFixes([FixEdit(id: id, text: text)], name: name) > 0
+    }
+
     private struct FixEdit {
         var id: String
         var text: String
-        var expected: String
-        var json: [String: Any] { ["id": id, "text": text, "expected": expected] }
+        /// The text that the finding must still have, when known.
+        var expected: String?
+        var json: [String: Any] {
+            var json: [String: Any] = ["id": id, "text": text]
+            if let expected { json["expected"] = expected }
+            return json
+        }
     }
 
     private func applyFixes(_ edits: [FixEdit], name: String) async -> Int {
