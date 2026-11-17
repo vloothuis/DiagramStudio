@@ -690,6 +690,39 @@ final class DebugControlServer {
             guard let session = CheckerSession.session(for: window) else { throw DebugError("The window has no document.") }
             return ["findings": jsonValue(await session.findings())]
         },
+        "review": { arguments in
+            // The review's comments. "visible" shows their quotes in the
+            // editor, as the Review tab does. "accept" and "reject" take a
+            // comment's id; "acceptAll" and "rejectAll" take true.
+            let window = try targetWindow(arguments)
+            guard let session = ReviewSession.session(for: window) else { throw DebugError("The window has no document.") }
+            if let visible = arguments["visible"] as? Bool { session.isPanelVisible = visible }
+            @MainActor func comment(_ key: String) throws -> ReviewComment? {
+                guard let id = arguments[key] as? String else { return nil }
+                guard let comment = session.review.comments.first(where: { $0.id.uuidString == id }) else { throw DebugError("The review has no comment \(id).") }
+                return comment
+            }
+            var acted = arguments["visible"] != nil
+            if let accepted = try comment("accept") { session.applySuggestion(accepted); acted = true }
+            if let rejected = try comment("reject") { session.rejectSuggestion(rejected); acted = true }
+            if arguments["acceptAll"] as? Bool == true { session.acceptAllSuggestions(); acted = true }
+            if arguments["rejectAll"] as? Bool == true { session.rejectAllSuggestions(); acted = true }
+            // The comments' locations follow the text after a pause.
+            if acted { try? await Task.sleep(for: .milliseconds(1500)) }
+            return ["visible": session.isPanelVisible, "pending": session.pendingSuggestions.map(\.id.uuidString),
+                    "comments": session.review.comments.map { comment -> [String: Any] in
+                        let location: String
+                        switch session.locations[comment.id] {
+                        case .text: location = "text"
+                        case .heading: location = "heading"
+                        case .outdated: location = "outdated"
+                        case .document: location = "document"
+                        case nil: location = "none"
+                        }
+                        return ["id": comment.id.uuidString, "status": comment.status.rawValue, "edit": comment.edit?.rawValue ?? NSNull(),
+                                "quote": comment.quote ?? NSNull(), "suggestion": comment.suggestion ?? NSNull(), "location": location]
+                    }]
+        },
         "new-style": { arguments in
             // New Style in Settings > Checks, without the sheet.
             guard let name = arguments["name"] as? String else { throw DebugError("Give the name of the style.") }

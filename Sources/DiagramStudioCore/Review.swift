@@ -53,6 +53,29 @@ package struct Review: Codable, Equatable, Sendable {
         return changed
     }
 
+    /// Follows Undo and Redo of accepted suggestions; see
+    /// `AcceptedSuggestions`. A comment of `undone` opens again, and an
+    /// open comment of `redone` becomes addressed. An accepted comment has
+    /// no edit mark, as one that the writer marked, so later edits leave
+    /// it alone: a suggestion that keeps its quote, or whose text the
+    /// writer changes after accepting, is not offered again. Returns
+    /// whether a comment changed.
+    package mutating func followAccepts(undone: Set<UUID>, redone: Set<UUID>) -> Bool {
+        var changed = false
+        for index in comments.indices where comments[index].suggestion != nil {
+            let before = comments[index]
+            if undone.contains(before.id), before.status == .addressed {
+                comments[index].status = .open
+                comments[index].edit = nil
+            } else if redone.contains(before.id), before.status == .open {
+                comments[index].status = .addressed
+                comments[index].edit = nil
+            }
+            changed = changed || comments[index] != before
+        }
+        return changed
+    }
+
     /// Adds the comments of one round. A full review raises a reviewer's
     /// earlier comments again when they still apply, in other words. Such
     /// a repeat does not become a second comment: the earlier comment
@@ -296,6 +319,51 @@ package struct ReviewOutline: Equatable, Sendable {
     }
 }
 
+// MARK: Accepted suggestions
+
+/// The suggestions that the writer accepted while the document is open,
+/// with the text before and after each accept. The text tells Undo and
+/// Redo of an accept apart from other edits: after Undo the document is
+/// as it was before the accept. The words at a comment's quote cannot
+/// tell, because a suggestion may keep its quote and add to it.
+package struct AcceptedSuggestions: Sendable {
+    private struct Record: Sendable {
+        var before: Int
+        var after: Int
+    }
+
+    private var records: [UUID: Record] = [:]
+
+    package init() {}
+
+    /// A text's words, so other white space is the same text.
+    private static func fingerprint(_ text: String) -> Int {
+        var hasher = Hasher()
+        for word in text.split(whereSeparator: \.isWhitespace) { hasher.combine(word) }
+        return hasher.finalize()
+    }
+
+    /// Records one accept of the suggestions of `ids`, which changed the
+    /// document from `before` to `after`.
+    package mutating func record(_ ids: [UUID], before: String, after: String) {
+        let record = Record(before: Self.fingerprint(before), after: Self.fingerprint(after))
+        guard record.before != record.after else { return }
+        for id in ids { records[id] = record }
+    }
+
+    /// Forgets a comment, such as one whose status the writer set.
+    package mutating func forget(_ id: UUID) {
+        records[id] = nil
+    }
+
+    /// The comments whose accept `text` shows as undone, and as done again.
+    package func changes(in text: String) -> (undone: Set<UUID>, redone: Set<UUID>) {
+        guard !records.isEmpty else { return ([], []) }
+        let now = Self.fingerprint(text)
+        return (Set(records.filter { $0.value.before == now }.keys), Set(records.filter { $0.value.after == now }.keys))
+    }
+}
+
 // MARK: Anchoring
 
 /// Ties reviewers' comments to the text with swift-textanchor.
@@ -358,11 +426,6 @@ package enum ReviewAnchoring {
     /// space, as after rewrapping a paragraph, is not a change. Comments
     /// without an anchor are never in the result, because no passage
     /// tells whether an edit was about them.
-    ///
-    /// A suggestion that keeps its quote, such as one that adds a sentence
-    /// after it, leaves the words at the anchor as they were. Such a
-    /// comment is edited while the text around the anchor has the
-    /// suggestion, so accepting it does not offer it again.
     package static func edited(_ comments: [ReviewComment], locations: [UUID: Location], in text: String) -> Set<UUID> {
         func words(_ text: String) -> [Substring] { text.split(whereSeparator: \.isWhitespace) }
         var result = Set<UUID>()
@@ -371,9 +434,7 @@ package enum ReviewAnchoring {
             switch locations[comment.id] {
             case .text(let range):
                 guard NSMaxRange(range) <= (text as NSString).length else { continue }
-                if words((text as NSString).substring(with: range)) != words(anchor.quote) || hasSuggestion(comment, around: range, in: text) {
-                    result.insert(comment.id)
-                }
+                if words((text as NSString).substring(with: range)) != words(anchor.quote) { result.insert(comment.id) }
             case .outdated:
                 result.insert(comment.id)
             case .heading, .document, nil:
@@ -381,27 +442,6 @@ package enum ReviewAnchoring {
             }
         }
         return result
-    }
-
-    /// Whether the text around a comment's quote already has its suggestion,
-    /// for a suggestion that keeps the quote and adds to it. Markdown marks
-    /// and white space do not count, because the Markdown editor writes
-    /// them in its own way.
-    static func hasSuggestion(_ comment: ReviewComment, around range: NSRange, in text: String) -> Bool {
-        guard let suggestion = comment.suggestion, let quote = comment.anchor?.quote else { return false }
-        func words(_ text: String) -> [String] {
-            text.split(whereSeparator: \.isWhitespace).map { $0.filter { $0.isLetter || $0.isNumber } }.filter { !$0.isEmpty }
-        }
-        let suggested = words(suggestion), quoted = words(quote)
-        func has(_ all: [String], _ part: [String]) -> Bool {
-            part.count <= all.count && (0...(all.count - part.count)).contains { all[$0..<($0 + part.count)].elementsEqual(part) }
-        }
-        guard suggested.count > quoted.count, !quoted.isEmpty, has(suggested, quoted) else { return false }
-        let source = text as NSString
-        let margin = (suggestion as NSString).length * 2 + 64
-        let start = max(range.location - margin, 0)
-        let end = min(NSMaxRange(range) + margin, source.length)
-        return has(words(source.substring(with: NSRange(location: start, length: end - start))), suggested)
     }
 
     /// Comments about the same text, from more than one reviewer: comments

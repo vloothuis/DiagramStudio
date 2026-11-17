@@ -131,6 +131,8 @@ struct ReviewAnchoringTests {
         #expect(heading != nil)
     }
 
+    /// A suggestion that keeps its quote and adds to it. Once accepted it
+    /// is not offered again, also when the writer changes the new text.
     @Test func anAcceptedSuggestionThatKeepsItsQuoteStaysAddressed() throws {
         let quote = "Tokens expire after an hour."
         var comment = ReviewComment(round: 1, reviewer: "A", heading: "Tokens", kind: "gap", severity: .minor, message: "Say how to renew.", quote: quote)
@@ -138,26 +140,87 @@ struct ReviewAnchoringTests {
         comment.suggestion = quote + "\n\n- The app **renews** them.\n- Sign in again otherwise."
         var review = Review()
         review.comments = [comment]
-        func follow(_ text: String) -> Bool {
+        var accepted = AcceptedSuggestions()
+        /// What the session does when the text changed.
+        func follow(_ text: String) {
             let locations = ReviewAnchoring.locate(review.comments, in: text)
-            return review.followEdits(edited: ReviewAnchoring.edited(review.comments, locations: locations, in: text), located: [comment.id])
+            let accepts = accepted.changes(in: text)
+            _ = review.followAccepts(undone: accepts.undone, redone: accepts.redone)
+            _ = review.followEdits(edited: ReviewAnchoring.edited(review.comments, locations: locations, in: text), located: [comment.id])
+        }
+        /// What the session does on Accept.
+        func accept(from before: String, to after: String) {
+            accepted.record([comment.id], before: before, after: after)
+            review.comments[0].status = .addressed
+            review.comments[0].edit = nil
+            follow(after)
         }
 
-        // The suggestion is not in the text yet.
-        #expect(!follow(Self.text))
+        follow(Self.text)
         #expect(review.comments[0].status == .open)
 
-        // Accepted, as the Markdown editor writes the list: the quote is
-        // still there, and the comment does not open again.
-        let accepted = Self.text.replacingOccurrences(of: quote, with: quote + "\n\n* The app **renews** them.\n* Sign in again otherwise.")
-        review.comments[0].status = .addressed
-        review.comments[0].edit = .addressed
-        #expect(!follow(accepted))
+        // Accepted, as the Markdown editor writes the list. The quote is
+        // still in the text, and the comment stays addressed.
+        let after = Self.text.replacingOccurrences(of: quote, with: quote + "\n\n* The app **renews** them.\n* Sign in again otherwise.")
+        accept(from: Self.text, to: after)
         #expect(review.comments[0].status == .addressed)
 
-        // Undo opens it again.
-        #expect(follow(Self.text))
+        // The writer rewrites the new text: it no longer has the suggestion.
+        let rewritten = after.replacingOccurrences(of: "The app **renews** them.", with: "Renewal is automatic.")
+        follow(rewritten)
+        #expect(review.comments[0].status == .addressed)
+        follow(rewritten + "\nMore text.\n")
+        #expect(review.comments[0].status == .addressed)
+
+        // Undo back to the accept keeps it; Undo of the accept opens the
+        // comment again, and Redo addresses it again.
+        follow(after)
+        #expect(review.comments[0].status == .addressed)
+        follow(Self.text)
         #expect(review.comments[0].status == .open)
+        #expect(review.comments[0].suggestion != nil)
+        follow(after)
+        #expect(review.comments[0].status == .addressed)
+
+        // Other white space is the same text.
+        follow(Self.text.replacingOccurrences(of: "\n\n", with: "\n\n\n"))
+        #expect(review.comments[0].status == .open)
+
+        // Once the writer sets the status, Undo and Redo leave it alone.
+        accept(from: Self.text, to: after)
+        accepted.forget(comment.id)
+        follow(Self.text)
+        #expect(review.comments[0].status == .addressed)
+    }
+
+    @Test func anAcceptedSuggestionThatChangesItsQuoteFollowsUndo() throws {
+        var comment = ReviewComment(round: 1, reviewer: "A", heading: "Sign-in", kind: "claim", severity: .major, message: "Why 90 days?", quote: "lasts 90 days")
+        comment.anchor = ReviewAnchoring.anchor(quote: "lasts 90 days", in: ReviewOutline(Self.text).section(number: 2), of: Self.text)
+        comment.suggestion = "lasts 30 days"
+        var review = Review()
+        review.comments = [comment]
+        var accepted = AcceptedSuggestions()
+        func follow(_ text: String) {
+            let locations = ReviewAnchoring.locate(review.comments, in: text)
+            let accepts = accepted.changes(in: text)
+            _ = review.followAccepts(undone: accepts.undone, redone: accepts.redone)
+            _ = review.followEdits(edited: ReviewAnchoring.edited(review.comments, locations: locations, in: text), located: [comment.id])
+        }
+        let after = Self.text.replacingOccurrences(of: "lasts 90 days", with: "lasts 30 days")
+        accepted.record([comment.id], before: Self.text, after: after)
+        review.comments[0].status = .addressed
+        follow(after)
+        #expect(review.comments[0].status == .addressed)
+        follow(Self.text)
+        #expect(review.comments[0].status == .open)
+        #expect(review.comments[0].edit == nil)
+        follow(after)
+        #expect(review.comments[0].status == .addressed)
+
+        // An accept that changes nothing is not recorded.
+        var none = AcceptedSuggestions()
+        none.record([comment.id], before: Self.text, after: Self.text)
+        #expect(none.changes(in: Self.text).undone.isEmpty)
     }
 
     @Test func anEditOfTheQuoteAddressesTheComment() throws {

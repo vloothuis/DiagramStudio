@@ -56,6 +56,8 @@ final class ReviewSession: ObservableObject {
     @Published private(set) var locations: [UUID: ReviewAnchoring.Location] = [:]
     /// The comments whose quoted text is not as the reviewer read it.
     private var edited: Set<UUID> = []
+    /// The suggestions accepted in this window, to follow their Undo and Redo.
+    private var accepted = AcceptedSuggestions()
     @Published private(set) var outline = ReviewOutline("")
     @Published private(set) var progress: [Progress] = []
     @Published private(set) var isRunning = false
@@ -92,7 +94,19 @@ final class ReviewSession: ObservableObject {
         self.service = service ?? .shared
         self.defaults = defaults
         suggestsEdits = defaults.bool(forKey: Self.suggestsEditsKey)
+        #if DEBUG
+        Self.sessions.add(self)
+        #endif
     }
+
+    #if DEBUG
+    private static let sessions = NSHashTable<ReviewSession>.weakObjects()
+
+    /// The session of a document window, for the debug control server.
+    static func session(for window: NSWindow) -> ReviewSession? {
+        sessions.allObjects.first { $0.window() === window }
+    }
+    #endif
 
     // MARK: Opening
 
@@ -365,13 +379,14 @@ final class ReviewSession: ObservableObject {
 
     // MARK: Comments
 
-    /// Sets a comment's status. `byEdit` says that an edit of the quoted
-    /// text addressed it, so undoing the edit opens it again. Reopening a
-    /// comment keeps it open while its text stays edited.
-    func setStatus(_ status: ReviewComment.Status, of id: UUID, reason: String? = nil, byEdit: Bool = false) {
+    /// Sets a comment's status, as the writer does. Reopening a comment
+    /// keeps it open while its text stays edited.
+    func setStatus(_ status: ReviewComment.Status, of id: UUID, reason: String? = nil) {
         guard let index = review.comments.firstIndex(where: { $0.id == id }) else { return }
+        // The writer decided, so Undo and Redo of an accept no longer do.
+        accepted.forget(id)
         review.comments[index].status = status
-        review.comments[index].edit = byEdit ? .addressed : status == .open && edited.contains(id) ? .kept : nil
+        review.comments[index].edit = status == .open && edited.contains(id) ? .kept : nil
         review.comments[index].reason = status == .dismissed ? reason.flatMap { $0.isEmpty ? nil : $0 } : review.comments[index].reason
         save()
         Task { await highlight() }
@@ -388,12 +403,34 @@ final class ReviewSession: ObservableObject {
     /// Accept Suggestion: replaces the comment's quote with the reviewer's
     /// suggestion, as one undo step, and marks the comment as addressed.
     func applySuggestion(_ comment: ReviewComment) {
-        guard let suggestion = comment.suggestion, canApplySuggestion(comment) else { return }
-        Task {
-            guard await checkerSession?.replace(findingID: Self.findingID(comment.id), with: suggestion,
-                                                name: String(localized: "Accept Suggestion")) == true else { return }
-            setStatus(.addressed, of: comment.id, byEdit: true)
+        guard comment.suggestion != nil, canApplySuggestion(comment) else { return }
+        Task { await accept([comment], name: String(localized: "Accept Suggestion")) }
+    }
+
+    /// Replaces the quotes of comments with their suggestions as one undo
+    /// step `name`. The comments become addressed and stay so, whatever
+    /// the writer does with the new text: only Undo of the step opens
+    /// them again, and Redo addresses them again. A suggestion may keep
+    /// its quote and add to it, so the words at the quote do not tell
+    /// whether it was accepted.
+    private func accept(_ comments: [ReviewComment], name: String) async {
+        guard let checker = checkerSession else { return }
+        let edits = comments.compactMap { comment in comment.suggestion.map { (id: Self.findingID(comment.id), text: $0) } }
+        guard !edits.isEmpty, let before = await checker.currentSnapshot()?.text else { return }
+        let count = await checker.replace(findings: edits, name: name)
+        guard count > 0 else { return }
+        // The editor may skip an edit whose text changed. Which one is not
+        // known, so then the comments follow the edit of their quotes.
+        if count == edits.count, let after = await checker.currentSnapshot()?.text {
+            let ids = Set(comments.map(\.id))
+            accepted.record(Array(ids), before: before, after: after)
+            for index in review.comments.indices where ids.contains(review.comments[index].id) {
+                review.comments[index].status = .addressed
+                review.comments[index].edit = nil
+            }
+            save()
         }
+        textChanged(after: .zero)
     }
 
     /// Reject: drops a comment's suggestion. The comment stays open, because
@@ -407,16 +444,17 @@ final class ReviewSession: ObservableObject {
         review.comments.filter { canApplySuggestion($0) }
     }
 
-    /// Accept All: applies every suggestion as one undo step. Of two
-    /// suggestions for the same text only the first is applied. The edits
-    /// mark their comments as addressed; see `followEdits`.
+    /// Accept All: applies every suggestion as one undo step. Of
+    /// suggestions for overlapping text only the first is applied.
     func acceptAllSuggestions() {
-        let edits = pendingSuggestions.compactMap { comment in comment.suggestion.map { (id: Self.findingID(comment.id), text: $0) } }
-        guard !edits.isEmpty else { return }
-        Task {
-            await checkerSession?.replace(findings: edits, name: String(localized: "Accept All Suggestions"))
-            textChanged(after: .zero)
+        var taken: [NSRange] = []
+        let comments = pendingSuggestions.filter { comment in
+            guard case .text(let range) = locations[comment.id], !taken.contains(where: { NSIntersectionRange($0, range).length > 0 || $0 == range }) else { return false }
+            taken.append(range)
+            return true
         }
+        guard !comments.isEmpty else { return }
+        Task { await accept(comments, name: String(localized: "Accept All Suggestions")) }
     }
 
     /// Reject All: drops every suggestion that the editor shows.
@@ -565,16 +603,20 @@ final class ReviewSession: ObservableObject {
             self.outline = outline
             self.locations = locations
             self.edited = edited
-            followEdits(edited, of: comments)
+            followEdits(edited, of: comments, in: text)
             await highlight(snapshot)
         }
     }
 
     /// Marks the comments whose quoted text the writer edited as addressed,
     /// and opens them again when the edit is undone.
-    private func followEdits(_ edited: Set<UUID>, of comments: [ReviewComment]) {
+    private func followEdits(_ edited: Set<UUID>, of comments: [ReviewComment], in text: String) {
         let before = review.comments.filter { $0.status == .open }.count
-        guard review.followEdits(edited: edited, located: Set(comments.map(\.id))) else { return }
+        let accepts = accepted.changes(in: text)
+        // Both run: an accepted suggestion first, then the writer's edits.
+        let followedAccepts = review.followAccepts(undone: accepts.undone, redone: accepts.redone)
+        let followedEdits = review.followEdits(edited: edited, located: Set(comments.map(\.id)))
+        guard followedAccepts || followedEdits else { return }
         save()
         let open = review.comments.filter { $0.status == .open }.count
         if open < before {
