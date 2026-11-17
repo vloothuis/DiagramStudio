@@ -236,9 +236,10 @@ export function adjacentFinding(ranges, selection, direction) {
 // The changes that fix findings, last first, so earlier ranges stay where
 // they are. `found` are the findings that an editor shows, with `text`,
 // the text of their range. `edits` come from the app: { id, text,
-// expected, markdown }. A finding is fixed only when its range still holds
-// the text that the checker reported, so a fix touches nothing else. The
-// text of an edit with `markdown` is Markdown, as a reviewer writes it.
+// expected, markdown, source }. A finding is fixed only when its range
+// still holds the text that the checker reported, so a fix touches nothing
+// else. The text of an edit with `markdown` is Markdown, as a reviewer
+// writes it, and `source` is the Markdown that it replaces.
 export function fixChanges(found, edits) {
   const byId = new Map(found.filter(finding => finding.id).map(finding => [finding.id, finding]))
   const changes = []
@@ -250,7 +251,7 @@ export function fixChanges(found, edits) {
     // Two fixes for the same text would overlap.
     if (taken.some(range => finding.from < range.to && range.from < finding.to)) continue
     taken.push(finding)
-    changes.push({ id: finding.id, from: finding.from, to: finding.to, insert: edit.text, ...(edit.markdown === true ? { markdown: true } : {}) })
+    changes.push({ id: finding.id, from: finding.from, to: finding.to, insert: edit.text, ...(edit.markdown === true ? { markdown: true } : {}), ...(typeof edit.source === 'string' && edit.source.trim() ? { source: edit.source } : {}) })
   }
   return changes.sort((a, b) => b.from - a.from)
 }
@@ -386,22 +387,83 @@ export function proseFindings(state) {
     .sort((a, b) => a.from - b.from || a.to - b.to)
 }
 
+// Finds Markdown in a block's Markdown with any white space between its
+// words and around the `|` of table cells, because the editor writes a
+// table's padding in its own way.
+function sourcePattern(source) {
+  const words = source.trim().split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  let pattern = words[0]
+  for (let index = 1; index < words.length; index += 1) {
+    pattern += (words[index] === '\\|' || words[index - 1] === '\\|' ? '\\s*' : '\\s+') + words[index]
+  }
+  return new RegExp(pattern, 'g')
+}
+
+// The fixes of one top-level block as one change of the block's Markdown:
+// each fix replaces its `source` there, and the block is read again. So a
+// suggestion can add a table row or a list item, which is not text in a
+// cell or an item. `serialize` writes a block as Markdown. Null when a fix
+// has no `source`, its source is not in the block's Markdown, or the
+// result does not parse; the fixes then go in as text.
+function blockSourceChange(doc, index, changes, parse, serialize) {
+  if (!parse || !serialize || changes.some(change => !change.markdown || !change.source)) return null
+  const block = doc.child(index)
+  let start = 0
+  for (let before = 0; before < index; before += 1) start += doc.child(before).nodeSize
+  let markdown = ''
+  try { markdown = serialize(block).replace(/\n+$/, '') } catch { return null }
+  const edits = []
+  for (const change of changes) {
+    const matches = [...markdown.matchAll(sourcePattern(change.source))]
+    if (!matches.length) return null
+    // Of the same words twice in a block, the ones nearest to the finding.
+    const expected = (change.from - start) / block.nodeSize * markdown.length
+    const match = matches.reduce((best, item) => Math.abs(item.index - expected) < Math.abs(best.index - expected) ? item : best)
+    edits.push({ from: match.index, to: match.index + match[0].length, insert: change.insert })
+  }
+  edits.sort((a, b) => b.from - a.from)
+  if (edits.some((edit, at) => at > 0 && edit.to > edits[at - 1].from)) return null
+  for (const edit of edits) markdown = markdown.slice(0, edit.from) + edit.insert + markdown.slice(edit.to)
+  let parsed = null
+  try { parsed = parse(markdown) } catch { return null }
+  if (!parsed || typeof parsed === 'string') return null
+  return { from: start, to: start + block.nodeSize, content: parsed.content }
+}
+
 // The transaction that fixes findings in Milkdown, or null when none can
 // be fixed. Each fix replaces the text of its range and keeps its marks;
 // the fixed findings go. A Markdown fix goes in as `parse` reads it: with
 // its own marks, and as blocks of their own when it has more than one.
-export function proseFixTransaction(state, edits, parse) {
+// With `serialize`, which writes a block as Markdown, a Markdown fix
+// changes the Markdown of its block; see `blockSourceChange`.
+export function proseFixTransaction(state, edits, parse, serialize) {
   const found = proseFindings(state).map(finding => ({ ...finding, text: state.doc.textBetween(finding.from, finding.to) }))
   const changes = fixChanges(found, edits)
   if (!changes.length) return null
   const { tr } = state
+  // The changes of each top-level block, from the end of the document.
+  const groups = new Map()
   for (const change of changes) {
-    const content = change.markdown && parse ? markdownContent(parse, change.insert) : null
-    const plain = content?.inline?.childCount === 1 && content.inline.firstChild.isText && !content.inline.firstChild.marks.length
-    if (!change.insert) tr.delete(change.from, change.to)
-    else if (!content || plain) tr.insertText(plain ? content.inline.firstChild.text : change.insert, change.from, change.to)
-    else if (content.inline) tr.replaceWith(change.from, change.to, content.inline)
-    else tr.replaceRange(change.from, change.to, Slice.maxOpen(content.blocks))
+    const index = state.doc.resolve(change.from).index(0)
+    const whole = state.doc.resolve(change.to).index(0) === index && state.doc.resolve(change.from).depth > 0
+    const key = whole ? index : `${index}:${change.from}`
+    if (!groups.has(key)) groups.set(key, { index, whole, changes: [] })
+    groups.get(key).changes.push(change)
+  }
+  for (const group of groups.values()) {
+    const block = group.whole ? blockSourceChange(state.doc, group.index, group.changes, parse, serialize) : null
+    if (block) {
+      tr.replaceWith(block.from, block.to, block.content)
+      continue
+    }
+    for (const change of group.changes) {
+      const content = change.markdown && parse ? markdownContent(parse, change.insert) : null
+      const plain = content?.inline?.childCount === 1 && content.inline.firstChild.isText && !content.inline.firstChild.marks.length
+      if (!change.insert) tr.delete(change.from, change.to)
+      else if (!content || plain) tr.insertText(plain ? content.inline.firstChild.text : change.insert, change.from, change.to)
+      else if (content.inline) tr.replaceWith(change.from, change.to, content.inline)
+      else tr.replaceRange(change.from, change.to, Slice.maxOpen(content.blocks))
+    }
   }
   return tr.setMeta(findingsKey, { remove: changes.map(change => change.id) })
 }

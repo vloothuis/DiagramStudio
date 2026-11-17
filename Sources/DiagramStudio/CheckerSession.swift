@@ -350,19 +350,14 @@ final class CheckerSession: ObservableObject {
         return await applyFixes(edits, name: String(localized: "Fix All"))
     }
 
-    /// Replaces the text of a finding in the editor by its id, as one undo
-    /// step `name`, such as a review comment's suggestion. The text is
-    /// Markdown: the Markdown editor shows it formatted.
+    /// Replaces the texts of findings with Markdown as one undo step
+    /// `name`, such as the suggestions of review comments. `source` is the
+    /// Markdown that the text replaces, when known: the Markdown editor
+    /// then changes the Markdown of the block, so a suggestion can add a
+    /// table row. Returns how many were replaced.
     @discardableResult
-    func replace(findingID id: String, with text: String, name: String) async -> Bool {
-        await applyFixes([FixEdit(id: id, text: text, isMarkdown: true)], name: name) > 0
-    }
-
-    /// Replaces the texts of several findings with Markdown as one undo
-    /// step `name`. Returns how many were replaced.
-    @discardableResult
-    func replace(findings: [(id: String, text: String)], name: String) async -> Int {
-        await applyFixes(findings.map { FixEdit(id: $0.id, text: $0.text, isMarkdown: true) }, name: name)
+    func replace(findings: [(id: String, text: String, source: String?)], name: String) async -> Int {
+        await applyFixes(findings.map { FixEdit(id: $0.id, text: $0.text, isMarkdown: true, source: $0.source) }, name: name)
     }
 
     private struct FixEdit {
@@ -372,10 +367,13 @@ final class CheckerSession: ObservableObject {
         var expected: String?
         /// Whether the text is Markdown rather than plain text.
         var isMarkdown = false
+        /// The Markdown that the text replaces, for a Markdown text.
+        var source: String?
         var json: [String: Any] {
             var json: [String: Any] = ["id": id, "text": text]
             if let expected { json["expected"] = expected }
             if isMarkdown { json["markdown"] = true }
+            if let source { json["source"] = source }
             return json
         }
     }

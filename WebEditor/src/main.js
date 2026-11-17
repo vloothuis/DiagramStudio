@@ -1573,7 +1573,8 @@ async function initialize() {
       if (markdownScriptRun) return 0
       return crepe.editor.action((ctx) => {
         const view = ctx.get(editorViewCtx)
-        const transaction = proseFixTransaction(view.state, edits, ctx.get(parserCtx))
+        const serialize = ctx.get(serializerCtx)
+        const transaction = proseFixTransaction(view.state, edits, ctx.get(parserCtx), node => serialize(view.state.schema.topNodeType.create(null, [node])))
         if (!transaction) return 0
         const count = transaction.getMeta(findingsKey).remove.length
         // A step of its own, as nameNextChange makes.

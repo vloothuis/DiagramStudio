@@ -229,6 +229,59 @@ test('goes to the next and previous finding, and around', () => {
 
 // MARK: Fixes
 
+// Accepts suggestions in a Markdown text as the app does: each is
+// { quote, suggestion }, found by its quote, with the quote as `source`.
+function acceptSuggestions(text, suggestions) {
+  const doc = parse(text)
+  const markdown = serialize(doc)
+  let state = ProseState.create({ doc, plugins: [findingsPlugin()] })
+  const starts = lineStarts(markdown)
+  const findings = suggestions.map(({ quote, suggestion }, index) => {
+    // The editor pads a table's cells in its own way.
+    const found = new RegExp(quote.split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+')).exec(markdown)
+    const from = found.index
+    const line = starts.findLastIndex(start => start <= from)
+    const column = [...markdown.slice(starts[line], from)].length + 1
+    return { line: line + 1, column, endColumn: column + [...found[0]].length - 1, message: 'm', severity: 'review', id: `r${index}`, suggestion }
+  })
+  const ranges = documentRanges(state.doc, markdown, findings, blockText)
+  assert.equal(ranges.length, suggestions.length)
+  state = state.apply(state.tr.setMeta(findingsKey, { set: 'review', name: 'Review', ranges }))
+  const edits = suggestions.map(({ quote, suggestion }, index) => ({ id: `r${index}`, text: suggestion, markdown: true, source: quote }))
+  const transaction = proseFixTransaction(state, edits, parse, blockText)
+  assert.equal(transaction.getMeta(findingsKey).remove.length, suggestions.length)
+  return serialize(state.apply(transaction).doc)
+}
+
+test('a suggestion changes the Markdown of its block, so it can add a table row or a list item', () => {
+  const table = '| Term | Meaning |\n| :--- | :--- |\n| NVI | National index |\n| SBI | Standard classification |\n| ZR | Register |\n'
+  const rows = text => text.trim().split('\n').map(row => row.split('|').map(cell => cell.trim()).filter(Boolean).join(' / ')).filter(row => !row.startsWith(':'))
+  // The quote is part of a row, with the padding of the file; the
+  // suggestion puts a row before it.
+  const one = acceptSuggestions(table, [{ quote: '| NVI | National index', suggestion: '| Emergency access | Access when life is at risk |\n| NVI       | National index' }])
+  assert.deepEqual(rows(one), ['Term / Meaning', 'Emergency access / Access when life is at risk', 'NVI / National index', 'SBI / Standard classification', 'ZR / Register'])
+  // Accept All: three suggestions in the same table, as one change.
+  const all = acceptSuggestions(table, [
+    { quote: '| NVI | National index', suggestion: '| Emergency access | Access when life is at risk |\n| NVI | National index' },
+    { quote: '| SBI | Standard classification', suggestion: '| SAML | A standard |\n| SBI | Standard classification' },
+    { quote: '| ZR | Register', suggestion: '| Token | A proof |\n| ZR | Register' },
+  ])
+  assert.deepEqual(rows(all), ['Term / Meaning', 'Emergency access / Access when life is at risk', 'NVI / National index', 'SAML / A standard', 'SBI / Standard classification', 'Token / A proof', 'ZR / Register'])
+  // A list item, and text with marks in a paragraph.
+  assert.equal(acceptSuggestions('* one\n* two\n', [{ quote: 'one', suggestion: 'one\n* one and a half' }]), '* one\n* one and a half\n* two\n')
+  assert.equal(acceptSuggestions('Alpha *beta* gamma, beta.\n', [{ quote: 'gamma, beta', suggestion: '**delta**' }]), 'Alpha *beta* **delta**.\n')
+  assert.equal(acceptSuggestions('Intro.\n\nSee the appendix.\n\n# Next\n', [{ quote: 'See the appendix.', suggestion: 'See the appendix.\n\n**Decisions**\n\n1. One\n2. Two' }]),
+    'Intro.\n\nSee the appendix.\n\n**Decisions**\n\n1. One\n2. Two\n\n# Next\n')
+  // Of the same words twice in a block, the ones at the finding.
+  const twice = parse('The types and the types.\n')
+  let state = ProseState.create({ doc: twice, plugins: [findingsPlugin()] })
+  state = state.apply(state.tr.setMeta(findingsKey, { set: 'review', name: 'Review', ranges: [{ from: 19, to: 24, severity: 'review', message: 'm', id: 'r', suggestion: 'kinds' }] }))
+  assert.equal(state.doc.textBetween(19, 24), 'types')
+  assert.equal(serialize(state.apply(proseFixTransaction(state, [{ id: 'r', text: 'kinds', markdown: true, source: 'types' }], parse, blockText)).doc), 'The types and the kinds.\n')
+  // A source that the block does not have: the suggestion goes in as text.
+  assert.equal(serialize(state.apply(proseFixTransaction(state, [{ id: 'r', text: '**kinds**', markdown: true, source: 'other words' }], parse, blockText)).doc), 'The types and the **kinds**.\n')
+})
+
 test('a fix changes only the range of its finding, and only while it holds the reported text', () => {
   const found = [{ id: 'a', from: 4, to: 9, text: 'utilize' }, { id: 'b', from: 20, to: 24, text: 'very' }, { id: 'c', from: 20, to: 24, text: 'very' }]
   // Last first, so the earlier range stays where it is.
