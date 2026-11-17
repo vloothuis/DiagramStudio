@@ -381,6 +381,21 @@ private struct ReviewCommentRow: View {
             if let question = comment.question {
                 Text(question).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            if let suggestion = comment.suggestion {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("Suggestion: \(Text("“\(suggestion)”").italic())")
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    if comment.status == .open {
+                        Spacer(minLength: 0)
+                        Button("Apply") { session.applySuggestion(comment) }
+                            .controlSize(.small)
+                            .disabled(!session.canApplySuggestion(comment))
+                            .help("Replace the quote with the suggestion")
+                    }
+                }
+                .padding(6)
+                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 5))
+            }
             if let reason = comment.reason {
                 Text(comment.status == .dismissed ? "Your reason: \(reason)" : "Reviewer: \(reason)")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -405,6 +420,9 @@ private struct ReviewCommentRow: View {
 
     @ViewBuilder private var actions: some View {
         if comment.status == .open {
+            if comment.suggestion != nil {
+                Button("Apply Suggestion") { session.applySuggestion(comment) }.disabled(!session.canApplySuggestion(comment))
+            }
             Button("Mark as Addressed") { session.setStatus(.addressed, of: comment.id) }
             Button("Dismiss…") { dismiss(comment) }
         } else {
@@ -412,7 +430,7 @@ private struct ReviewCommentRow: View {
         }
         Button("Copy") {
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString([comment.quote.map { "“\($0)”" }, comment.message, comment.question].compactMap { $0 }.joined(separator: "\n"), forType: .string)
+            NSPasteboard.general.setString([comment.quote.map { "“\($0)”" }, comment.message, comment.question, comment.suggestion].compactMap { $0 }.joined(separator: "\n"), forType: .string)
         }
     }
 

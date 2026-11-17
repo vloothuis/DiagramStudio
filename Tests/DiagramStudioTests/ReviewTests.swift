@@ -184,6 +184,18 @@ struct ReviewAnswerTests {
         #expect(ReviewAnswer.read(["verdict": "maybe"], reviewer: "A", round: 1, outline: outline, text: text) == nil)
     }
 
+    @Test func keepsASuggestionOnlyForAFoundQuote() throws {
+        let text = ReviewAnchoringTests.text
+        let object: [String: Any] = ["verdict": "changes", "comments": [
+            ["heading": 2, "quote": "lasts 90 days", "message": "Say 30.", "suggestion": " lasts 30 days "],
+            ["heading": 4, "quote": "not in the text", "message": "x", "suggestion": "y"],
+            ["heading": 4, "message": "No quote.", "suggestion": "z"],
+            ["heading": 2, "quote": "lasts 90 days", "message": "Same.", "suggestion": "lasts 90 days"],
+        ]]
+        let result = try #require(ReviewAnswer.read(object, reviewer: "A", round: 1, outline: ReviewOutline(text), text: text))
+        #expect(result.comments.map(\.suggestion) == ["lasts 30 days", nil, nil, nil])
+    }
+
     @Test func readsUpdatesOfReviewAgain() throws {
         let object: [String: Any] = ["verdict": "ready", "updates": [
             ["comment": 1, "status": "resolved"], ["comment": 2, "status": "still-open", "reason": "Not yet."], ["comment": 3, "status": "odd"],
@@ -243,6 +255,9 @@ struct ReviewRequestTests {
         #expect(prompt.contains("2. Sign-in"))
         #expect(prompt.contains("Tokens expire"))
         #expect(!prompt.contains("title: Private"))
+        #expect(full.instructions.contains("\"suggestion\""))
+        #expect(full.maxTokens == 16_000)
+        #expect(try ReviewSession.request(.full, reviewer: reviewer, earlier: [], outline: outline, text: text, language: nil, provider: .claudeCode).get().maxTokens == 32_000)
 
         var dismissed = ReviewComment(round: 1, reviewer: "Editor", heading: "Rollout", kind: "gap", severity: .minor, message: "Say when.")
         dismissed.status = .dismissed

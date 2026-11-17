@@ -10,9 +10,11 @@ Other checks already report spelling, grammar, long sentences, passive voice, wo
 {{earlier}}
 
 Answer with JSON only, one object:
-{"verdict": "ready" or "changes" or "not-ready", "summary": "two or three sentences", "points": ["the three most important points, in order"], "comments": [{"heading": number of the section in the outline, or 0 for the whole document, "quote": "the exact words from that section, at most twelve; leave it out for a comment about the whole section", "kind": "structure" or "gap" or "consistency" or "diagram" or "audience" or "claim" or "link", "severity": "major" or "minor" or "note", "message": "one or two sentences for the writer", "question": "an optional question for the writer", "related": [numbers of related sections]}]}
+{"verdict": "ready" or "changes" or "not-ready", "summary": "two or three sentences", "points": ["the three most important points, in order"], "comments": [{"heading": number of the section in the outline, or 0 for the whole document, "quote": "the exact words from that section, at most twelve; leave it out for a comment about the whole section", "kind": "structure" or "gap" or "consistency" or "diagram" or "audience" or "claim" or "link", "severity": "major" or "minor" or "note", "message": "one or two sentences for the writer", "question": "an optional question for the writer", "suggestion": "optional: new text to replace the quote", "related": [numbers of related sections]}]}
 
-Copy each quote exactly from the document. Give at most {{limit}} comments, the most important first.
+Copy each quote exactly from the document. Give at most {{limit}} comments, the most important first. Keep each message short.
+
+Give a suggestion only for a small edit that fixes the comment by itself: a better term, a corrected fact, a clearer phrase or sentence. The suggestion replaces exactly the quoted words, so it must fit the text around them. For a suggestion, the quote may be one whole sentence instead of at most twelve words. Leave the suggestion out when the fix needs the writer's knowledge, a new section or larger changes. Most comments have no suggestion.
 ## user
 Outline:
 {{outline}}

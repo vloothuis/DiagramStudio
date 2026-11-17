@@ -18,7 +18,7 @@ Review mode differs from the writing checks and the Assistant checker:
 The three rules of the assistant (`assistant-design.md`) apply:
 
 1. **Nothing changes without the user.** Reviewers comment; they do not edit. A follow-up that changes text is one undo step.
-2. **Prose stays the user's.** A comment names a problem, asks a question or gives a hint. It does not give finished text to paste.
+2. **Prose stays the user's.** A comment names a problem, asks a question or gives a hint. For a small edit it may suggest text that replaces its quote, such as a better term or a clearer sentence. The writer applies a suggestion with a button; it is one undo step and marks the comment as addressed.
 3. **Text leaves the Mac only when the user chose that.** A review sends the whole document, so the review sheet says how much text goes to which provider before it starts.
 
 ## Reviewers
@@ -113,13 +113,16 @@ Each reviewer answers with JSON:
       "severity": "major" | "minor" | "note",
       "message": "One or two sentences for the writer.",
       "question": "Optional question for the writer.",
+      "suggestion": "Optional text that replaces the quote.",
       "related": [2, 7]
     }
   ]
 }
 ```
 
-`heading` and `related` are numbers from the outline that the request sent. `quote` may be absent for a comment about a whole section.
+`heading` and `related` are numbers from the outline that the request sent. `quote` may be absent for a comment about a whole section. `suggestion` is kept only for a comment whose quote was found; most comments have none.
+
+With high effort, Claude's thinking counts toward the answer's token limit. A review therefore asks for up to 32,000 tokens from Anthropic and Claude Code, and up to 16,000 (12,000 for Review Again) from other providers, whose models often stop at 16,384.
 
 ### Anchoring
 
@@ -146,7 +149,7 @@ The editor's ranges are UTF-16 offsets, so the app uses the UTF-16 forms of the 
 A tab of the inspector, next to Diagram, Findings and Plan. From top to bottom:
 
 1. **Verdicts**: a line per reviewer with its verdict and summary, and the overall state, such as "2 of 3 reviewers: ready after changes". Clicking a reviewer shows its three points.
-2. **Comments**, grouped by section (default), by reviewer or by kind, with a filter field and a filter per reviewer and status. Each comment shows its reviewer, kind, severity, message and question. The related sections are links.
+2. **Comments**, grouped by section (default), by reviewer or by kind, with a filter field and a filter per reviewer and status. Each comment shows its reviewer, kind, severity, message, question and suggestion, with an Apply button for the suggestion. The related sections are links.
 3. **Rounds**: the history, with the date, the reviewers, the provider and model, and the counts per status.
 
 Clicking a comment selects its quote in the editor, or scrolls to its heading, as the findings panel does. A related-section link scrolls to that heading through the outline's targets. The quotes get a highlight in the editor while the tab is open: a decoration, as for ghost text, so the document does not change.
