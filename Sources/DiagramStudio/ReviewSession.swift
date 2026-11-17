@@ -106,6 +106,8 @@ final class ReviewSession: ObservableObject {
         case .project(let file), .support(let file): review = ReviewStore.load(file) ?? Review()
         case .none: review = Review()
         }
+        // Reviews from before repeats were merged have them; the next save keeps the result.
+        _ = review.mergeRepeats()
         textChanged(after: .zero)
     }
 
@@ -291,7 +293,7 @@ final class ReviewSession: ObservableObject {
                 // Dismissed and resolved comments go along, so the reviewer
                 // does not raise them again.
                 let context = earlier.isEmpty ? "" :
-                    "Your comments from earlier rounds, with their status. Do not repeat comments that were dismissed or resolved:\n" // Not localised: prompt text
+                    "Your comments from earlier rounds, with their status. Do not repeat comments that were dismissed or resolved. When another comment still applies, give it again with the same heading and quote:\n" // Not localised: prompt text
                     + ReviewRequestText.earlier(earlier)
                 request = try AssistantPrompts.request("review", ["reviewer": ReviewRequestText.reviewer(reviewer), "earlier": context, "limit": "25", "suggestions": suggestions,
                                                                   "outline": outline.listing, "document": ReviewRequestText.body(of: text)],
@@ -349,7 +351,8 @@ final class ReviewSession: ObservableObject {
                     if update.status == .open { next.comments[index].reason = update.reason }
                 }
             }
-            next.comments += answer.comments
+            // A reviewer raises its earlier comments again; see `Review.add`.
+            next.add(answer.comments)
         }
         guard !round.verdicts.isEmpty else { return }
         next.rounds.append(round)

@@ -184,7 +184,7 @@ Every action is also a VoiceOver action of the row.
 
 The reviewer answers per comment: `resolved`, `still-open` with a short reason, or `withdrawn`. It may add new comments only for those sections. A round like this costs much less than a full review and works like a second round with an editor.
 
-**Full Review** starts a new round on the whole document; earlier comments go along as context, so a reviewer does not repeat what was dismissed.
+**Full Review** starts a new round on the whole document; earlier comments go along as context, so a reviewer does not repeat what was dismissed. A reviewer raises its other comments again when they still apply, often in other words. Such a repeat does not become a second comment: the earlier comment takes its text, location and status. A comment repeats an earlier one of the same reviewer and section when their quotes share a passage, or when neither has a quote and their messages share enough words. A repeat of a dismissed comment is dropped.
 
 A round is done when every reviewer has the verdict `ready` and no comment is open. The tab then says so; the app does not block anything.
 

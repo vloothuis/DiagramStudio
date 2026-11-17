@@ -53,6 +53,50 @@ package struct Review: Codable, Equatable, Sendable {
         return changed
     }
 
+    /// Adds the comments of one round. A full review raises a reviewer's
+    /// earlier comments again when they still apply, in other words. Such
+    /// a repeat does not become a second comment: the earlier comment
+    /// takes its text, location and status, and keeps its id and round.
+    /// A repeat of a dismissed comment is dropped. Resolved and withdrawn
+    /// comments are finished, so a comment like them is a new one.
+    package mutating func add(_ new: [ReviewComment]) {
+        // An earlier comment takes one repeat per round at most, so two
+        // comments about the same quote stay two.
+        var taken = Set<UUID>()
+        for comment in new {
+            var best: (index: Int, similarity: Double)?
+            for index in comments.indices where !taken.contains(comments[index].id) {
+                guard let similarity = comment.similarity(asRepeatOf: comments[index]), similarity > best?.similarity ?? -1 else { continue }
+                best = (index, similarity)
+            }
+            guard let index = best?.index else {
+                comments.append(comment)
+                continue
+            }
+            let earlier = comments[index]
+            taken.insert(earlier.id)
+            guard earlier.status != .dismissed else { continue }
+            var merged = comment
+            merged.id = earlier.id
+            merged.round = earlier.round
+            if merged.suggestion == nil, merged.quote == earlier.quote { merged.suggestion = earlier.suggestion }
+            comments[index] = merged
+        }
+    }
+
+    /// Merges the repeats that a stored review has from before `add`
+    /// merged them. Returns whether a comment went away.
+    package mutating func mergeRepeats() -> Bool {
+        let all = comments
+        comments = []
+        for round in Set(all.map(\.round)).sorted() { add(all.filter { $0.round == round }) }
+        guard comments.count != all.count else {
+            comments = all
+            return false
+        }
+        return true
+    }
+
     /// Whether every reviewer says the document is ready and no comment is
     /// open.
     package var isDone: Bool {
@@ -167,6 +211,44 @@ package struct ReviewComment: Codable, Equatable, Identifiable, Sendable {
 
     /// A quote that the reviewer gave but that is not in its section.
     package var quoteNotFound: Bool { quote != nil && anchor == nil }
+
+    /// How much the message is like that of `earlier`, from 0 to 1, when
+    /// this comment repeats it; nil when it does not. A repeat comes from
+    /// the same reviewer in a later round, about the same section, while
+    /// the earlier comment is active. With quotes, both must be about the
+    /// same passage. Without quotes, only the messages tell, so they must
+    /// be more alike. A reviewer words a repeat anew, so the messages are
+    /// compared by the words that they share.
+    package func similarity(asRepeatOf earlier: ReviewComment) -> Double? {
+        guard earlier.round < round, earlier.status.isActive, earlier.reviewer == reviewer,
+              earlier.heading.caseInsensitiveCompare(heading) == .orderedSame else { return nil }
+        let own = Set(Self.words(message).filter { $0.count > 2 })
+        let other = Set(Self.words(earlier.message).filter { $0.count > 2 })
+        let union = own.union(other).count
+        let similarity = union == 0 ? 1 : Double(own.intersection(other).count) / Double(union)
+        switch (quote, earlier.quote) {
+        case (let quote?, let earlierQuote?):
+            return Self.samePassage(quote, earlierQuote) && similarity >= 0.2 ? similarity : nil
+        case (nil, nil):
+            return similarity >= 0.4 ? similarity : nil
+        default:
+            return nil
+        }
+    }
+
+    private static func words(_ text: String) -> [String] {
+        text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    }
+
+    /// Whether two quotes have the same words, or share four words in a
+    /// row, as when the reviewer quotes a little more or less of a sentence.
+    private static func samePassage(_ a: String, _ b: String) -> Bool {
+        let a = words(a), b = words(b)
+        let count = min(4, a.count, b.count)
+        guard count > 0 else { return false }
+        let runs = Set((0...(a.count - count)).map { Array(a[$0..<($0 + count)]) })
+        return (0...(b.count - count)).contains { runs.contains(Array(b[$0..<($0 + count)])) }
+    }
 }
 
 // MARK: Sections
