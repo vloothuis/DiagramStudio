@@ -142,6 +142,10 @@ After an edit, and when a document opens, the app resolves every location again.
 - A resolved anchor moves the comment and its highlight to the new range.
 - An orphaned anchor makes the comment **outdated**. The comment stays at its section, as GitHub keeps an outdated review comment, and shows its quote so the user sees what it was about.
 
+An edit of the quoted text addresses the comment. When the words at the anchor are not the words that the reviewer read, or the anchor is outdated, an open comment becomes **addressed** by itself. Other white space is not a change. When the text is as it was again, as after Undo, the comment opens again. A comment that the user reopens, or that the reviewer keeps open in Review Again, stays open while its text stays edited. Comments without a quote do not follow edits, because no passage tells whether an edit was about them.
+
+The Review tab lists only open comments by default, and the editor highlights only their quotes. The tab says how many comments are hidden; All shows them dimmed, with their status.
+
 The editor's ranges are UTF-16 offsets, so the app uses the UTF-16 forms of the API. The library is a package dependency of `DiagramStudioCore`. Only its `TextAnchor` library is used, which has no dependencies of its own. Its MIT notice goes in `Resources/Notices`.
 
 ## The Review tab

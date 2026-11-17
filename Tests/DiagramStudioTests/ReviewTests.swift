@@ -131,6 +131,60 @@ struct ReviewAnchoringTests {
         #expect(heading != nil)
     }
 
+    @Test func anEditOfTheQuoteAddressesTheComment() throws {
+        let outline = ReviewOutline(Self.text)
+        var quoted = ReviewComment(round: 1, reviewer: "A", heading: "Sign-in", kind: "claim", severity: .major, message: "Why 90 days?", quote: "lasts 90 days")
+        quoted.anchor = ReviewAnchoring.anchor(quote: "lasts 90 days", in: outline.section(number: 2), of: Self.text)
+        let section = ReviewComment(round: 1, reviewer: "B", heading: "Sign-in", kind: "gap", severity: .minor, message: "Say why.")
+        var review = Review()
+        review.comments = [quoted, section]
+        let ids = Set(review.comments.map(\.id))
+        func edited(_ text: String) -> Set<UUID> {
+            ReviewAnchoring.edited(review.comments, locations: ReviewAnchoring.locate(review.comments, in: text), in: text)
+        }
+
+        func follow(_ text: String) -> Bool {
+            let changed = edited(text)
+            return review.followEdits(edited: changed, located: ids)
+        }
+
+        // An edit elsewhere and other white space change nothing.
+        #expect(edited("Preface.\n\n" + Self.text).isEmpty)
+        #expect(edited(Self.text.replacingOccurrences(of: "lasts 90 days", with: "lasts\n90  days")).isEmpty)
+        #expect(!follow(Self.text))
+
+        // An edit of the quote addresses its comment, not the section's.
+        let changed = Self.text.replacingOccurrences(of: "lasts 90 days", with: "lasts 30 days")
+        #expect(edited(changed) == [quoted.id])
+        #expect(follow(changed))
+        #expect(review.comments.map(\.status) == [.addressed, .open])
+        #expect(review.comments[0].edit == .addressed)
+
+        // Undo opens it again.
+        #expect(follow(Self.text))
+        #expect(review.comments[0].status == .open)
+        #expect(review.comments[0].edit == nil)
+
+        // Removing the passage addresses it too.
+        let removed = Self.text.replacingOccurrences(of: "The session lasts 90 days. Users", with: "Users")
+        #expect(edited(removed) == [quoted.id])
+        #expect(follow(removed))
+        #expect(review.comments[0].status == .addressed)
+
+        // A comment that the writer reopened stays open while its text is edited.
+        review.comments[0].status = .open
+        review.comments[0].edit = .kept
+        #expect(!follow(removed))
+        #expect(review.comments[0].status == .open)
+
+        // A comment that the writer marked or dismissed is left alone.
+        review.comments[0].status = .dismissed
+        review.comments[0].edit = nil
+        #expect(!follow(Self.text))
+        #expect(!follow(changed))
+        #expect(review.comments[0].status == .dismissed)
+    }
+
     @Test func overlappingCommentsMakeAThread() {
         let a = ReviewComment(round: 1, reviewer: "A", heading: "Sign-in", kind: "claim", severity: .major, message: "a")
         let b = ReviewComment(round: 1, reviewer: "B", heading: "Sign-in", kind: "claim", severity: .minor, message: "b")

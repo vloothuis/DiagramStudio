@@ -248,8 +248,11 @@ struct ReviewPanel: View {
     // MARK: Comments
 
     private var shown: [ReviewComment] {
-        session.review.comments.filter { filter == .all || $0.status == .open || $0.status == .addressed }
+        session.review.comments.filter { filter == .all || $0.status == .open }
     }
+
+    /// The number of comments that the Open filter hides.
+    private var hidden: Int { session.review.comments.count { $0.status != .open } }
 
     /// Threads by section, in the order of the outline; the whole document first.
     private var sections: [(title: String, threads: [[ReviewComment]])] {
@@ -269,6 +272,14 @@ struct ReviewPanel: View {
             .labelsHidden()
             if shown.isEmpty {
                 Text(filter == .open ? "No open comments." : "No comments.").foregroundStyle(.secondary)
+            }
+            if filter == .open, hidden > 0 {
+                HStack {
+                    Text("\(hidden) comments that are no longer open are hidden.").font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Show") { filter = .all }.buttonStyle(.link).font(.caption)
+                }
             }
         } header: {
             Text("Comments")
@@ -374,7 +385,7 @@ private struct ReviewCommentRow: View {
                 Text(comment.reviewer).font(.caption).bold()
                 Text(comment.kind).font(.caption).foregroundStyle(.secondary)
                 if comment.status != .open {
-                    Text(ReviewPanel.title(of: comment.status)).font(.caption2).padding(.horizontal, 4).background(.quaternary, in: Capsule())
+                    Text(comment.edit == .addressed ? String(localized: "Addressed by your edit") : ReviewPanel.title(of: comment.status)).font(.caption2).padding(.horizontal, 4).background(.quaternary, in: Capsule())
                 }
             }
             Text(comment.message).fixedSize(horizontal: false, vertical: true)
@@ -409,6 +420,8 @@ private struct ReviewCommentRow: View {
                 }
             }
         }
+        // Comments that are no longer open step back, so the open ones stand out.
+        .opacity(comment.status == .open ? 1 : 0.55)
         .contentShape(Rectangle())
         .onTapGesture { session.reveal(comment) }
         .accessibilityElement(children: .combine)

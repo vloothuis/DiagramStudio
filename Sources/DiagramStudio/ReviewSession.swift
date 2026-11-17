@@ -51,6 +51,8 @@ final class ReviewSession: ObservableObject {
 
     @Published private(set) var review = Review()
     @Published private(set) var locations: [UUID: ReviewAnchoring.Location] = [:]
+    /// The comments whose quoted text is not as the reviewer read it.
+    private var edited: Set<UUID> = []
     @Published private(set) var outline = ReviewOutline("")
     @Published private(set) var progress: [Progress] = []
     @Published private(set) var isRunning = false
@@ -320,6 +322,8 @@ final class ReviewSession: ObservableObject {
                 for update in answer.updates where update.comment >= 1 && update.comment <= active.count {
                     guard let index = next.comments.firstIndex(where: { $0.id == active[update.comment - 1].id }) else { continue }
                     next.comments[index].status = update.status
+                    // The reviewer read the edited text and still has the comment.
+                    next.comments[index].edit = update.status == .open ? .kept : nil
                     if update.status == .open { next.comments[index].reason = update.reason }
                 }
             }
@@ -336,9 +340,13 @@ final class ReviewSession: ObservableObject {
 
     // MARK: Comments
 
-    func setStatus(_ status: ReviewComment.Status, of id: UUID, reason: String? = nil) {
+    /// Sets a comment's status. `byEdit` says that an edit of the quoted
+    /// text addressed it, so undoing the edit opens it again. Reopening a
+    /// comment keeps it open while its text stays edited.
+    func setStatus(_ status: ReviewComment.Status, of id: UUID, reason: String? = nil, byEdit: Bool = false) {
         guard let index = review.comments.firstIndex(where: { $0.id == id }) else { return }
         review.comments[index].status = status
+        review.comments[index].edit = byEdit ? .addressed : status == .open && edited.contains(id) ? .kept : nil
         review.comments[index].reason = status == .dismissed ? reason.flatMap { $0.isEmpty ? nil : $0 } : review.comments[index].reason
         save()
         Task { await highlight() }
@@ -347,7 +355,7 @@ final class ReviewSession: ObservableObject {
     /// Whether a comment's suggestion can replace its quote now: the quote
     /// is found and the Review tab shows, so the editor has it.
     func canApplySuggestion(_ comment: ReviewComment) -> Bool {
-        guard comment.suggestion != nil, comment.status == .open || comment.status == .addressed, isPanelVisible,
+        guard comment.suggestion != nil, comment.status == .open, isPanelVisible,
               case .text = locations[comment.id] else { return false }
         return true
     }
@@ -359,7 +367,7 @@ final class ReviewSession: ObservableObject {
         Task {
             guard await checkerSession?.replace(findingID: Self.findingID(comment.id), with: suggestion,
                                                 name: String(localized: "Apply Suggestion")) == true else { return }
-            setStatus(.addressed, of: comment.id)
+            setStatus(.addressed, of: comment.id, byEdit: true)
         }
     }
 
@@ -367,10 +375,10 @@ final class ReviewSession: ObservableObject {
     func reveal(_ comment: ReviewComment) {
         Task {
             switch locations[comment.id] {
-            case .text:
+            case .text where comment.status == .open:
                 await highlight()
                 _ = await checkerSession?.reveal(id: Self.findingID(comment.id), focus: false)
-            case .heading, .outdated:
+            case .text, .heading, .outdated:
                 revealHeading(comment.heading)
             case .document, nil:
                 break
@@ -408,17 +416,32 @@ final class ReviewSession: ObservableObject {
             guard !Task.isCancelled, let snapshot = await checkerSession?.currentSnapshot() ?? model.map({ CheckerSnapshot(text: $0.source, revision: -1) }) else { return }
             let comments = review.comments
             let text = snapshot.text
-            let (outline, locations) = await Task.detached(priority: .utility) {
-                (ReviewOutline(text), ReviewAnchoring.locate(comments, in: text))
+            let (outline, locations, edited) = await Task.detached(priority: .utility) {
+                let locations = ReviewAnchoring.locate(comments, in: text)
+                return (ReviewOutline(text), locations, ReviewAnchoring.edited(comments, locations: locations, in: text))
             }.value
             guard !Task.isCancelled else { return }
             self.outline = outline
             self.locations = locations
+            self.edited = edited
+            followEdits(edited, of: comments)
             await highlight(snapshot)
         }
     }
 
-    /// Shows the quotes of the active comments in the editor while the
+    /// Marks the comments whose quoted text the writer edited as addressed,
+    /// and opens them again when the edit is undone.
+    private func followEdits(_ edited: Set<UUID>, of comments: [ReviewComment]) {
+        let before = review.comments.filter { $0.status == .open }.count
+        guard review.followEdits(edited: edited, located: Set(comments.map(\.id))) else { return }
+        save()
+        let open = review.comments.filter { $0.status == .open }.count
+        if open < before {
+            AccessibilityAnnouncer.announce(String(localized: "Your edit addressed a comment: \(open) open comments."), about: "review", in: window())
+        }
+    }
+
+    /// Shows the quotes of the open comments in the editor while the
     /// Review tab shows; clears them when it does not.
     private func highlight(_ given: CheckerSnapshot? = nil) async {
         guard let checker = checkerSession, let editor = checker.editor else { return }
@@ -427,7 +450,7 @@ final class ReviewSession: ObservableObject {
         guard let snapshot else { return }
         var findings: [[String: Any]] = []
         if isPanelVisible {
-            for comment in review.comments where comment.status == .open || comment.status == .addressed {
+            for comment in review.comments where comment.status == .open {
                 guard case .text(let range) = locations[comment.id],
                       let position = ReviewAnchoring.lineColumns(of: range, in: snapshot.text) else { continue }
                 findings.append(["id": Self.findingID(comment.id), "line": position.line, "column": position.column,
