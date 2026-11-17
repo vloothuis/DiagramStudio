@@ -41,6 +41,9 @@ final class ReviewSession: ObservableObject {
     static let checkerID = "review"
     static let projectChoiceKey = "reviewProjectFolders"
     static let selectionKey = "reviewSelection"
+    static let suggestsEditsKey = "reviewSuggestsEdits"
+    /// The message of the editor page for Accept and Reject in the text.
+    static let suggestionMessage = "reviewSuggestion"
 
     let service: AssistantService
     weak var assistant: AssistantSession?
@@ -61,6 +64,11 @@ final class ReviewSession: ObservableObject {
     /// The names of the reviewers that the sheet selects.
     @Published var selection: Set<String> = []
     @Published var folderQuestion: FolderQuestion?
+    /// Suggest Edits in the sheet: reviewers write the edits where they
+    /// can, and the writer accepts or rejects each one in the text.
+    @Published var suggestsEdits: Bool {
+        didSet { defaults.set(suggestsEdits, forKey: Self.suggestsEditsKey) }
+    }
     /// The number of characters that a review sends, for the sheet.
     @Published private(set) var characters = 0
     @Published private(set) var storage = Storage.none
@@ -69,13 +77,21 @@ final class ReviewSession: ObservableObject {
         didSet { if isPanelVisible != oldValue { Task { await highlight() } } }
     }
 
+    /// The comments that Suggest Fix asks edits for now.
+    @Published private(set) var fixing: Set<UUID> = []
+    /// What Suggest Fix answered for a comment that got no edits.
+    @Published private(set) var fixNotes: [UUID: String] = [:]
+
     private var task: Task<Void, Never>?
     private var relocation: Task<Void, Never>?
     private var loadedURL: URL?
+    /// The editors whose pages report Accept and Reject to this session.
+    private let listening = NSHashTable<WKUserContentController>.weakObjects()
 
     init(service: AssistantService? = nil, defaults: UserDefaults = .standard) {
         self.service = service ?? .shared
         self.defaults = defaults
+        suggestsEdits = defaults.bool(forKey: Self.suggestsEditsKey)
     }
 
     // MARK: Opening
@@ -219,7 +235,7 @@ final class ReviewSession: ObservableObject {
             let earlier = review.comments
             let requests = chosen.map { reviewer in
                 (reviewer, Self.request(kind, reviewer: reviewer, earlier: earlier.filter { $0.reviewer == reviewer.name },
-                                        outline: outline, text: snapshot.text, language: language, provider: kindOfProvider))
+                                        outline: outline, text: snapshot.text, language: language, provider: kindOfProvider, suggestsEdits: suggestsEdits))
             }
             // A server on the Mac answers one request at a time.
             let parallel = kindOfProvider.sendsTextOffDevice
@@ -259,10 +275,16 @@ final class ReviewSession: ObservableObject {
         }
     }
 
+    /// When a reviewer gives a suggestion, without Suggest Edits.
+    static let fewSuggestionsPrompt = "Give a suggestion only for a small edit that fixes the comment by itself: a better term, a corrected fact, a clearer phrase or sentence. The suggestion replaces exactly the quoted words, so it must fit the text around them. For a suggestion, the quote may be one whole sentence instead of at most twelve words. Leave the suggestion out when the fix needs the writer's knowledge, a new section or larger changes. Most comments have no suggestion." // Not localised: prompt text
+    /// With Suggest Edits: the reviewer writes the edit wherever it can.
+    static let editsPrompt = "The writer wants you to propose the edits. Give a suggestion for every comment that a change of the quoted text can fix: a better term, a corrected fact, a clearer or added sentence, or a rewritten passage. The writer sees each suggestion in the text as a tracked change and accepts or rejects it. The suggestion replaces exactly the quoted words, so it must fit the text around them and keep the writer's voice. For a suggestion, the quote may be up to three whole sentences in one paragraph instead of at most twelve words. Quotes of suggestions must not overlap. Do not invent facts: leave the suggestion out when the fix needs the writer's knowledge, a new section or a change of structure." // Not localised: prompt text
+
     /// The request of one reviewer.
     static func request(_ kind: ReviewRound.Kind, reviewer: Reviewer, earlier: [ReviewComment], outline: ReviewOutline, text: String,
-                        language: AssistantPrompts.Language?, provider: AssistantProviderKind? = nil) -> Result<AssistantRequest, Error> {
+                        language: AssistantPrompts.Language?, provider: AssistantProviderKind? = nil, suggestsEdits: Bool = false) -> Result<AssistantRequest, Error> {
         Result {
+            let suggestions = suggestsEdits ? editsPrompt : fewSuggestionsPrompt
             var request: AssistantRequest
             switch kind {
             case .full:
@@ -271,12 +293,12 @@ final class ReviewSession: ObservableObject {
                 let context = earlier.isEmpty ? "" :
                     "Your comments from earlier rounds, with their status. Do not repeat comments that were dismissed or resolved:\n" // Not localised: prompt text
                     + ReviewRequestText.earlier(earlier)
-                request = try AssistantPrompts.request("review", ["reviewer": ReviewRequestText.reviewer(reviewer), "earlier": context, "limit": "25",
+                request = try AssistantPrompts.request("review", ["reviewer": ReviewRequestText.reviewer(reviewer), "earlier": context, "limit": "25", "suggestions": suggestions,
                                                                   "outline": outline.listing, "document": ReviewRequestText.body(of: text)],
                                                        language: language, maxTokens: maxTokens(kind, provider: provider))
             case .again:
                 let active = earlier.filter { $0.status.isActive }
-                request = try AssistantPrompts.request("review-again", ["reviewer": ReviewRequestText.reviewer(reviewer), "limit": "10",
+                request = try AssistantPrompts.request("review-again", ["reviewer": ReviewRequestText.reviewer(reviewer), "limit": "10", "suggestions": suggestions,
                                                                         "outline": outline.listing, "earlier": ReviewRequestText.earlier(active),
                                                                         "sections": ReviewRequestText.sections(for: active, outline: outline, text: text)],
                                                        language: language, maxTokens: maxTokens(kind, provider: provider))
@@ -360,15 +382,131 @@ final class ReviewSession: ObservableObject {
         return true
     }
 
-    /// Apply Suggestion: replaces the comment's quote with the reviewer's
+    /// Accept Suggestion: replaces the comment's quote with the reviewer's
     /// suggestion, as one undo step, and marks the comment as addressed.
     func applySuggestion(_ comment: ReviewComment) {
         guard let suggestion = comment.suggestion, canApplySuggestion(comment) else { return }
         Task {
             guard await checkerSession?.replace(findingID: Self.findingID(comment.id), with: suggestion,
-                                                name: String(localized: "Apply Suggestion")) == true else { return }
+                                                name: String(localized: "Accept Suggestion")) == true else { return }
             setStatus(.addressed, of: comment.id, byEdit: true)
         }
+    }
+
+    /// Reject: drops a comment's suggestion. The comment stays open, because
+    /// the problem that it names is still there.
+    func rejectSuggestion(_ comment: ReviewComment) {
+        rejectSuggestions([comment])
+    }
+
+    /// The open comments whose suggestion the editor shows as a change.
+    var pendingSuggestions: [ReviewComment] {
+        review.comments.filter { canApplySuggestion($0) }
+    }
+
+    /// Accept All: applies every suggestion as one undo step. Of two
+    /// suggestions for the same text only the first is applied. The edits
+    /// mark their comments as addressed; see `followEdits`.
+    func acceptAllSuggestions() {
+        let edits = pendingSuggestions.compactMap { comment in comment.suggestion.map { (id: Self.findingID(comment.id), text: $0) } }
+        guard !edits.isEmpty else { return }
+        Task {
+            await checkerSession?.replace(findings: edits, name: String(localized: "Accept All Suggestions"))
+            textChanged(after: .zero)
+        }
+    }
+
+    /// Reject All: drops every suggestion that the editor shows.
+    func rejectAllSuggestions() {
+        rejectSuggestions(pendingSuggestions)
+    }
+
+    private func rejectSuggestions(_ comments: [ReviewComment]) {
+        let ids = Set(comments.map(\.id))
+        var changed = false
+        for index in review.comments.indices where ids.contains(review.comments[index].id) && review.comments[index].suggestion != nil {
+            review.comments[index].suggestion = nil
+            changed = true
+        }
+        guard changed else { return }
+        save()
+        Task { await highlight() }
+    }
+
+    // MARK: Suggest Fix
+
+    /// Whether Suggest Fix can ask for edits for a comment: it is open and
+    /// has no suggestion yet, such as a comment about the whole document.
+    func canSuggestFix(_ comment: ReviewComment) -> Bool {
+        comment.status == .open && comment.suggestion == nil && !fixing.contains(comment.id) && service.effectiveReviewKind != nil
+    }
+
+    /// The request of Suggest Fix for one comment.
+    static func fixRequest(for comment: ReviewComment, reviewer: Reviewer?, outline: ReviewOutline, text: String,
+                           language: AssistantPrompts.Language?, provider: AssistantProviderKind? = nil) -> Result<AssistantRequest, Error> {
+        Result {
+            let role = reviewer.map(ReviewRequestText.reviewer) ?? "Your name: \(comment.reviewer)" // Not localised: prompt text
+            var request = try AssistantPrompts.request("review-fix", ["reviewer": role, "comment": ReviewRequestText.earlier([comment]), "limit": "8",
+                                                                      "outline": outline.listing, "document": ReviewRequestText.body(of: text)],
+                                                       language: language, maxTokens: maxTokens(.again, provider: provider))
+            request.effort = .high
+            return request
+        }
+    }
+
+    /// Suggest Fix: asks the comment's reviewer for the edits that fix it.
+    /// Each edit becomes a comment with a suggestion at its quote, which
+    /// the writer accepts or rejects in the text. Nothing changes the text.
+    func suggestFix(for comment: ReviewComment) {
+        guard canSuggestFix(comment), let provider = service.effectiveReviewKind else { return }
+        let title = AssistantFeature.reviewFix.title
+        fixing.insert(comment.id)
+        Task {
+            defer { fixing.remove(comment.id) }
+            do {
+                guard let snapshot = await checkerSession?.currentSnapshot() else { throw AssistantError.notConfigured }
+                try await service.ensureConsent(for: provider) { [weak assistant] question in
+                    await assistant?.consent.ask(question) ?? false
+                }
+                let outline = ReviewOutline(snapshot.text)
+                let reviewer = ReviewerLibrary.all(for: model?.fileURL).first { $0.name == comment.reviewer }
+                let request = try Self.fixRequest(for: comment, reviewer: reviewer, outline: outline, text: snapshot.text,
+                                                  language: AssistantPrompts.Language.of(snapshot.text), provider: provider).get()
+                let reply = try await service.send(request, for: .reviewFix, to: provider) { _ in false }
+                guard let object = AssistantReplies.json(in: reply.text) as? [String: Any] else {
+                    fixNotes[comment.id] = String(localized: "The answer had no edits.")
+                    return
+                }
+                let fixes = ReviewAnswer.fixes(object, for: comment, outline: outline, text: snapshot.text)
+                guard review.comments.contains(where: { $0.id == comment.id }) else { return }
+                if fixes.isEmpty {
+                    fixNotes[comment.id] = ReviewAnswer.fixNote(object) ?? String(localized: "The reviewer gave no edits for this comment.")
+                    return
+                }
+                fixNotes[comment.id] = nil
+                review.comments += fixes
+                save()
+                textChanged(after: .zero)
+                AccessibilityAnnouncer.announce(String(localized: "\(fixes.count) suggested edits are in the text."), about: "review", in: window())
+            } catch is CancellationError {
+            } catch {
+                assistant?.report(error, title: title)
+            }
+        }
+    }
+
+    /// Accept or Reject in the text: `id` is the finding's id.
+    fileprivate func suggestionChosen(findingID id: String, accept: Bool) {
+        guard let comment = review.comments.first(where: { Self.findingID($0.id) == id }) else { return }
+        if accept { applySuggestion(comment) } else { rejectSuggestion(comment) }
+    }
+
+    /// The page's Accept and Reject buttons report to this session.
+    private func listen(to editor: WKWebView) {
+        let controller = editor.configuration.userContentController
+        guard !listening.contains(controller) else { return }
+        listening.add(controller)
+        controller.add(SuggestionMessageHandler(session: self), name: Self.suggestionMessage)
     }
 
     /// Selects a comment's quote in the editor, or scrolls to its heading.
@@ -448,17 +586,22 @@ final class ReviewSession: ObservableObject {
         let snapshot: CheckerSnapshot?
         if let given, given.revision >= 0 { snapshot = given } else { snapshot = await checker.currentSnapshot() }
         guard let snapshot else { return }
+        listen(to: editor)
         var findings: [[String: Any]] = []
         if isPanelVisible {
             for comment in review.comments where comment.status == .open {
                 guard case .text(let range) = locations[comment.id],
                       let position = ReviewAnchoring.lineColumns(of: range, in: snapshot.text) else { continue }
-                findings.append(["id": Self.findingID(comment.id), "line": position.line, "column": position.column,
-                                 "endLine": position.endLine, "endColumn": position.endColumn, "severity": "review",
-                                 "message": "\(comment.reviewer): \(comment.message)"])
+                var finding: [String: Any] = ["id": Self.findingID(comment.id), "line": position.line, "column": position.column,
+                                              "endLine": position.endLine, "endColumn": position.endColumn, "severity": "review",
+                                              "message": "\(comment.reviewer): \(comment.message)"]
+                // The editor shows a suggestion as a change to accept or reject.
+                if let suggestion = comment.suggestion { finding["suggestion"] = suggestion }
+                findings.append(finding)
             }
         }
-        let payload: [String: Any] = ["checker": Self.checkerID, "name": String(localized: "Review"), "revision": snapshot.revision, "findings": findings]
+        let payload: [String: Any] = ["checker": Self.checkerID, "name": String(localized: "Review"), "revision": snapshot.revision, "findings": findings,
+                                      "strings": ["accept": String(localized: "Accept Suggestion"), "reject": String(localized: "Reject Suggestion")]]
         _ = try? await editor.callAsyncJavaScript("return window.diagramStudio?.setFindings?.(payload) ?? null", arguments: ["payload": payload], contentWorld: .page)
     }
 
@@ -507,5 +650,18 @@ final class ReviewSession: ObservableObject {
         storage = .project(file)
         write(to: file)
         try? FileManager.default.removeItem(at: old)
+    }
+}
+
+/// Receives Accept and Reject from the editor page. The page's content
+/// controller keeps it, so it holds the session weakly.
+private final class SuggestionMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var session: ReviewSession?
+
+    init(session: ReviewSession) { self.session = session }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any], let id = body["id"] as? String, let action = body["action"] as? String else { return }
+        MainActor.assumeIsolated { session?.suggestionChosen(findingID: id, accept: action == "accept") }
     }
 }
