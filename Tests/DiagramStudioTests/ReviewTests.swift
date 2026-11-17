@@ -295,6 +295,88 @@ struct ReviewStoreTests {
     }
 }
 
+struct ReviewRepeatTests {
+    private func comment(_ round: Int, _ message: String, quote: String? = nil, heading: String = "Sessions", reviewer: String = "Editor") -> ReviewComment {
+        ReviewComment(round: round, reviewer: reviewer, heading: heading, kind: "gap", severity: .minor, message: message, quote: quote)
+    }
+
+    @Test func aRepeatUpdatesTheEarlierComment() {
+        var review = Review()
+        let quoted = comment(1, "The text does not say why a session lasts 90 days.", quote: "The session lasts 90 days")
+        let section = comment(1, "This section has no owner, no cost and no deadline for the decision.")
+        review.add([quoted, section])
+        review.comments[0].status = .addressed
+        review.comments[0].edit = .addressed
+
+        var again = comment(2, "Still no reason for the 90 days of a session.", quote: "session lasts 90 days.")
+        again.suggestion = "session lasts 90 days, as the policy asks."
+        review.add([again,
+                    comment(2, "The section has no owner and no deadline for the decision.", heading: "sessions"),
+                    comment(2, "The diagram shows a step that the text does not have."),
+                    comment(2, "Still no reason for the 90 days of a session.", quote: "The session lasts 90 days", reviewer: "Decision Maker")])
+
+        #expect(review.comments.map(\.id).prefix(2) == [quoted.id, section.id])
+        #expect(review.comments.map(\.round) == [1, 1, 2, 2])
+        // The reviewer read the edited text and still has the comment.
+        #expect(review.comments[0].status == .open)
+        #expect(review.comments[0].edit == nil)
+        #expect(review.comments[0].message == "Still no reason for the 90 days of a session.")
+        #expect(review.comments[0].suggestion == again.suggestion)
+        #expect(review.comments[1].message == "The section has no owner and no deadline for the decision.")
+        // Another finding and another reviewer are new comments.
+        #expect(review.comments[3].reviewer == "Decision Maker")
+    }
+
+    @Test func aRepeatOfADismissedCommentIsDropped() {
+        var review = Review()
+        review.add([comment(1, "Say why a session lasts 90 days.", quote: "lasts 90 days"),
+                    comment(1, "Name the owner of the sessions.", quote: "lasts 90 days")])
+        review.comments[0].status = .dismissed
+        review.comments[1].status = .resolved
+        review.add([comment(2, "Say why a session lasts 90 days.", quote: "lasts 90 days")])
+        #expect(review.comments.count == 2)
+        #expect(review.comments[0].status == .dismissed)
+        // A resolved comment is finished: the same problem is a new comment.
+        review.add([comment(3, "Name the owner of the sessions.", quote: "lasts 90 days")])
+        #expect(review.comments.map(\.round) == [1, 1, 3])
+    }
+
+    @Test func twoCommentsAboutOneQuoteStayTwo() {
+        var review = Review()
+        let first = [comment(1, "Say why a session lasts 90 days.", quote: "lasts 90 days"),
+                     comment(1, "The policy in section 4 says 30 days for a session.", quote: "lasts 90 days")]
+        review.add(first)
+        review.add([comment(2, "Section 4 says 30 days for a session, not 90.", quote: "lasts 90 days"),
+                    comment(2, "Say why a session lasts 90 days and not less.", quote: "lasts 90 days")])
+        #expect(review.comments.map(\.id) == first.map(\.id))
+        #expect(review.comments[0].message == "Say why a session lasts 90 days and not less.")
+        // The edits of Suggest Fix have their comment's round and message.
+        var fix = comment(1, "Say why a session lasts 90 days.", quote: "Users sign in again")
+        fix.suggestion = "Users sign in again after 90 days"
+        review.comments.append(fix)
+        let merged = review.mergeRepeats()
+        #expect(!merged)
+        #expect(review.comments.count == 3)
+    }
+
+    @Test func aStoredReviewLosesItsRepeats() {
+        var review = Review()
+        review.comments = [comment(1, "Say why a session lasts 90 days.", quote: "lasts 90 days"),
+                           comment(2, "Say why a session lasts 90 days, please.", quote: "lasts 90 days"),
+                           comment(2, "The diagram shows a step that the text does not have."),
+                           comment(3, "Why does a session last 90 days? Say why.", quote: "lasts 90 days")]
+        review.comments[2].status = .addressed
+        let ids = review.comments.map(\.id)
+        let merged = review.mergeRepeats()
+        #expect(merged)
+        #expect(review.comments.map(\.id) == [ids[0], ids[2]])
+        #expect(review.comments[0].message == "Why does a session last 90 days? Say why.")
+        #expect(review.comments[1].status == .addressed)
+        let again = review.mergeRepeats()
+        #expect(!again)
+    }
+}
+
 struct ReviewRequestTests {
     @Test @MainActor func buildsAFullReviewAndReviewAgain() throws {
         let text = "---\ntitle: Private\n---\n" + ReviewAnchoringTests.text
