@@ -160,6 +160,30 @@ test('the plugin keeps findings per checker, moves them with edits and drops the
   assert.equal(decoration.type.attrs.title, 'about gamma (Two)')
 })
 
+test('a suggestion shows as a struck-through finding with a widget, in both editors', () => {
+  let state = ProseState.create({ doc: parse('Alpha beta gamma.\n'), plugins: [findingsPlugin()] })
+  const ranges = [{ from: 7, to: 11, severity: 'review', message: 'm', id: 'review#1', suggestion: 'delta' }, { from: 1, to: 6, severity: 'review', message: 'n', id: 'review#2' }]
+  state = state.apply(state.tr.setMeta(findingsKey, { set: 'review', name: 'Review', ranges }))
+  const all = findingsKey.getState(state).decorations.find()
+  assert.equal(all.length, 3)
+  assert.deepEqual(all.filter(d => d.spec.widget).map(d => [d.from, d.spec.id]), [[11, 'review#1']])
+  assert.equal(all.find(d => d.spec.id === 'review#1' && !d.spec.widget).type.attrs.class, 'finding finding-review finding-deleted')
+  // The widget is not a finding, and accepting takes both away.
+  assert.deepEqual(proseFindings(state).map(f => [f.id, f.suggestion]), [['review#2', undefined], ['review#1', 'delta']])
+  state = state.apply(proseFixTransaction(state, [{ id: 'review#1', text: 'delta' }]))
+  assert.equal(state.doc.textContent, 'Alpha delta gamma.')
+  assert.deepEqual(findingsKey.getState(state).decorations.find().map(d => d.spec.id), ['review#2'])
+
+  let source = EditorState.create({ doc: 'Alpha beta gamma.\n', extensions: [sourceFindingsField] })
+  const found = textRanges(source.doc.toString(), [{ line: 1, column: 7, endColumn: 10, message: 'm', severity: 'review', id: 'review#1', suggestion: '' }])
+  assert.equal(found[0].suggestion, '')
+  source = source.update({ effects: setSourceFindings.of({ checker: 'review', name: 'Review', ranges: found }) }).state
+  assert.equal(source.field(sourceFindingsField).size, 2)
+  assert.deepEqual(sourceFindings(source).map(f => [source.sliceDoc(f.from, f.to), f.suggestion]), [['beta', '']])
+  source = source.update(sourceFixSpec(source, [{ id: 'review#1', text: '' }])).state
+  assert.equal(source.field(sourceFindingsField).size, 0)
+})
+
 // MARK: Source editor
 
 test('the source editor keeps findings per checker', () => {

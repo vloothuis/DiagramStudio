@@ -61,7 +61,7 @@ import { quotesTransaction } from './smart-quotes.js'
 import { listState, toggleList } from './list-commands.js'
 import { markdownScriptChange, markdownScriptInput, sourceScriptChange, sourceScriptInput } from './script-text.js'
 import { ghostInsertText, ghostTextInput, ghostTextKey, ghostTextPlugin, proseContext, proseReplacement, sourceContext, sourceReplacement } from './assistant.js'
-import { adjacentFinding, documentRanges, findingsKey, findingsPlugin, keepSourceFindings, proseFindings, proseFixTransaction, proseRevealTransaction, removeSourceFindings, revealedFindingField, revealedFindingPlugin, revealedKey, revealScroll, setSourceFindings, sourceFindings, sourceFindingsField, sourceFixSpec, sourceRevealSpec, textRanges } from './findings.js'
+import { suggestedEdits, adjacentFinding, documentRanges, findingsKey, findingsPlugin, keepSourceFindings, proseFindings, proseFixTransaction, proseRevealTransaction, removeSourceFindings, revealedFindingField, revealedFindingPlugin, revealedKey, revealScroll, setSourceFindings, sourceFindings, sourceFindingsField, sourceFixSpec, sourceRevealSpec, textRanges } from './findings.js'
 
 let crepe
 let markdown = ''
@@ -475,6 +475,7 @@ function initializeSourceEditor() {
     // checker read it. Returns { status: 'applied' or 'stale', count }.
     setFindings(payload) {
       if (!sourceEditor || payload.revision !== sourceRevision) return { status: 'stale', count: 0 }
+      if (payload.strings) Object.assign(suggestedEdits.strings, payload.strings)
       // CodeMirror counts a Windows line ending as one character.
       const ranges = textRanges(sourceEditor.state.doc.toString(), payload.findings)
       sourceEditor.dispatch({ effects: setSourceFindings.of({ checker: payload.checker, name: payload.name, ranges }) })
@@ -534,6 +535,10 @@ function initializeSourceEditor() {
 function notify(name, value) {
   window.webkit?.messageHandlers?.[name]?.postMessage(value)
 }
+
+// Accept and Reject of a suggested edit in the text go to the app, which
+// changes the text and the review. See findings.js.
+suggestedEdits.choose = (id, action) => notify('reviewSuggestion', { id, action })
 
 // Tells the app whether Edit > Undo and Redo are available and what they
 // are called, when that changed.
@@ -1518,6 +1523,7 @@ async function initialize() {
         const view = ctx.get(editorViewCtx)
         const { state } = view
         if (payload.revision !== findingsKey.getState(state).revision || checkedMarkdown?.revision !== payload.revision) return { status: 'stale', count: 0 }
+        if (payload.strings) Object.assign(suggestedEdits.strings, payload.strings)
         const serialize = ctx.get(serializerCtx)
         const blockText = (node) => {
           if (!blockMarkdown.has(node)) blockMarkdown.set(node, restoreSource(serialize(state.schema.topNodeType.create(null, [node]))))

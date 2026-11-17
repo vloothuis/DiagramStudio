@@ -357,6 +357,13 @@ final class CheckerSession: ObservableObject {
         await applyFixes([FixEdit(id: id, text: text)], name: name) > 0
     }
 
+    /// Replaces the texts of several findings as one undo step `name`.
+    /// Returns how many were replaced.
+    @discardableResult
+    func replace(findings: [(id: String, text: String)], name: String) async -> Int {
+        await applyFixes(findings.map { FixEdit(id: $0.id, text: $0.text) }, name: name)
+    }
+
     private struct FixEdit {
         var id: String
         var text: String

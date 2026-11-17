@@ -159,6 +159,27 @@ body.find-bar-open #editor { padding-top: calc(28px + var(--find-bar-height, 0px
 .finding-review { text-decoration-line: none; background: rgba(255, 204, 0, 0.22); border-bottom: 1px solid rgba(255, 179, 0, 0.7); --finding-color: #ffb300; }
 @media (prefers-color-scheme: dark) { .finding-review { background: rgba(255, 214, 10, 0.18); } }
 @media (prefers-contrast: more) { .finding-review { background: rgba(255, 204, 0, 0.4); border-bottom-width: 2px; border-bottom-color: #a05a00; } }
+/* A suggested edit of a reviewer, shown as a tracked change: the text to
+   replace is struck through, and the new text follows with Accept and
+   Reject. See findings.js. */
+.finding-deleted { text-decoration-line: line-through; text-decoration-style: solid; text-decoration-color: #d70015; background: rgba(255, 59, 48, 0.14); border-bottom: none; }
+.suggested-edit { user-select: none; -webkit-user-select: none; white-space: pre-wrap; }
+.suggested-text { margin-left: 2px; padding: 0 1px; border-radius: 2px; text-decoration: underline; text-decoration-color: #248a3d; background: rgba(52, 199, 89, 0.2); }
+.suggestion-button { margin: 0 0 0 3px; padding: 0 5px; border: 1px solid rgba(128, 128, 128, 0.45); border-radius: 4px; background: Canvas; color: CanvasText; font: 11px/1.4 -apple-system, system-ui, sans-serif; vertical-align: 1px; cursor: pointer; }
+.suggestion-accept { color: #248a3d; }
+.suggestion-reject { color: #d70015; }
+.suggestion-button:hover { background: rgba(128, 128, 128, 0.18); }
+@media (prefers-color-scheme: dark) {
+  .finding-deleted { text-decoration-color: #ff6961; background: rgba(255, 69, 58, 0.2); }
+  .suggested-text { text-decoration-color: #30d158; background: rgba(48, 209, 88, 0.22); }
+  .suggestion-accept { color: #30d158; }
+  .suggestion-reject { color: #ff6961; }
+}
+@media (prefers-contrast: more) {
+  .finding-deleted { text-decoration-thickness: 2px; }
+  .suggested-text { text-decoration-thickness: 2px; }
+  .suggestion-button { border-color: CanvasText; }
+}
 /* The finding that the findings panel or Next Finding revealed: the
    selection's active colour, also while the panel has the keyboard focus
    and the selection itself is grey, with a thicker underline and a short

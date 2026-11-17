@@ -422,6 +422,30 @@ package enum ReviewAnswer {
                       comments: comments, updates: updates)
     }
 
+    /// The edits of a Suggest Fix answer, as comments that carry them: each
+    /// has the message of `comment` and a suggestion for its quote. Edits
+    /// whose quote is not in the text, or that change nothing, are dropped.
+    package static func fixes(_ object: [String: Any], for comment: ReviewComment, outline: ReviewOutline, text: String,
+                              limit: Int = 12) -> [ReviewComment] {
+        var result: [ReviewComment] = []
+        for item in (object["edits"] as? [[String: Any]] ?? []).prefix(limit) {
+            guard let quote = clean(item["quote"]), let suggestion = (item["suggestion"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  suggestion != quote else { continue }
+            let section = int(item["heading"]).flatMap(outline.section(number:))
+            // A wrong section number must not lose the edit.
+            guard let anchor = ReviewAnchoring.anchor(quote: quote, in: section, of: text)
+                    ?? (section == nil ? nil : ReviewAnchoring.anchor(quote: quote, in: nil, of: text)) else { continue }
+            var fix = ReviewComment(round: comment.round, reviewer: comment.reviewer, heading: section?.title ?? "", kind: comment.kind,
+                                    severity: comment.severity, message: comment.message, quote: quote, anchor: anchor)
+            fix.suggestion = suggestion
+            result.append(fix)
+        }
+        return result
+    }
+
+    /// The note of a Suggest Fix answer: why no edit can fix the comment.
+    package static func fixNote(_ object: [String: Any]) -> String? { clean(object["note"]) }
+
     private static func clean(_ value: Any?) -> String? {
         guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
         return text

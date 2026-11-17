@@ -14,7 +14,7 @@ Answer with JSON only, one object:
 
 Copy each quote exactly from the document. Give at most {{limit}} comments, the most important first. Keep each message short.
 
-Give a suggestion only for a small edit that fixes the comment by itself: a better term, a corrected fact, a clearer phrase or sentence. The suggestion replaces exactly the quoted words, so it must fit the text around them. For a suggestion, the quote may be one whole sentence instead of at most twelve words. Leave the suggestion out when the fix needs the writer's knowledge, a new section or larger changes. Most comments have no suggestion.
+{{suggestions}}
 ## user
 Outline:
 {{outline}}

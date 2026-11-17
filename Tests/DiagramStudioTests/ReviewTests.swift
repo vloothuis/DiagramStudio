@@ -310,13 +310,37 @@ struct ReviewRequestTests {
         #expect(prompt.contains("Tokens expire"))
         #expect(!prompt.contains("title: Private"))
         #expect(full.instructions.contains("\"suggestion\""))
+        #expect(full.instructions.contains("Most comments have no suggestion."))
+        let edits = try ReviewSession.request(.full, reviewer: reviewer, earlier: [], outline: outline, text: text, language: nil, suggestsEdits: true).get()
+        #expect(edits.instructions.contains("propose the edits"))
+        #expect(!edits.instructions.contains("Most comments have no suggestion."))
+        #expect(!edits.instructions.contains("{{"))
         #expect(full.maxTokens == 16_000)
         #expect(try ReviewSession.request(.full, reviewer: reviewer, earlier: [], outline: outline, text: text, language: nil, provider: .claudeCode).get().maxTokens == 32_000)
+
+        let whole = ReviewComment(round: 2, reviewer: "Editor", heading: "", kind: "structure", severity: .major, message: "Say who signs in.")
+        let fix = try ReviewSession.fixRequest(for: whole, reviewer: reviewer, outline: outline, text: text, language: nil).get()
+        #expect(fix.instructions.contains("Your name: Editor"))
+        #expect(!fix.instructions.contains("{{"))
+        #expect(fix.messages[0].text.contains("Say who signs in."))
+        #expect(fix.messages[0].text.contains("Tokens expire"))
+        #expect(!fix.messages[0].text.contains("title: Private"))
+        let answer: [String: Any] = ["edits": [["heading": 99, "quote": "Tokens expire", "suggestion": "Sessions end"],
+                                               ["heading": 0, "quote": "not in the text at all", "suggestion": "x"],
+                                               ["quote": "Tokens expire", "suggestion": "Tokens expire"]], "note": " Needs facts. "]
+        let fixes = ReviewAnswer.fixes(answer, for: whole, outline: outline, text: text)
+        #expect(fixes.map(\.suggestion) == ["Sessions end"])
+        #expect(fixes.first?.message == "Say who signs in.")
+        #expect(fixes.first?.anchor != nil)
+        #expect(fixes.first?.round == 2)
+        #expect(ReviewAnswer.fixNote(answer) == "Needs facts.")
 
         var dismissed = ReviewComment(round: 1, reviewer: "Editor", heading: "Rollout", kind: "gap", severity: .minor, message: "Say when.")
         dismissed.status = .dismissed
         dismissed.reason = "Out of scope."
         let again = try ReviewSession.request(.again, reviewer: reviewer, earlier: [dismissed], outline: outline, text: text, language: nil).get()
+        #expect(again.instructions.contains("Most comments have no suggestion."))
+        #expect(!again.instructions.contains("{{"))
         let user = again.messages[0].text
         #expect(user.contains("1. [dismissed] Section “Rollout”. Say when. The writer dismissed it: Out of scope."))
         #expect(user.contains("for everyone"))

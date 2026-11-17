@@ -10,7 +10,7 @@
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
 import { Decoration as ProseDecoration, DecorationSet as ProseDecorationSet } from '@milkdown/kit/prose/view'
 import { StateEffect, StateField } from '@codemirror/state'
-import { Decoration, EditorView } from '@codemirror/view'
+import { Decoration, EditorView, WidgetType } from '@codemirror/view'
 
 // 'review' marks the quotes of review comments; see ReviewSession.swift.
 export const severities = ['error', 'warning', 'note', 'review']
@@ -81,6 +81,7 @@ function findingDetails(finding) {
   if (typeof finding.rule === 'string') details.rule = finding.rule
   if (typeof finding.match === 'string') details.match = finding.match
   if (Array.isArray(finding.fixes)) details.fixes = finding.fixes.filter(fix => typeof fix === 'string')
+  if (typeof finding.suggestion === 'string') details.suggestion = finding.suggestion
   return details
 }
 
@@ -252,14 +253,66 @@ export function fixChanges(found, edits) {
   return changes.sort((a, b) => b.from - a.from)
 }
 
+// MARK: Suggested edits
+
+// A finding with a `suggestion` shows as a tracked change, as in a word
+// processor: its text is struck through, and the text that would replace
+// it follows, with buttons to accept or reject it. The document does not
+// change until the writer accepts. See ReviewSession.swift.
+
+// What Accept and Reject do: the page sets `choose(id, action)`, where
+// `action` is 'accept' or 'reject'. `strings` names the buttons.
+export const suggestedEdits = { choose: null, strings: { accept: 'Accept', reject: 'Reject' } }
+
+const hasSuggestion = range => typeof range.suggestion === 'string'
+const findingClass = range => `finding finding-${range.severity}${hasSuggestion(range) ? ' finding-deleted' : ''}`
+
+// The suggested text and its buttons, after the text that it replaces.
+function suggestionElement(id, text) {
+  const element = document.createElement('span')
+  element.className = 'suggested-edit'
+  element.contentEditable = 'false'
+  if (text) {
+    const inserted = document.createElement('ins')
+    inserted.className = 'suggested-text'
+    inserted.textContent = text
+    element.append(inserted)
+  }
+  for (const [action, symbol] of [['accept', '✓'], ['reject', '✕']]) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = `suggestion-button suggestion-${action}`
+    button.textContent = symbol
+    button.title = suggestedEdits.strings[action] ?? action
+    button.setAttribute('aria-label', button.title)
+    // The editor keeps its selection and focus.
+    button.addEventListener('mousedown', event => event.preventDefault())
+    button.addEventListener('click', (event) => {
+      event.preventDefault()
+      suggestedEdits.choose?.(id, action)
+    })
+    element.append(button)
+  }
+  return element
+}
+
 // MARK: Milkdown
 
 export const findingsKey = new PluginKey('checkerFindings')
 
-const proseDecoration = (range, checker, name) => ProseDecoration.inline(range.from, range.to, {
-  class: `finding finding-${range.severity}`,
-  title: findingTitle(range.message, name),
-}, { checker, name, severity: range.severity, message: range.message, id: range.id, rule: range.rule, match: range.match, fixes: range.fixes })
+// A finding's decorations: its mark, and the widget of its suggestion.
+function proseDecorations(range, checker, name) {
+  const mark = ProseDecoration.inline(range.from, range.to, {
+    class: findingClass(range),
+    title: findingTitle(range.message, name),
+  }, { checker, name, severity: range.severity, message: range.message, id: range.id, rule: range.rule, match: range.match, fixes: range.fixes, suggestion: range.suggestion })
+  if (!hasSuggestion(range)) return [mark]
+  const widget = ProseDecoration.widget(range.to, () => suggestionElement(range.id, range.suggestion), {
+    side: 1, key: `suggestion:${range.id}:${range.suggestion}`, ignoreSelection: true, stopEvent: () => true,
+    checker, id: range.id, widget: true,
+  })
+  return [mark, widget]
+}
 
 // Keeps the findings of each checker as decorations that move with edits.
 // The revision changes with each change of the document, so findings for
@@ -279,7 +332,7 @@ export function findingsPlugin() {
         const meta = transaction.getMeta(findingsKey)
         if (meta?.set) {
           decorations = decorations.remove(decorations.find(undefined, undefined, spec => spec.checker === meta.set))
-          decorations = decorations.add(state.doc, meta.ranges.map(range => proseDecoration(range, meta.set, meta.name)))
+          decorations = decorations.add(state.doc, meta.ranges.flatMap(range => proseDecorations(range, meta.set, meta.name)))
         }
         if (meta?.keep) {
           const keep = new Set(meta.keep)
@@ -298,13 +351,13 @@ export function findingsPlugin() {
 
 const findingOf = (from, to, spec) => ({
   from, to, checker: spec.checker, name: spec.name, severity: spec.severity, message: spec.message,
-  id: spec.id, rule: spec.rule, match: spec.match, fixes: spec.fixes,
+  id: spec.id, rule: spec.rule, match: spec.match, fixes: spec.fixes, suggestion: spec.suggestion,
 })
 
 // The findings that a Milkdown state shows, in document order.
 export function proseFindings(state) {
   const decorations = findingsKey.getState(state)?.decorations ?? ProseDecorationSet.empty
-  return decorations.find().map(({ from, to, spec }) => findingOf(from, to, spec))
+  return decorations.find(undefined, undefined, spec => !spec.widget).map(({ from, to, spec }) => findingOf(from, to, spec))
     .sort((a, b) => a.from - b.from || a.to - b.to)
 }
 
@@ -329,11 +382,28 @@ export const setSourceFindings = StateEffect.define()
 export const keepSourceFindings = StateEffect.define()
 export const removeSourceFindings = StateEffect.define()
 
-const sourceDecoration = (range, checker, name) => Decoration.mark({
-  class: `finding finding-${range.severity}`,
-  attributes: { title: findingTitle(range.message, name) },
-  checker, name, severity: range.severity, message: range.message, id: range.id, rule: range.rule, match: range.match, fixes: range.fixes,
-}).range(range.from, range.to)
+class SuggestionWidget extends WidgetType {
+  constructor(id, text) {
+    super()
+    this.id = id
+    this.text = text
+  }
+
+  eq(other) { return other.id === this.id && other.text === this.text }
+  toDOM() { return suggestionElement(this.id, this.text) }
+  ignoreEvent() { return true }
+}
+
+// A finding's decorations: its mark, and the widget of its suggestion.
+function sourceDecorations(range, checker, name) {
+  const mark = Decoration.mark({
+    class: findingClass(range),
+    attributes: { title: findingTitle(range.message, name) },
+    checker, name, severity: range.severity, message: range.message, id: range.id, rule: range.rule, match: range.match, fixes: range.fixes, suggestion: range.suggestion,
+  }).range(range.from, range.to)
+  if (!hasSuggestion(range)) return [mark]
+  return [mark, Decoration.widget({ widget: new SuggestionWidget(range.id, range.suggestion), side: 1, checker, id: range.id, isWidget: true }).range(range.to)]
+}
 
 // The findings of the source editor, as marks that move with edits.
 export const sourceFindingsField = StateField.define({
@@ -345,7 +415,7 @@ export const sourceFindingsField = StateField.define({
         const { checker, name, ranges } = effect.value
         decorations = decorations.update({
           filter: (_from, _to, value) => value.spec.checker !== checker,
-          add: ranges.map(range => sourceDecoration(range, checker, name)),
+          add: ranges.flatMap(range => sourceDecorations(range, checker, name)),
           sort: true,
         })
       } else if (effect.is(keepSourceFindings)) {
@@ -365,7 +435,7 @@ export const sourceFindingsField = StateField.define({
 export function sourceFindings(state) {
   const found = []
   state.field(sourceFindingsField, false)?.between(0, state.doc.length, (from, to, value) => {
-    found.push(findingOf(from, to, value.spec))
+    if (!value.spec.isWidget) found.push(findingOf(from, to, value.spec))
   })
   return found
 }

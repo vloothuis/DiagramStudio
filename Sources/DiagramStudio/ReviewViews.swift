@@ -35,6 +35,13 @@ struct ReviewSheet: View {
                 }
                 .frame(minHeight: 280)
             }
+            Toggle(isOn: $session.suggestsEdits) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Suggest edits")
+                    Text("Reviewers write the edits where they can. Each edit shows in the text as a change that you accept or reject.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             VStack(alignment: .leading, spacing: 4) {
                 Text(sendsLine).font(.caption)
                 if session.openFindings > 0 {
@@ -270,6 +277,17 @@ struct ReviewPanel: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            if !session.pendingSuggestions.isEmpty {
+                HStack {
+                    Text("\(session.pendingSuggestions.count) suggested edits").font(.caption).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Button("Accept All") { session.acceptAllSuggestions() }
+                        .help("Apply every suggested edit, as one undo step")
+                    Button("Reject All") { session.rejectAllSuggestions() }
+                        .help("Drop every suggested edit and keep the comments")
+                }
+                .controlSize(.small)
+            }
             if shown.isEmpty {
                 Text(filter == .open ? "No open comments." : "No comments.").foregroundStyle(.secondary)
             }
@@ -340,20 +358,20 @@ private struct ReviewThreadView: View {
     @ObservedObject var session: ReviewSession
     let dismiss: (ReviewComment) -> Void
 
+    /// The quote, the reviewer count and each comment are separate list rows,
+    /// so that a right-click selects one comment and not the whole thread.
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let comment = thread.first {
-                quote(of: comment)
-            }
-            if Set(thread.map(\.reviewer)).count > 1 {
-                Label("\(Set(thread.map(\.reviewer)).count) reviewers", systemImage: "person.2")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            ForEach(thread) { comment in
-                ReviewCommentRow(comment: comment, session: session, dismiss: dismiss)
-            }
+        if let comment = thread.first {
+            quote(of: comment)
         }
-        .padding(.vertical, 4)
+        if Set(thread.map(\.reviewer)).count > 1 {
+            Label("\(Set(thread.map(\.reviewer)).count) reviewers", systemImage: "person.2")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        ForEach(thread) { comment in
+            ReviewCommentRow(comment: comment, session: session, dismiss: dismiss)
+                .padding(.vertical, 4)
+        }
     }
 
     @ViewBuilder private func quote(of comment: ReviewComment) -> some View {
@@ -398,14 +416,25 @@ private struct ReviewCommentRow: View {
                         .font(.callout).fixedSize(horizontal: false, vertical: true)
                     if comment.status == .open {
                         Spacer(minLength: 0)
-                        Button("Apply") { session.applySuggestion(comment) }
+                        Button("Accept") { session.applySuggestion(comment) }
                             .controlSize(.small)
                             .disabled(!session.canApplySuggestion(comment))
                             .help("Replace the quote with the suggestion")
+                        Button("Reject") { session.rejectSuggestion(comment) }
+                            .controlSize(.small)
+                            .help("Drop the suggestion and keep the comment")
                     }
                 }
                 .padding(6)
                 .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 5))
+            }
+            if session.fixing.contains(comment.id) {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Writing edits…").font(.caption).foregroundStyle(.secondary)
+                }
+            } else if let note = session.fixNotes[comment.id], comment.status == .open {
+                Text("No fix: \(note)").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let reason = comment.reason {
                 Text(comment.status == .dismissed ? "Your reason: \(reason)" : "Reviewer: \(reason)")
@@ -434,7 +463,11 @@ private struct ReviewCommentRow: View {
     @ViewBuilder private var actions: some View {
         if comment.status == .open {
             if comment.suggestion != nil {
-                Button("Apply Suggestion") { session.applySuggestion(comment) }.disabled(!session.canApplySuggestion(comment))
+                Button("Accept Suggestion") { session.applySuggestion(comment) }.disabled(!session.canApplySuggestion(comment))
+                Button("Reject Suggestion") { session.rejectSuggestion(comment) }
+            }
+            if comment.suggestion == nil {
+                Button("Suggest Fix") { session.suggestFix(for: comment) }.disabled(!session.canSuggestFix(comment))
             }
             Button("Mark as Addressed") { session.setStatus(.addressed, of: comment.id) }
             Button("Dismiss…") { dismiss(comment) }
