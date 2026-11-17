@@ -415,7 +415,7 @@ final class ReviewSession: ObservableObject {
     /// whether it was accepted.
     private func accept(_ comments: [ReviewComment], name: String) async {
         guard let checker = checkerSession else { return }
-        let edits = comments.compactMap { comment in comment.suggestion.map { (id: Self.findingID(comment.id), text: $0) } }
+        let edits = comments.compactMap { comment in comment.suggestion.map { (id: Self.findingID(comment.id), text: $0, source: comment.anchor?.quote ?? comment.quote) } }
         guard !edits.isEmpty, let before = await checker.currentSnapshot()?.text else { return }
         let count = await checker.replace(findings: edits, name: name)
         guard count > 0 else { return }
