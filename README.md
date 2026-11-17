@@ -403,6 +403,7 @@ The app stays in the background while a script drives it, so you can keep typing
 | `new-checker-script` | | New Script, without showing Finder |
 | `findings` | `window` | The findings that the window's editor underlines |
 | `reveal-finding` | `window`, `direction` | Next Finding (1) or Previous Finding (-1) |
+| `review` | `window`, `visible`, `accept`, `reject`, `acceptAll`, `rejectAll` | The review's `comments` with `id`, `status`, `edit`, `quote`, `suggestion` and `location` (`text`, `heading`, `outdated` or `document`), and `pending`, the ids of the suggestions that the editor shows. `visible` shows the quotes in the editor, as the Review tab does. `accept` and `reject` take a comment's id; `acceptAll` and `rejectAll` take true |
 | `new-style` | `name` | New Style, without the sheet. Replies with the `folder` |
 | `save-rule` | `style`, `kind`, `name`, `message`, `level`, `words`, `pairs`, `phrase`, `maximum`, `replacing` | Save in the rule form, without the sheet. `kind` is a Vale rule type, such as `substitution`; `pairs` is a list of two-item lists. Replies with the `file` and the `yaml` |
 | `delete-rule` | `rule` (`Style.Rule`) | Moves a user rule to the Trash |
@@ -445,6 +446,8 @@ Scripts/debug-client.sh quit
 ```
 
 `-ApplePersistenceIgnoreState YES` keeps windows from earlier runs closed. `Scripts/check-debug-server.sh` runs a session like this and checks the results: it types into a Markdown document, undoes with Edit > Undo, checks the text and the edited state, and takes a screenshot. It also checks that the app never became active, that the port file has mode 0600, and that the server rejects the requests described above. The check scripts quit only the copy of the app they launched: through the server, or by its process ID when the server does not answer.
+
+`Scripts/check-review.sh` checks the suggested edits of a review with a stored review and no model: that the editor shows a suggestion formatted, that Accept puts it in as formatted text, that an accepted suggestion is not offered again, also when it keeps its quote and after the writer changes the new text, Undo and Redo of an accept, and Accept All. `ReviewTests.swift` tests the same rules without the app.
 
 `Scripts/check-find.sh` checks Edit > Find in both editors with the Find keys: the find bar, the highlighted matches, the selection, ⌘E with the find pasteboard, ⌘J, Replace and Replace All with their undo steps, and that diagram fences are not searched. It puts the find pasteboard back when it ends. `npm test` in `WebEditor` tests the Markdown search and the find bar's logic.
 
