@@ -152,11 +152,39 @@ struct ContentView: View {
         }
     }
 
+    /// Whether this document opens in the native Buttermilk editor. It is
+    /// decided when a document loads, so typing a diagram fence does not
+    /// switch editors.
+    @State private var usesButtermilk = false
+
+    private func chooseMarkdownEditor() {
+        #if canImport(ButtermilkView)
+        usesButtermilk = model.isMarkdownDocument && ButtermilkEditorSetting.applies(to: model.source)
+        #endif
+    }
+
+    @ViewBuilder private var buttermilkEditor: some View {
+        #if canImport(ButtermilkView)
+        ButtermilkMarkdownEditorView(markdown: model.source, historyID: model.historyID, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, textScale: editorTextSize,
+                                     onFormattingState: { markdownFormatState = $0 },
+                                     onChange: { value, isUndoOrRedo in model.markdownChanged(value, isUndoOrRedo: isUndoOrRedo) },
+                                     onError: { markdownEditorError = $0 }, onReady: {})
+        #endif
+    }
+
     private var editorLayout: some View {
+        editorStack
+            .onAppear { chooseMarkdownEditor() }
+            .onChange(of: model.historyID) { chooseMarkdownEditor() }
+    }
+
+    private var editorStack: some View {
         VStack(spacing: 0) {
             if model.isMarkdownDocument {
                 if let markdownEditorError {
                     ContentUnavailableView("Markdown editor couldn't start", systemImage: "exclamationmark.triangle", description: Text(markdownEditorError))
+                } else if usesButtermilk {
+                    buttermilkEditor
                 } else {
                     MilkdownEditorView(markdown: model.source, historyID: model.historyID, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, deferDocumentUpdate: model.focusedDiagramID != nil, focusedDiagramUpdate: model.focusedDiagramID.map { FocusedDiagramUpdate(index: $0, source: model.focusedDiagramCode) }, diagramRevision: model.diagramRevision, outlineReveal: outlineReveal, viewState: editorViewState, onFormattingState: { markdownFormatState = $0 }, onChange: { value, isUndoOrRedo in
                         model.markdownChanged(value, isUndoOrRedo: isUndoOrRedo)
