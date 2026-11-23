@@ -57,7 +57,11 @@ struct ButtermilkMarkdownEditorView: NSViewRepresentable {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
+        scroll.hasHorizontalScroller = false
         scroll.documentView = textView
+        // The text view starts at the scroll view's width, so autoresizing
+        // keeps it that wide and it never scrolls sideways.
+        textView.frame = NSRect(origin: .zero, size: scroll.contentSize)
         coordinator.connect(textView)
         DispatchQueue.main.async { onReady() }
         return scroll
