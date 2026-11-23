@@ -125,7 +125,7 @@ struct ButtermilkMarkdownEditorView: NSViewRepresentable {
 
         func connect(_ textView: ButtermilkTextView) {
             self.textView = textView
-            textView.core.onChangeObservers.append { [weak self] old, new in
+            textView.core.onChangeObservers.append { [weak self] new, old in
                 MainActor.assumeIsolated { self?.changed(from: old, to: new) }
             }
             reportFormatting(textView.core.state)

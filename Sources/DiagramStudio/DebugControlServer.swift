@@ -1,6 +1,9 @@
 #if DEBUG
 import AppIntents
 import AppKit
+#if canImport(ButtermilkView)
+import ButtermilkView
+#endif
 import Combine
 import DiagramStudioCore
 import Network
@@ -151,8 +154,13 @@ final class DebugControlServer {
             focusedWindow = window
             window.makeKey()
             if let editor = arguments["editor"] as? String {
-                guard let view = webViews(in: window).first(where: { editorName($0) == editor }) else { throw DebugError("No \(editor) editor in the window.") }
-                window.makeFirstResponder(view)
+                if let view = webViews(in: window).first(where: { editorName($0) == editor }) {
+                    window.makeFirstResponder(view)
+                } else if editor == "markdown", let view = nativeMarkdownEditor(in: window) {
+                    window.makeFirstResponder(view)
+                } else {
+                    throw DebugError("No \(editor) editor in the window.")
+                }
             }
             return describe(window)
         },
@@ -1516,6 +1524,19 @@ final class DebugControlServer {
             return view.subviews.flatMap(collect)
         }
         return window.contentView.map(collect) ?? []
+    }
+
+    /// The native Buttermilk Markdown editor, when the window uses it.
+    private static func nativeMarkdownEditor(in window: NSWindow) -> NSTextView? {
+        #if canImport(ButtermilkView)
+        func find(_ view: NSView) -> NSTextView? {
+            if let textView = view as? ButtermilkTextView { return textView }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        return window.contentView.flatMap(find)
+        #else
+        return nil
+        #endif
     }
 
     /// "markdown" for Milkdown, "source" for CodeMirror and "preview" for a
