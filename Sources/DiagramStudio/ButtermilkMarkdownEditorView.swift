@@ -3,32 +3,40 @@ import AppKit
 import ButtermilkCore
 import ButtermilkMarkdown
 import ButtermilkView
+import DiagramStudioCore
 import SwiftUI
 
 /// Whether Markdown documents open in the native Buttermilk editor instead of
 /// Milkdown. Off by default; set the `UseButtermilkEditor` default to try it.
-/// Documents with diagram blocks still open in Milkdown.
+/// Diagram blocks show rendered previews and open their source on a click.
 enum ButtermilkEditorSetting {
     static let key = "UseButtermilkEditor"
 
     static func applies(to markdown: String) -> Bool {
-        UserDefaults.standard.bool(forKey: key) && !hasDiagramBlock(markdown)
-    }
-
-    /// Whether the text has a PlantUML, Mermaid or D2 fence.
-    static func hasDiagramBlock(_ markdown: String) -> Bool {
-        markdown.split(separator: "\n", omittingEmptySubsequences: false).contains { line in
-            let trimmed = line.drop { $0 == " " }
-            guard trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") else { return false }
-            let language = trimmed.drop { $0 == "`" || $0 == "~" }.prefix { !$0.isWhitespace }.lowercased()
-            return ["plantuml", "puml", "mermaid", "d2"].contains(language)
-        }
+        UserDefaults.standard.bool(forKey: key)
     }
 }
 
-/// The Markdown editor built on Buttermilk, a native port of Milkdown's
-/// editing core. It covers text editing, formatting and table commands.
-/// Diagram blocks, find, outline and the assistant still need Milkdown.
+/// Renders diagram previews for Buttermilk through the document model, and
+/// turns the PDF into an image.
+@MainActor final class ButtermilkDiagramRenderer: DiagramImageRenderer {
+    /// The largest side, in points, that a preview image is drawn at.
+    static let maxSide: CGFloat = 4096
+    var render: @MainActor (_ source: String, _ renderer: String) async throws -> Data
+
+    init(render: @escaping @MainActor (String, String) async throws -> Data) { self.render = render }
+
+    func image(for source: String, language: String) async throws -> NSImage {
+        let pdf = try await render(source, language == "puml" ? "plantuml" : language)
+        guard let image = NSImage(data: pdf), image.size.width > 0, image.size.height > 0 else {
+            throw RendererError.renderFailed(String(localized: "The diagram image could not be read."))
+        }
+        let scale = min(1, Self.maxSide / max(image.size.width, image.size.height))
+        image.size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+        return image
+    }
+}
+
 struct ButtermilkMarkdownEditorView: NSViewRepresentable {
     let markdown: String
     var historyID = 0
@@ -40,6 +48,7 @@ struct ButtermilkMarkdownEditorView: NSViewRepresentable {
     let onChange: (_ text: String, _ isUndoOrRedo: Bool) -> Void
     let onError: (String) -> Void
     let onReady: () -> Void
+    let renderDiagram: @MainActor (_ source: String, _ renderer: String) async throws -> Data
 
     static let converter = MarkdownConverter()
 
@@ -132,7 +141,18 @@ struct ButtermilkMarkdownEditorView: NSViewRepresentable {
             textView.core.onChangeObservers.append { [weak self] new, old in
                 MainActor.assumeIsolated { self?.changed(from: old, to: new) }
             }
+            installDiagramBlocks()
             reportFormatting(textView.core.state)
+        }
+
+        lazy var diagramRenderer = ButtermilkDiagramRenderer(render: parent.renderDiagram)
+
+        /// Shows diagram blocks as rendered previews that open their source on a click.
+        func installDiagramBlocks() {
+            guard let textView else { return }
+            var blocks = DiagramBlocks(languages: ["plantuml", "puml", "mermaid", "d2"])
+            blocks.renderer = diagramRenderer
+            blocks.install(on: textView.core)
         }
 
         /// Replaces the document, as after Revert. This starts a new undo history.
@@ -140,6 +160,7 @@ struct ButtermilkMarkdownEditorView: NSViewRepresentable {
             guard let textView else { return }
             isLoading = true
             textView.core.update(makeState(markdown))
+            installDiagramBlocks()
             isLoading = false
             reportFormatting(textView.core.state)
         }

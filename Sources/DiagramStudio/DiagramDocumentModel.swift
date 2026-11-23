@@ -406,6 +406,16 @@ final class DiagramDocumentModel: ObservableObject {
         return try result.get()
     }
 
+    /// Renders a diagram block as PDF for the Buttermilk editor's inline
+    /// preview. AppKit cannot draw the renderers' SVG, but draws PDF. Unlike
+    /// renderEmbeddedDiagram it does not touch the focused diagram or the inspector.
+    func renderPreview(_ source: String, renderer id: String) async throws -> Data {
+        guard let renderer = registry.renderer(for: id) else {
+            throw RendererError.renderFailed(String(localized: "The requested diagram renderer is not available."))
+        }
+        return try await renderer.renderPDF(source, folder: includeFolder)
+    }
+
     /// Renders a diagram from the assistant, without the document's folder,
     /// so an answer cannot include local files and a render error cannot
     /// carry their text back to the model.

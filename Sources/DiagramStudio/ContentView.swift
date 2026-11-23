@@ -168,7 +168,8 @@ struct ContentView: View {
         ButtermilkMarkdownEditorView(markdown: model.source, historyID: model.historyID, command: markdownCommand, commandPayload: markdownCommandPayload, commandSequence: markdownCommandSequence, textScale: editorTextSize,
                                      onFormattingState: { markdownFormatState = $0 },
                                      onChange: { value, isUndoOrRedo in model.markdownChanged(value, isUndoOrRedo: isUndoOrRedo) },
-                                     onError: { markdownEditorError = $0 }, onReady: {})
+                                     onError: { markdownEditorError = $0 }, onReady: {},
+                                     renderDiagram: { [model] source, renderer in try await model.renderPreview(source, renderer: renderer) })
         #endif
     }
 
