@@ -224,7 +224,7 @@ final class CheckerSession: ObservableObject {
     static func checkersChanged() {
         // The Assistant checker and review mode run on their own; see
         // AssistantSession and ReviewSession.
-        let ids = ChecksLibrary.shared.enabledCheckers.map(\.id) + [AssistantChecker.id, ReviewSession.checkerID]
+        let ids = ChecksLibrary.shared.enabledCheckers.map(\.id) + [AssistantChecker.id, ReviewSession.checkerID, CommentSession.checkerID]
         for session in sessions.compactMap(\.session) {
             Task { [weak session] in
                 _ = try? await session?.editor?.callAsyncJavaScript("return window.diagramStudio?.keepFindings?.(ids) ?? null", arguments: ["ids": ids], contentWorld: .page)

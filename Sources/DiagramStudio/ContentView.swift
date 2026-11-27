@@ -49,6 +49,7 @@ struct ContentView: View {
     @StateObject private var checkerSession = CheckerSession()
     @StateObject private var assistant = AssistantSession()
     @StateObject private var review = ReviewSession()
+    @StateObject private var comments = CommentSession()
     @StateObject private var liveView = LiveViewSession()
     @State private var printer = DocumentPrinter()
     @State private var printError: String?
@@ -75,7 +76,7 @@ struct ContentView: View {
     static let showsOutlineKey = "showsOutline"
 
     private var exporter: DiagramExporter {
-        DiagramExporter(model: model, onError: { alertMessage = $0 })
+        DiagramExporter(model: model, onError: { alertMessage = $0 }, comments: model.isMarkdownDocument ? comments.openComments : [])
     }
 
     var body: some View {
@@ -105,6 +106,7 @@ struct ContentView: View {
             model.fileURLChanged(url)
             watchFile()
             review.documentOpened()
+            comments.documentOpened()
         }
         .background { windowAlerts }
         // The inspector shows the focused diagram, so closing it ends the focus.
@@ -491,6 +493,12 @@ struct ContentView: View {
                 inspectorTab = .plan
                 isSelectionInspectorPresented = true
             },
+            canAddComment: model.isMarkdownDocument && markdownEditorError == nil,
+            addComment: { [comments] in
+                inspectorTab = .comments
+                isSelectionInspectorPresented = true
+                comments.beginAdd()
+            },
             canReview: model.isMarkdownDocument && markdownEditorError == nil && !review.isRunning,
             review: { [review] in
                 inspectorTab = .review
@@ -616,6 +624,10 @@ struct ContentView: View {
             }
             .assistantConsent(assistant.consent, isActive: assistant.sheet == nil && !review.showsSheet)
             .sheet(isPresented: $review.showsSheet) { ReviewSheet(session: review) }
+            .sheet(item: $comments.draft) { CommentSheet(session: comments, draft: $0) }
+            .alert(comments.failure ?? "", isPresented: Binding(get: { comments.failure != nil }, set: { if !$0 { comments.failure = nil } })) {
+                Button("OK") { comments.failure = nil }
+            }
             .alert("Keep Reviews in the Project?", isPresented: Binding(get: { review.folderQuestion != nil }, set: { if !$0 { review.folderQuestion = nil } }),
                    presenting: review.folderQuestion) { _ in
                 Button("Use Project Folder") { review.answerFolderQuestion(useProject: true) }
@@ -632,6 +644,7 @@ struct ContentView: View {
             .onChange(of: model.source) {
                 checkerSession.textChanged()
                 review.textChanged()
+                comments.textChanged()
             }
             // VoiceOver reads the new zoom once a pinch or a run of Zoom In
             // presses has paused. A new value cancels the wait.
@@ -668,6 +681,7 @@ struct ContentView: View {
                 case .findings: FindingsPanel(session: checkerSession, assistant: assistant)
                 case .plan: PlanPanel(session: assistant)
                 case .review: ReviewPanel(session: review)
+                case .comments: CommentsPanel(session: comments)
                 }
             }
         } else {
@@ -748,6 +762,10 @@ struct ContentView: View {
         review.assistant = assistant
         review.checkerSession = checkerSession
         review.documentOpened()
+        comments.window = { hostWindow.window }
+        comments.model = model
+        comments.checkerSession = checkerSession
+        comments.documentOpened()
         checkerSession.documentOpened()
         // Web editors keep their own undo history, so edits mark the document
         // as edited directly instead of through the window's undo manager.

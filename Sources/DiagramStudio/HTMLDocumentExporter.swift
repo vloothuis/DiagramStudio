@@ -8,18 +8,21 @@ import WebKit
 struct HTMLDocumentExporter {
     var registry = RendererRegistry()
 
-    func exportHTML(markdown: String, baseDirectory: URL?, title: String, to destination: URL) async throws {
-        let html = try await html(markdown: markdown, baseDirectory: baseDirectory, title: title)
+    /// `comments` are the writer's comments to include: their text is
+    /// marked, and a list of them ends the page. See docs/comments-design.md.
+    func exportHTML(markdown: String, baseDirectory: URL?, title: String, to destination: URL, comments: [DocumentComment] = []) async throws {
+        let html = try await html(markdown: markdown, baseDirectory: baseDirectory, title: title, comments: comments)
         try Data(html.utf8).write(to: destination, options: .atomic)
     }
 
-    func exportPDF(markdown: String, baseDirectory: URL?, title: String, to destination: URL) async throws {
-        let html = try await html(markdown: markdown, baseDirectory: baseDirectory, title: title)
+    func exportPDF(markdown: String, baseDirectory: URL?, title: String, to destination: URL, comments: [DocumentComment] = []) async throws {
+        let html = try await html(markdown: markdown, baseDirectory: baseDirectory, title: title, comments: comments)
         try await HTMLPrinter().print(html, to: destination)
     }
 
-    func html(markdown: String, baseDirectory: URL?, title: String) async throws -> String {
-        let body = try await DocumentHTML.body(markdown: markdown, policy: ExportImagePolicy(baseDirectory: baseDirectory)) { block in
+    func html(markdown: String, baseDirectory: URL?, title: String, comments: [DocumentComment] = []) async throws -> String {
+        let located = ExportComment.prepare(comments, in: markdown)
+        var body = try await DocumentHTML.body(markdown: markdown, policy: ExportImagePolicy(baseDirectory: baseDirectory), comments: located) { block in
             do {
                 guard let renderer = registry.renderer(for: block.renderer) else { throw RendererError.renderFailed(String(localized: "The \(block.renderer) renderer is not available.")) }
                 return .figure(DocumentHTML.inlineSVG(try await renderer.exportSVG(block.code, folder: baseDirectory)))
@@ -28,6 +31,7 @@ struct HTMLDocumentExporter {
                 return .text(String(localized: "Diagram \(block.id + 1) could not be rendered: \(message)"))
             }
         }
+        body += ExportComment.htmlSection(located, title: String(localized: "Comments"), notFound: String(localized: "Text not found"))
         // The title of the front matter names the page, as in pandoc.
         return DocumentHTML.page(title: MarkdownFrontMatter(markdown)?.title ?? title, body: body)
     }

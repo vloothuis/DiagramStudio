@@ -109,6 +109,9 @@ struct AssistantActions {
     var suggestNextWords: @MainActor () -> Void = {}
     var runChecker: @MainActor () -> Void = {}
     var showPlan: @MainActor () -> Void = {}
+    /// Edit > Add Comment, which needs the Markdown editor; see CommentSession.
+    var canAddComment = false
+    var addComment: @MainActor () -> Void = {}
     /// Whether Review Document can open its sheet.
     var canReview = false
     var review: @MainActor () -> Void = {}

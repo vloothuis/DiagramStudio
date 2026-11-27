@@ -159,6 +159,11 @@ body.find-bar-open #editor { padding-top: calc(28px + var(--find-bar-height, 0px
 .finding-review { text-decoration-line: none; background: rgba(255, 204, 0, 0.22); border-bottom: 1px solid rgba(255, 179, 0, 0.7); --finding-color: #ffb300; }
 @media (prefers-color-scheme: dark) { .finding-review { background: rgba(255, 214, 10, 0.18); } }
 @media (prefers-contrast: more) { .finding-review { background: rgba(255, 204, 0, 0.4); border-bottom-width: 2px; border-bottom-color: #a05a00; } }
+/* The text of the writer's comments: a highlight in another colour than
+   review comments. See CommentSession.swift. */
+.finding-comment { text-decoration-line: none; background: rgba(0, 122, 255, 0.14); border-bottom: 1px solid rgba(0, 122, 255, 0.55); --finding-color: #007aff; }
+@media (prefers-color-scheme: dark) { .finding-comment { background: rgba(10, 132, 255, 0.22); } }
+@media (prefers-contrast: more) { .finding-comment { background: rgba(0, 122, 255, 0.3); border-bottom-width: 2px; border-bottom-color: #0040dd; } }
 /* A suggested edit of a reviewer, shown as a tracked change: the text to
    replace is struck through, and the new text follows with Accept and
    Reject. See findings.js. */

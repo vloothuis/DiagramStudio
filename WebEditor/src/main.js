@@ -61,6 +61,7 @@ import { quotesTransaction } from './smart-quotes.js'
 import { listState, toggleList } from './list-commands.js'
 import { markdownScriptChange, markdownScriptInput, sourceScriptChange, sourceScriptInput } from './script-text.js'
 import { ghostInsertText, ghostTextInput, ghostTextKey, ghostTextPlugin, proseContext, proseReplacement, sourceContext, sourceReplacement } from './assistant.js'
+import { commentSelection } from './comments.js'
 import { suggestedEdits, adjacentFinding, documentRanges, findingsKey, findingsPlugin, keepSourceFindings, proseFindings, proseFixTransaction, proseRevealTransaction, removeSourceFindings, revealedFindingField, revealedFindingPlugin, revealedKey, revealScroll, setSourceFindings, sourceFindings, sourceFindingsField, sourceFixSpec, sourceRevealSpec, textRanges } from './findings.js'
 
 let crepe
@@ -470,6 +471,15 @@ function initializeSourceEditor() {
     // findings they give for it. See findings.js and CheckerSession.swift.
     checkText() {
       return sourceEditor ? { text: sourceEditor.state.sliceDoc(), revision: sourceRevision } : null
+    },
+    // Edit > Add Comment: the selection as a range of the text that
+    // checkText returns. See comments.js.
+    commentSelection() {
+      if (!sourceEditor) return null
+      const { from, to, empty } = sourceEditor.state.selection.main
+      const text = sourceEditor.state.sliceDoc()
+      if (empty || !text.slice(from, to).trim()) return { text, revision: sourceRevision, refused: true }
+      return { text, revision: sourceRevision, from, to }
     },
     // Shows a checker's findings, unless the text changed since the
     // checker read it. Returns { status: 'applied' or 'stale', count }.
@@ -1514,6 +1524,22 @@ async function initialize() {
           checkedMarkdown = { revision, text: restoreSource(ctx.get(serializerCtx)(view.state.doc)) }
         }
         return { text: checkedMarkdown.text, revision }
+      })
+    },
+    // Edit > Add Comment: the selection as a range of the Markdown that
+    // checkText returns, or the selected text when the range is not
+    // certain. See comments.js.
+    commentSelection() {
+      const checked = window.diagramStudio.checkText()
+      if (!checked) return null
+      return crepe.editor.action((ctx) => {
+        const { state } = ctx.get(editorViewCtx)
+        const serialize = ctx.get(serializerCtx)
+        const blockText = (node) => {
+          if (!blockMarkdown.has(node)) blockMarkdown.set(node, restoreSource(serialize(state.schema.topNodeType.create(null, [node]))))
+          return blockMarkdown.get(node)
+        }
+        return { ...checked, ...commentSelection(state, checked.text, blockText, selection => selection instanceof CellSelection) }
       })
     },
     // Shows a checker's findings, unless the document changed since the

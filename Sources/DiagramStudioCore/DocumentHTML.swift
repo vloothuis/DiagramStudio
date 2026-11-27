@@ -15,10 +15,13 @@ package enum DocumentHTML {
 
     /// The document's body, with each diagram block replaced by what
     /// `diagram` returns for it.
-    package static func body(markdown: String, policy: ExportImagePolicy, diagram: (MarkdownDiagramBlock) async -> Diagram) async throws -> String {
+    /// `comments` are marked in the text; see `markComments` in
+    /// document-html.js. Their ranges are in `markdown`.
+    package static func body(markdown: String, policy: ExportImagePolicy, comments: [ExportComment] = [],
+                             diagram: (MarkdownDiagramBlock) async -> Diagram) async throws -> String {
         var diagrams: [String: String] = [:]
         let nsMarkdown = markdown as NSString
-        let document = await MarkdownDiagramParser().replacingDiagrams(in: markdown) { block in
+        let (document, map) = await MarkdownDiagramParser().replacingDiagramsMapped(in: markdown) { block in
             // Each diagram becomes a paragraph of its own that holds a key,
             // indented as the fence was, so it stays in a list item.
             let indent = nsMarkdown.substring(with: block.blockRange).prefix { $0 == " " || $0 == "\t" }
@@ -31,12 +34,12 @@ package enum DocumentHTML {
                 return "\n\(indent)\(text)\n"
             }
         }
-        return try bodyHTML(markdown: document, policy: policy, diagrams: diagrams)
+        return try bodyHTML(markdown: document, policy: policy, diagrams: diagrams, comments: ExportComment.moved(comments, by: map))
     }
 
     /// Runs the bundled renderer in JavaScriptCore. It has no DOM, network or
     /// file access.
-    package static func bodyHTML(markdown: String, policy: ExportImagePolicy, diagrams: [String: String] = [:]) throws -> String {
+    package static func bodyHTML(markdown: String, policy: ExportImagePolicy, diagrams: [String: String] = [:], comments: [ExportComment] = []) throws -> String {
         guard let url = Bundle.module.url(forResource: "document-html", withExtension: "js", subdirectory: "Document"),
               let script = try? String(contentsOf: url, encoding: .utf8), let context = JSContext() else {
             throw RendererError.renderFailed(String(localized: "The bundled Markdown renderer could not be found."))
@@ -55,7 +58,7 @@ package enum DocumentHTML {
             case .drop: break
             }
         }
-        let html = renderer?.invokeMethod("documentHTML", withArguments: [markdown, ["images": images, "diagrams": diagrams]])?.toString()
+        let html = renderer?.invokeMethod("documentHTML", withArguments: [markdown, ["images": images, "diagrams": diagrams, "comments": ExportComment.scriptValue(comments)]])?.toString()
         guard failure == nil, let html else {
             throw RendererError.renderFailed(String(localized: "The Markdown could not be converted to HTML. \(failure ?? "")"))
         }
@@ -127,13 +130,21 @@ package enum DocumentHTML {
     .task-list-item input { margin: 0 0.5em 0 -1.4em; vertical-align: middle; }
     figure.diagram { margin: 1.5em 0; text-align: center; }
     figure.diagram svg { max-width: 100% !important; height: auto !important; }
+    mark.comment { background: #fff3b0; color: inherit; }
+    sup.comment-ref { font-size: 0.7em; line-height: 0; }
+    sup.comment-ref a { text-decoration: none; }
+    section.comments { margin-top: 3em; border-top: 1px solid #d1d9e0; font-size: 0.9em; }
+    section.comments blockquote { margin: 0 0 0.3em; }
+    section.comments li { margin-bottom: 1em; }
+    .comment-back { text-decoration: none; }
+    .comment-missing { color: #59636e; font-style: italic; }
     @media print {
       body { font-size: 11pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       main { max-width: none; margin: 0; padding: 0; }
       a { color: inherit; }
       pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
       table { display: table; }
-      pre, blockquote, tr, img, figure { break-inside: avoid; }
+      pre, blockquote, tr, img, figure, section.comments li { break-inside: avoid; }
       h1, h2, h3, h4, h5, h6 { break-after: avoid; }
     }
     """

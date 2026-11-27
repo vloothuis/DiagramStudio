@@ -97,6 +97,18 @@ private struct ShowOutlineButton: View {
 
 /// Edit > Copy Diagram copies the diagram file, or the focused diagram of a
 /// Markdown document, as an image. ⌘C still copies text in the editors.
+/// Edit > Add Comment, as in Pages: a note on the selected text. See
+/// CommentSession.
+private struct AddCommentButton: View {
+    @FocusedValue(\.documentActions) private var actions
+
+    var body: some View {
+        Button("Add Comment\u{2026}", systemImage: "bubble.left") { actions?.assistant.addComment() }
+            .keyboardShortcut("k", modifiers: [.command, .shift])
+            .disabled(actions?.assistant.canAddComment != true)
+    }
+}
+
 private struct CopyDiagramButton: View {
     @FocusedValue(\.documentActions) private var actions
 
@@ -309,7 +321,11 @@ struct DiagramStudioApp: App {
                 NewMarkdownDocumentButton()
                 NewMermaidDiagramButton()
             }
-            CommandGroup(after: .pasteboard) { CopyDiagramButton() }
+            CommandGroup(after: .pasteboard) {
+                CopyDiagramButton()
+                Divider()
+                AddCommentButton()
+            }
             // Edit > Convert to Smart Quotes, Convert to Straight Quotes and
             // Writing Checks, after Spelling and Grammar and the other text
             // items of TextEditingCommands.
