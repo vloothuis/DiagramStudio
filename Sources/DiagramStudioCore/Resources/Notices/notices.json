@@ -2714,7 +2714,7 @@
   },
   {
    "name": "katex",
-   "version": "0.18.11, 0.19.0",
+   "version": "0.18.11, 0.19.1",
    "license": "MIT",
    "copyright": "Copyright (c) 2013-2020 Khan Academy and other contributors",
    "url": "https://katex.org",
