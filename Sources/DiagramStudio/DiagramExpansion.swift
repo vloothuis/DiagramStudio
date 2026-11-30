@@ -122,8 +122,7 @@ struct ExpandedDiagramView: View {
                 .buttonStyle(.borderless)
                 .padding(.horizontal, 6)
                 .frame(height: 26)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.separator, lineWidth: 0.5))
+                .modifier(FloatingControlBackground())
                 DiagramExpansionButton(isExpanded: true, action: onCollapse)
             }
             .padding(10)
@@ -172,10 +171,24 @@ struct DiagramExpansionButton: View {
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.secondary)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.separator, lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
+        .modifier(FloatingControlBackground())
         .help(DiagramExpansion.title(isExpanded: isExpanded))
         .accessibilityLabel(DiagramExpansion.title(isExpanded: isExpanded))
+    }
+}
+
+/// The background of a control that floats over a diagram: Liquid Glass on
+/// macOS 26 and later, and a material with a hairline border before that.
+struct FloatingControlBackground: ViewModifier {
+    var cornerRadius: CGFloat = 7
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: cornerRadius))
+        } else {
+            content
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius))
+                .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(.separator, lineWidth: 0.5))
+        }
     }
 }
