@@ -264,6 +264,14 @@ struct ContentView: View {
                         // An expanded preview hides the source, so a click does nothing.
                         onElementClick: isPreviewExpanded ? nil : { hits in
                             revealSource(of: hits, in: model.source, renderer: model.selectedRenderer, textID: 0, focus: false)
+                        },
+                        // A double-click offers to rename the element, when it maps to a name.
+                        onElementDoubleClick: isPreviewExpanded ? nil : { [assistant] hits, view, point in
+                            let source = model.source, renderer = model.selectedRenderer
+                            guard let target = DiagramRename.target(for: hits, source: source, renderer: renderer) else { return }
+                            DiagramRenamePopover.show(target, at: point, in: view) { name in
+                                await DiagramRenamePopover.apply(target, to: name, source: source, renderer: renderer, editor: assistant.editor)
+                            }
                         })
                     } else {
                         ContentUnavailableView("Waiting for preview", systemImage: "arrow.triangle.2.circlepath")
@@ -1110,6 +1118,10 @@ struct SVGPreview: NSViewRepresentable {
     /// show the clicked element in the source. See `DiagramHitTest`. Nil
     /// when a click does nothing.
     var onElementClick: (([[DiagramHitElement]]) -> Void)? = nil
+    /// Called with the elements under a double-click, the preview and the
+    /// point in it, so the app can offer to rename the element. Nil when a
+    /// double-click does nothing.
+    var onElementDoubleClick: (([[DiagramHitElement]], NSView, NSPoint) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> WKWebView {
@@ -1120,6 +1132,7 @@ struct SVGPreview: NSViewRepresentable {
         configuration.userContentController.add(context.coordinator, name: "diagramPress")
         configuration.userContentController.add(context.coordinator, name: "escape")
         configuration.userContentController.add(context.coordinator, name: "diagramClick")
+        configuration.userContentController.add(context.coordinator, name: "diagramDoubleClick")
         let view = PreviewWebView(frame: .zero, configuration: configuration)
         view.copyAction = { [weak coordinator = context.coordinator] in coordinator?.onCopy }
         view.navigationDelegate = context.coordinator
@@ -1141,6 +1154,7 @@ struct SVGPreview: NSViewRepresentable {
         context.coordinator.makeDrag = makeDrag
         context.coordinator.onEscape = onEscape
         context.coordinator.onElementClick = onElementClick
+        context.coordinator.onElementDoubleClick = onElementDoubleClick
         context.coordinator.update(svg: svg, zoom: zoom, description: description)
         context.coordinator.requestFocus(focusRequest)
     }
@@ -1156,6 +1170,7 @@ struct SVGPreview: NSViewRepresentable {
         var makeDrag: (DiagramDrag?) -> DiagramDrag? = { _ in nil }
         var onEscape: (() -> Void)?
         var onElementClick: (([[DiagramHitElement]]) -> Void)?
+        var onElementDoubleClick: (([[DiagramHitElement]], NSView, NSPoint) -> Void)?
         private var isLoaded = false
         /// The latest focus request, and the one the preview has taken.
         private var focusRequest = 0
@@ -1204,6 +1219,18 @@ struct SVGPreview: NSViewRepresentable {
                     guard let hits = await DiagramHitTest.hits(in: webView, svg: svg, x: x, y: y), !hits.isEmpty,
                           self?.shown?.svg == svg else { return }
                     self?.onElementClick?(hits)
+                }
+                return
+            }
+            if message.name == "diagramDoubleClick", onElementDoubleClick != nil, let point = message.body as? [String: Any],
+               let x = (point["x"] as? NSNumber)?.doubleValue, let y = (point["y"] as? NSNumber)?.doubleValue,
+               let pageX = (point["pageX"] as? NSNumber)?.doubleValue, let pageY = (point["pageY"] as? NSNumber)?.doubleValue,
+               let svg = shown?.svg, !svg.isEmpty, let webView {
+                Task { @MainActor [weak self] in
+                    guard let hits = await DiagramHitTest.hits(in: webView, svg: svg, x: x, y: y), !hits.isEmpty,
+                          self?.shown?.svg == svg else { return }
+                    let at = NSPoint(x: pageX, y: webView.isFlipped ? pageY : webView.bounds.height - pageY)
+                    self?.onElementDoubleClick?(hits, webView, at)
                 }
                 return
             }

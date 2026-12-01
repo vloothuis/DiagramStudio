@@ -155,7 +155,7 @@ package enum DiagramSourceMap {
         return both.first { hasArrow(lines[$0]) } ?? both.first
     }
 
-    private static func hasArrow(_ line: String) -> Bool {
+    static func hasArrow(_ line: String) -> Bool {
         line.contains("->") || line.contains("<-") || line.contains("--") || line.contains("..") || line.contains("-x") || line.contains("-)")
     }
 
@@ -182,7 +182,7 @@ package enum DiagramSourceMap {
         return result
     }
 
-    private static let nodeID = #/^(flowchart|classId|state|entity)-(.+)-\d+$/#
+    static let nodeID = #/^(flowchart|classId|state|entity)-(.+)-\d+$/#
 
     private static func mermaidLine(_ element: DiagramHitElement, chain: [DiagramHitElement], lines: [String], body: [Int]) -> Int? {
         let attributes = element.attributes

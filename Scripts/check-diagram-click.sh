@@ -76,6 +76,19 @@ click() {
   done
   fail "a click on $element selected $value, not \"$expected\""
 }
+# The source editor's text.
+source_text() { js "$1" source 'return window.diagramStudio?.checkText?.()?.text ?? null'; }
+# Renames an element and checks that the source has the text; then one
+# undo restores the source.
+rename() {
+  local window="$1" element="$2" name="$3" expected="$4" before reply
+  before="$(source_text "$window")"
+  reply="$(client rename-diagram-element "$(/usr/bin/python3 -c 'import json,sys; print(json.dumps({"window": int(sys.argv[1]), "element": sys.argv[2], "name": sys.argv[3]}))' "$window" "$element" "$name")")"
+  [[ "$(echo "$reply" | field renamed)" == true ]] || fail "could not rename $element: $reply"
+  /usr/bin/python3 -c 'import json,sys; sys.exit(0 if sys.argv[2] in json.loads(sys.argv[1]) else 1)' "$(source_text "$window")" "$expected" || fail "renaming $element did not give \"$expected\""
+  js "$window" source 'window.diagramStudio.undo(); return true' >/dev/null
+  [[ "$(source_text "$window")" == "$before" ]] || fail "one undo did not restore the source after renaming $element"
+}
 shot() {
   client screenshot "{\"window\": $1, \"path\": \"$work/$2.png\", \"drawn\": true}" >/dev/null
   mkdir -p .ignored/diagram-click-source && cp "$work/$2.png" ".ignored/diagram-click-source/$2.png"
@@ -100,6 +113,7 @@ for engine in native builtIn; do
   [[ "$(client document "{\"window\": $doc}" | field previewZoom)" == "$zoom" ]] || fail "the click changed the zoom"
   [[ "$(js "$doc" preview 'return document.documentElement.children.length')" == 2 ]] || fail "the page kept a copy of the diagram"
   [[ "$(client accessibility-audit "{\"window\": $doc}" | field problemCount)" == 0 ]] || fail "the accessibility audit found problems"
+  rename "$doc" '[data-qualified-name="Animal"]' Beast 'Beast <|-- Duck'
   shot "$doc" "plantuml-$engine"
   echo "PlantUML ($engine engine): entities and a link select their lines"
   if [[ "$engine" == builtIn ]]; then break; fi
@@ -111,12 +125,15 @@ rendered "$doc"
 click "$doc" '[id$="-flowchart-A-0"]' 'A[Start] --> B{Is it?}'
 click "$doc" '[id$="-flowchart-D-5"]' 'B -->|No| D[End]'
 click "$doc" 'g.label[data-id="L_B_C_0"]' 'B -->|Yes| C[OK]'
+rename "$doc" '[id$="-flowchart-A-0"]' Begin 'A[Begin] --> B{Is it?}'
 shot "$doc" mermaid-flowchart
 doc="$(client open "{\"path\": \"$work/sequence.mmd\"}" | field id)"
 rendered "$doc"
 click "$doc" '[data-et="participant"][data-id="Bob"]' 'actor Bob'
 click "$doc" '[data-et="message"][data-id="i1"]' 'Bob-->>Alice: Hi'
-echo "Mermaid: flowchart nodes and edges, sequence participants and messages select their lines"
+rename "$doc" '[data-et="participant"][data-id="Bob"]' Robert 'Robert-->>Alice: Hi'
+[[ "$(client rename-diagram-element "{\"window\": $doc, \"element\": \"[data-et=message][data-id=i1]\", \"name\": \"X\"}" | field renamed)" == false ]] || fail "a message was renamed"
+echo "Mermaid: flowchart nodes and edges, sequence participants and messages select their lines; nodes and participants rename"
 
 # A click on a card opens the inspector at the element, which takes the focus.
 doc="$(client open "{\"path\": \"$work/notes.md\"}" | field id)"

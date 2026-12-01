@@ -366,6 +366,7 @@
     "All Languages": {},
     "All languages": {},
     "Allow": {},
+    "Another element is already named %@.": {},
     "Another script is running in this window.": {},
     "Anthropic": {},
     "Anthropic’s Claude models with your own key. Text that a request needs goes to Anthropic.": {},
@@ -889,6 +890,7 @@
     "New Script makes a checker script from a template.": {},
     "New Style": {},
     "New Style…": {},
+    "New name": {},
     "Next Finding": {},
     "No Findings": {},
     "No Outline": {},
@@ -1031,6 +1033,7 @@
     "Remove “%@”": {},
     "Removed: %@": {},
     "Removes the native engine and uses the built-in engine.": {},
+    "Rename": {},
     "Rename Profile": {},
     "Rename Profile…": {},
     "Render ${file} as ${format}": {
@@ -1244,6 +1247,7 @@
     "The colours, fonts and shapes of PlantUML and Mermaid diagrams. A diagram's own settings still apply.": {},
     "The copy of %@ goes into a new style of yours.": {},
     "The diagram changed since the assistant read it, so the fix was not applied.": {},
+    "The diagram changed, so it was not renamed.": {},
     "The diagram could not be converted to PNG.": {},
     "The diagram could not be prepared for printing.": {},
     "The diagram could not be rendered.": {},
@@ -1287,6 +1291,7 @@
     "The last PlantUML diagram used the built-in engine: %@": {},
     "The latest release has no file named %@.": {},
     "The model declined to answer this request.": {},
+    "The name cannot have line breaks or characters that end the label.": {},
     "The name of the script, as the Scripts menu shows it.": {},
     "The native PlantUML engine could not start: %@": {},
     "The native PlantUML engine is not installed.": {},
@@ -1417,6 +1422,7 @@
     "Use Load Models first": {},
     "Use Project Folder": {},
     "Use for All Documents": {},
+    "Use letters, digits and underscores, starting with a letter.": {},
     "Use one spelling: “%s” or “%s”.": {
       "localizations": {
         "en": {
