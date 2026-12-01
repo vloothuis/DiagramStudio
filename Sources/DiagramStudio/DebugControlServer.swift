@@ -440,6 +440,11 @@ final class DebugControlServer {
             }
             return reply
         },
+        "agent-drafts": { arguments in
+            // Lists File > Agent Drafts; `archive` archives a path first.
+            if let path = arguments["archive"] as? String { AgentDrafts.shared.archive(path) }
+            return ["drafts": AgentDrafts.shared.drafts.map { ["path": $0.path, "archived": $0.archived] }]
+        },
         "copy-for": { arguments in
             // Sets the window's copy destination when `destination` is given,
             // and with `pasteboard` copies for it as Edit > Copy for

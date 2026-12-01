@@ -30,7 +30,7 @@
 <p>The status bar confirms the copy, or tells you why it failed.</p>
 
 <h2><a name="copy-for"></a>Copy for GitHub, Slack or Confluence</h2>
-<p>Each document has a copy destination. Pick it in the menu at the right of the status bar, or in <span class="menu">Edit &gt; Copy Destination</span>. The app remembers it for each file. Then choose <span class="menu">Edit &gt; Copy for GitHub</span> (<kbd>⇧⌘C</kbd>). The name of the item follows the destination.</p>
+<p>Each document has a copy destination. Pick it in the menu at the right of the status bar, or in <span class="menu">Edit &gt; Copy Destination</span>. The app remembers it for each file. A <code>copy: slack</code> line in the YAML front matter of a Markdown or Mermaid file sets it for that file. Then choose <span class="menu">Edit &gt; Copy for GitHub</span> (<kbd>⇧⌘C</kbd>). The name of the item follows the destination.</p>
 <ul>
 <li><span class="menu">GitHub</span>: Markdown text. Mermaid diagrams stay as source, because GitHub draws them. GitHub does not draw PlantUML, so each PlantUML diagram becomes a note with its source in a folded block. To show the image, copy it for PNG Image and paste it in GitHub.</li>
 <li><span class="menu">Slack</span>: a PNG of a diagram file. For a Markdown document, formatted text with the diagrams as images, and the Markdown as plain text. Slack may leave out the images.</li>

@@ -518,6 +518,9 @@
     "Again" : {
 
     },
+    "Agent Drafts" : {
+
+    },
     "Align Centre" : {
 
     },
@@ -582,6 +585,12 @@
 
     },
     "Approve this Mac in Tin Can. The approval page opened in your browser. If it did not, open it and check that it shows this code:" : {
+
+    },
+    "Archive" : {
+
+    },
+    "Archive All" : {
 
     },
     "Ask the assistant for a fix that renders. You see the changes before they apply." : {
@@ -1977,6 +1986,9 @@
 
     },
     "Next Finding" : {
+
+    },
+    "No Agent Drafts" : {
 
     },
     "No Findings" : {

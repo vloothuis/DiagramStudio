@@ -78,6 +78,21 @@ package struct MarkdownFrontMatter: Equatable {
         return nil
     }
 
+    /// The value of a top-level `key: value` line in YAML front matter,
+    /// without quotes, or nil when it is missing or empty. It reads text only:
+    /// there is no YAML parser, so tags, anchors and aliases do nothing. Only
+    /// the first 64 KB are read, and the value is cut to 200 characters.
+    package func value(forKey key: String) -> String? {
+        guard kind == .yaml else { return nil }
+        let prefix = key + ":"
+        for line in String(content.prefix(65_536)).components(separatedBy: .newlines) where line.hasPrefix(prefix) {
+            let value = line.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+            return value.isEmpty ? nil : String(value.prefix(200))
+        }
+        return nil
+    }
+
     /// The Markdown after the front matter, or all of it when it has none.
     package static func body(of markdown: String) -> String {
         guard let frontMatter = MarkdownFrontMatter(markdown) else { return markdown }

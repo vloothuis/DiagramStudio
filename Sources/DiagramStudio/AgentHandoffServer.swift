@@ -98,6 +98,7 @@ final class AgentHandoffServer: ObservableObject {
             Task {
                 do {
                     let (document, _) = try await NSDocumentController.shared.openDocument(withContentsOf: url, display: true)
+                    AgentDrafts.shared.add(url)
                     if request.activate == true {
                         NSApp.activate()
                         document.showWindows()
