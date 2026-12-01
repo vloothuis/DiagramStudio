@@ -138,6 +138,8 @@
     "%lld": {
       "shouldTranslate": false
     },
+    "%lld candidates did not render and are left out.": {},
+    "%lld candidates to choose from.": {},
     "%lld characters sent": {},
     "%lld columns, %lld rows": {
       "localizations": {
@@ -334,10 +336,12 @@
     "Acknowledgements": {},
     "Acknowledgements Unavailable": {},
     "Acknowledgements…": {},
+    "Action name": {},
     "Activity": {},
     "Activity shows the requests since Diagram Studio started, without their text.": {},
     "Actual Size": {},
     "Add": {},
+    "Add Action": {},
     "Add Link": {},
     "Add a Vale style from a folder or a zip file.": {},
     "Add a point": {},
@@ -404,9 +408,11 @@
     "C4 diagram": {},
     "CSV (spreadsheet)": {},
     "Cancel": {},
+    "Candidate %lld": {},
     "Capitalisation": {},
     "Capitals": {},
     "Catalogue": {},
+    "Change Diagram Layout": {},
     "Changes": {},
     "Check": {},
     "Check Coverage": {},
@@ -431,6 +437,8 @@
     "Choose a provider to get points.": {},
     "Choose a replacement": {},
     "Choose a style folder or a zip file. Diagram Studio copies the rules and does not run anything in them.": {},
+    "Choose a version of the diagram.": {},
+    "Choose a version of the selected lines.": {},
     "Choose the engine that renders the diagram": {},
     "Classic": {},
     "Claude Code": {},
@@ -552,6 +560,8 @@
         }
       }
     },
+    "Diagram Actions": {},
+    "Diagram Alternatives": {},
     "Diagram File": {},
     "Diagram Size": {},
     "Diagram Source": {},
@@ -562,6 +572,7 @@
     "Diagram Studio sends the text that each request needs to %@, and only that. The provider’s own terms apply. You can withdraw this in Settings > Assistant.": {},
     "Diagram Studio will change a file in the project: %@": {},
     "Diagram Text": {},
+    "Diagram actions": {},
     "Diagram appearance": {},
     "Diagram appearance:": {},
     "Diagram as PDF…": {},
@@ -569,6 +580,7 @@
     "Diagram from Description": {},
     "Diagram from Description…": {},
     "Diagram from Selection…": {},
+    "Diagram replaced.": {},
     "Diagram size:": {},
     "Diagram theme": {},
     "Diagram theme:": {},
@@ -791,6 +803,8 @@
     "Installed without a checksum": {},
     "Installed without a checksum, so the download was not verified.": {},
     "Install…": {},
+    "Instruction": {},
+    "Instruction for %@": {},
     "Italic": {},
     "Its settings go too. You can install it again from here.": {},
     "Its settings go too. You can put the file back from the Trash.": {},
@@ -902,6 +916,7 @@
     "No Selection": {},
     "No Vale style was found. A style is a folder of rules: YAML files with a line such as “extends: existence”.": {},
     "No assistant provider is chosen in Settings > Assistant.": {},
+    "No candidate rendered.": {},
     "No comments.": {},
     "No findings": {},
     "No findings in the sample": {},
@@ -1027,7 +1042,9 @@
     "Reject All": {},
     "Reject Suggestion": {},
     "Remove": {},
+    "Remove %@": {},
     "Remove API key": {},
+    "Remove Action": {},
     "Remove Download": {},
     "Remove Heading Numbers": {},
     "Remove or rename a script in the folder to copy it again.": {},
@@ -1048,6 +1065,16 @@
     "Rendered diagrams are cached on disk: %@": {},
     "Rendered locally": {},
     "Renderer": {},
+    "Rendering candidate %lld of %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Rendering candidate %1$lld of %2$lld"
+          }
+        }
+      }
+    },
     "Rendering diagrams…": {},
     "Rendering…": {},
     "Renders a PlantUML or Mermaid diagram as a PNG, PDF or SVG image. Give a diagram file or diagram text. The image is light, like an export.": {},
@@ -1167,6 +1194,7 @@
     "Show the findings that Ignore in This Document hid": {},
     "Shown in Settings > Checks": {},
     "Shows the group": {},
+    "Simplify Diagram": {},
     "Soft Pastel": {},
     "Source": {},
     "Spelling checks and the rules of other styles accept the word. The built-in rules still flag it.": {},
@@ -1247,6 +1275,7 @@
     "The checks found nothing in this document.": {},
     "The colours, fonts and shapes of PlantUML and Mermaid diagrams. A diagram's own settings still apply.": {},
     "The copy of %@ goes into a new style of yours.": {},
+    "The diagram changed since the assistant read it, so nothing was replaced.": {},
     "The diagram changed since the assistant read it, so the fix was not applied.": {},
     "The diagram changed, so it was not renamed.": {},
     "The diagram could not be converted to PNG.": {},
@@ -1500,6 +1529,7 @@
     "Your answer": {},
     "Your chosen theme comes back when Increase Contrast is off.": {},
     "Your edit addressed a comment: %lld open comments.": {},
+    "Your own actions for Assistant > Diagram Actions. The instruction tells the assistant how to change the diagram, such as “Translate the labels to Dutch”.": {},
     "Your reason: %@": {},
     "Zoom": {},
     "Zoom %lld%%": {},

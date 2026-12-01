@@ -116,6 +116,11 @@ struct AssistantActions {
     /// Whether Review Document can open its sheet.
     var canReview = false
     var review: @MainActor () -> Void = {}
+    /// Whether Diagram Actions has a diagram to work on.
+    var canRunDiagramAction = false
+    /// The actions that the user wrote in Settings.
+    var customDiagramActions: [DiagramAction] = []
+    var runDiagramAction: @MainActor (DiagramAction) -> Void = { _ in }
 }
 
 private struct DocumentActionsKey: FocusedValueKey {

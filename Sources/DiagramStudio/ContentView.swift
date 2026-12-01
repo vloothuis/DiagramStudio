@@ -507,7 +507,10 @@ struct ContentView: View {
                 inspectorTab = .review
                 isSelectionInspectorPresented = true
                 review.showSheet()
-            })
+            },
+            canRunDiagramAction: configured && assistant.canRunDiagramAction,
+            customDiagramActions: assistant.service.diagramActions,
+            runDiagramAction: { [assistant] in assistant.runDiagramAction($0) })
     }
 
     /// Whether the inspector shows the findings panel. A diagram file's
