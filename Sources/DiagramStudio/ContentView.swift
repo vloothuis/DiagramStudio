@@ -105,7 +105,11 @@ struct ContentView: View {
         // Revert To replaces the document object, so prepare each one it shows.
         .task(id: ObjectIdentifier(model)) { await prepareDocument() }
         .onChange(of: colorScheme) { _, scheme in model.setSystemAppearance(DiagramAppearance(scheme)) }
-        .onAppear { copyDestination = CopyDestinationStore().destination(for: fileURL) }
+        .onAppear {
+            // A `copy: slack` line in the front matter wins over the remembered destination.
+            copyDestination = MarkdownFrontMatter(model.document.text)?.value(forKey: "copy").flatMap { CopyDestination(rawValue: $0.lowercased()) }
+                ?? CopyDestinationStore().destination(for: fileURL)
+        }
         .onChange(of: fileURL) { _, url in
             if let url { CopyDestinationStore().remember(copyDestination, for: url) }
             model.fileURLChanged(url)

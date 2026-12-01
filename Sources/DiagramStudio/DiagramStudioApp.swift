@@ -354,6 +354,7 @@ struct DiagramStudioApp: App {
                 NewMarkdownDocumentButton()
                 NewMermaidDiagramButton()
             }
+            CommandGroup(after: .saveItem) { AgentDraftsMenu() }
             CommandGroup(after: .pasteboard) {
                 CopyDiagramButton()
                 CopyForDestinationButtons()
