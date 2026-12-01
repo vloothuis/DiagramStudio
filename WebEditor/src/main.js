@@ -900,6 +900,8 @@ function makeCodeBlockView() {
       sourceHost.hidden = true
       dom.append(sourceHost)
       root.className = 'diagram-block'
+      // The destination badge (setDestination) reads the language.
+      root.dataset.language = diagramLanguage(node)
       root.append(dom)
       const expandButton = document.createElement('button')
       expandButton.type = 'button'
@@ -997,6 +999,7 @@ function makeCodeBlockView() {
         if (updatedNode.type !== currentNode.type || (diagramLanguage(updatedNode) !== null) !== isDiagram) return false
         const languageChanged = diagramLanguage(updatedNode) !== diagramLanguage(currentNode)
         currentNode = updatedNode
+        if (isDiagram) root.dataset.language = diagramLanguage(currentNode)
         if (isDiagram && (currentNode.textContent !== shownSource || languageChanged)) {
           if (languageChanged) shownSource = null
           // The card renders once the source has not changed for a moment.
@@ -1380,6 +1383,13 @@ async function initialize() {
         view.dispatch(view.state.tr.setSelection(TextSelection.between(doc.resolve(state.anchor), doc.resolve(state.head))))
         holdScrollPosition(document.scrollingElement, state.scrollTop)
       })
+    },
+    // The window's copy destination, such as `github`. In GitHub mode a
+    // badge marks the diagrams that GitHub does not render; see style.css.
+    // `badge` is the localised badge text as a CSS string.
+    setDestination(name, badge) {
+      document.documentElement.dataset.destination = name || ''
+      if (badge) document.documentElement.style.setProperty('--github-badge-text', badge)
     },
     // Marks the diagram that the app shows in the whole editor area, or none
     // for -1. Its button then reads Collapse Diagram.
