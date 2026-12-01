@@ -50,6 +50,12 @@ struct DiagramRenameTests {
         let result = try rename.renamed(in: classes, to: "Short Duck", renderer: "plantuml").get()
         #expect(result.contains(#"class "Short Duck" as Duck"#))
         #expect(rename.renamed(in: classes, to: #"A"B"#, renderer: "plantuml") == .failure(.invalidName))
+        for separator in ["\n", "\r", "\u{2028}", "\u{2029}", "\u{0085}"] {
+            #expect(rename.renamed(in: classes, to: "A\(separator)B", renderer: "plantuml") == .failure(.invalidName))
+        }
+        let identifier = try #require(target(entity("Animal"), classes, "plantuml"))
+        #expect(identifier.renamed(in: classes, to: "A\u{2028}B", renderer: "plantuml") == .failure(.invalidName))
+        #expect(identifier.renamed(in: classes, to: "A.*", renderer: "plantuml") == .failure(.invalidName))
     }
 
     @Test func namesAreCheckedBeforeTheRename() throws {

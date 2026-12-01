@@ -15,7 +15,7 @@ Elements that do not map to a name do nothing: arrows, messages, notes, labels o
 - The mapping is in `DiagramStudioCore` (`DiagramRename`), next to `DiagramSourceMap`, so unit tests cover it without the app. It reuses the hit test and the element names that the click already finds.
 - The edit uses the source editor's `replaceText`, which applies only when the text is still the text that the rename read. A render or edit in between makes it fail safely.
 - The field is an `NSPopover` at the double-click point. It does not move the keyboard focus out of the window and needs no extra page.
-- Markdown documents: a click on a diagram card already opens the inspector at the element. Rename in a card is left out for now, because the card is an image inside the Markdown editor and a double-click there already has a meaning. Rename works in diagram files and expanded diagrams are left as they are.
+- Markdown documents: a click on a diagram card already opens the inspector at the element. Rename in a card is left out for now, because the card is an image inside the Markdown editor and a double-click there already has a meaning. An expanded diagram file hides the source editor, so a double-click there does nothing.
 
 ## Threat model
 
