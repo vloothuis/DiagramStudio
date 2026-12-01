@@ -82,6 +82,10 @@ struct DocumentActions {
     var isSharingLiveView = false
     /// Shows the Share Live View sheet.
     var showLiveView: @MainActor () -> Void = {}
+    /// Whether `diagramstudio wait` waits for this document.
+    var isAgentWaiting = false
+    /// File > Done, Hand Back to Agent.
+    var handBack: @MainActor () -> Void = {}
 
     func canShare(_ item: DiagramShare.Item) -> Bool {
         switch item {

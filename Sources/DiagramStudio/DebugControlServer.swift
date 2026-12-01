@@ -376,6 +376,14 @@ final class DebugControlServer {
             }
             throw DebugError("No new document appeared.")
         },
+        "hand-back": { arguments in
+            // File > Done, Hand Back to Agent, which needs a key window.
+            let window = try targetWindow(arguments)
+            guard let model = entry(for: window)?.model else { throw DebugError("The window has no document.") }
+            let waiting = AgentHandoffServer.shared.isWaiting(for: model)
+            if waiting { AgentHandoffServer.shared.handBack(model) }
+            return ["waiting": waiting]
+        },
         "close": { arguments in
             let window = try targetWindow(arguments)
             if arguments["discard"] as? Bool == true, let document = NSDocumentController.shared.document(for: window) {

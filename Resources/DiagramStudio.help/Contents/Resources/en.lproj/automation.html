@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Shortcuts and Services</title>
 <meta name="description" content="Render diagrams and export documents from the Shortcuts app, and turn selected text in other apps into a diagram.">
-<meta name="keywords" content="Shortcuts, Siri, automation, Render Diagram, Export Document, New Diagram, Run Script, Services, Render Diagram as Image, Copy Diagram as Image, New Diagram from Selection">
+<meta name="keywords" content="Shortcuts, Siri, command line, diagramstudio, coding agent, Claude Code, Done, Hand Back to Agent, automation, Render Diagram, Export Document, New Diagram, Run Script, Services, Render Diagram as Image, Copy Diagram as Image, New Diagram from Selection">
 <meta name="robots" content="anchors">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="help.css">
@@ -34,5 +34,13 @@
 </ul>
 <p>The app looks at the text to choose the renderer. Text that starts with <code>@startuml</code> is PlantUML. Text that starts with a Mermaid keyword, such as <code>flowchart</code> or <code>sequenceDiagram</code>, is Mermaid. For Markdown text, the image items draw the first diagram.</p>
 <p>If the items do not show, open Diagram Studio once. You can also turn them on in <span class="menu">System Settings &gt; Keyboard &gt; Keyboard Shortcuts &gt; Services &gt; Text</span>.</p>
+<h2><a name="agent-handoff"></a>Edit a draft from a coding agent</h2>
+<p>A coding agent, such as Claude Code, can open a diagram or Markdown file in Diagram Studio with the <code>diagramstudio</code> command. You edit the draft, and the agent reads your result.</p>
+<ol>
+<li>To make the command available in Terminal, run:<br><code>ln -s "/Applications/Diagram Studio.app/Contents/Helpers/diagramstudio" /usr/local/bin/diagramstudio</code></li>
+<li>The agent runs <code>diagramstudio open</code> with a file. The document opens in the background, so it does not interrupt your typing.</li>
+<li>Edit the document. When you are done, choose <span class="menu">File &gt; Done, Hand Back to Agent</span> (Shift-Command-Return). Diagram Studio saves the document and gives the text to the agent.</li>
+</ol>
+<p>The menu item is available only while an agent waits for that document. Other users of the Mac and other computers cannot use the command. The App Store version does not include it.</p>
 </body>
 </html>
