@@ -52,9 +52,11 @@ A process of the same user can already read and write all the user's files, run 
 - **A client that floods the app.** Each connection runs off the main thread, a request over 64 KB closes the connection, and a client that sends nothing for 10 seconds is dropped. `wait` connections stay open on purpose; the app holds at most 32 waits.
 - **Path tricks.** Relative paths, `..` and symbolic links are resolved before checks, so the extension and file type checks apply to the real file.
 - **Focus theft.** `open` keeps the app in the background unless the user passes `--activate`.
-- **Output to the terminal.** The text is the user's document, so the tool prints it as it is. An agent reads it as data.
+- **Output to the terminal.** When standard output is a terminal, the tool shows control characters, U+0085, U+2028 and U+2029 as `\u{…}`, so a document cannot send escape sequences to the terminal. Error messages always get this treatment. A pipe, as an agent uses, gets the text as it is. An agent must read it as data.
 
 ### Residual risks
+
+- A `wait` whose client quits keeps its slot until the user hands the document back or closes it. After 32 such waits, new waits fail until then.
 
 - A same-user process can open many permitted files and so many windows. The user can see and close them; such a process could do the same with `open`.
 - `show` gives a same-user process the unsaved text of an open document. Unsaved text is not on disk, so this is new access, but only for the same user and only for documents that are open.

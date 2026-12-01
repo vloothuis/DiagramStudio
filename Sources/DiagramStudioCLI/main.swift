@@ -21,7 +21,7 @@ or .markdown.
 """
 
 func fail(_ message: String, status: Int32 = 1) -> Never {
-    FileHandle.standardError.write(Data("diagramstudio: \(message)\n".utf8))
+    FileHandle.standardError.write(Data("diagramstudio: \(Handoff.terminalSafe(message))\n".utf8))
     exit(status)
 }
 
@@ -106,6 +106,7 @@ guard let line = Handoff.readLine(socket, limit: Int.max), let reply = try? Hand
 }
 if let error = reply.error { fail(error) }
 if let text = reply.text {
-    FileHandle.standardOutput.write(Data(text.utf8))
+    // A terminal gets the text without control characters; a pipe gets it as it is.
+    FileHandle.standardOutput.write(Data((isatty(STDOUT_FILENO) == 1 ? Handoff.terminalSafe(text) : text).utf8))
     if !text.isEmpty, !text.hasSuffix("\n") { FileHandle.standardOutput.write(Data("\n".utf8)) }
 }

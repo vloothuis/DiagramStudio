@@ -59,6 +59,44 @@ struct HandoffTests {
         #expect(throws: (any Error).self) { try Handoff.decode(Handoff.Request.self, from: Data(#"{"command":"save","path":"/a.md"}"#.utf8)) }
     }
 
+    @Test func refusesValuesOfTheWrongType() {
+        #expect(throws: (any Error).self) { try Handoff.decode(Handoff.Request.self, from: Data(#"{"command":"show","path":42}"#.utf8)) }
+        #expect(throws: (any Error).self) { try Handoff.decode(Handoff.Request.self, from: Data(#"{"command":"open","path":"/a.md","activate":"yes"}"#.utf8)) }
+        #expect(throws: (any Error).self) { try Handoff.decode(Handoff.Request.self, from: Data("[]".utf8)) }
+    }
+
+    @Test func refusesPathsWithNulAndLineSeparators() throws {
+        #expect(throws: Handoff.Failure.self) { try Handoff.checkedFile("/tmp/a\0.md") }
+        let folder = try temporaryFolder()
+        let file = folder.appendingPathComponent("a\u{2028}b;$(rm).md")
+        try Data("# x".utf8).write(to: file)
+        // An odd name is fine when the file is real; it is never run.
+        #expect(try Handoff.checkedFile(file.path).lastPathComponent == file.lastPathComponent)
+        #expect(throws: Handoff.Failure.self) { try Handoff.checkedFile(folder.appendingPathComponent("x\u{0085}.md").path) }
+    }
+
+    @Test func escapesControlCharactersForATerminal() {
+        #expect(Handoff.terminalSafe("a\u{1B}[2Jb\u{7}\u{0085}\u{2028}\u{9B}c\n\td") == "a\\u{1b}[2Jb\\u{7}\\u{85}\\u{2028}\\u{9b}c\n\td")
+        #expect(Handoff.terminalSafe("Plain é ✓") == "Plain é ✓")
+    }
+
+    @Test func boundsTheLargestRequest() throws {
+        let folder = URL(fileURLWithPath: "/tmp/dsb-\(getpid())-\(UUID().uuidString.prefix(4))")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("b.sock")
+        let listener = try Handoff.listen(at: url)
+        defer { close(listener) }
+        let client = try Handoff.connect(to: url)
+        let server = accept(listener, nil, nil)
+        defer { close(client); close(server) }
+        // A worst-case request: a line without a line break that keeps going.
+        let writer = Thread { _ = Handoff.writeAll(client, Data(repeating: 0x41, count: 4 * Handoff.maximumRequestLength)) }
+        writer.start()
+        let start = Date()
+        #expect(Handoff.readLine(server, limit: Handoff.maximumRequestLength) == nil)
+        #expect(Date().timeIntervalSince(start) < 1)
+    }
+
     @Test func talksOverASocketWithAMaximumLineLength() throws {
         // Unix socket paths are short, so use /tmp.
         let folder = URL(fileURLWithPath: "/tmp/dsh-\(getpid())-\(UUID().uuidString.prefix(4))")

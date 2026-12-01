@@ -93,6 +93,23 @@ public enum Handoff {
         return url
     }
 
+    /// Text for a terminal: control characters other than line feed and tab,
+    /// such as escape sequences, and U+0085, U+2028 and U+2029 become
+    /// `\u{…}`, so text cannot move the cursor or change the terminal.
+    public static func terminalSafe(_ text: String) -> String {
+        var result = ""
+        result.unicodeScalars.reserveCapacity(text.unicodeScalars.count)
+        for scalar in text.unicodeScalars {
+            let value = scalar.value
+            if scalar == "\n" || scalar == "\t" || !(value < 0x20 || value == 0x7F || (0x80...0x9F).contains(value) || value == 0x2028 || value == 0x2029) {
+                result.unicodeScalars.append(scalar)
+            } else {
+                result += "\\u{\(String(value, radix: 16))}"
+            }
+        }
+        return result
+    }
+
     // MARK: Lines of JSON
 
     public static func encode<T: Encodable>(_ value: T) throws -> Data {
