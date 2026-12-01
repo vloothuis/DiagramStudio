@@ -44,6 +44,10 @@ struct DocumentActions {
     var export: @MainActor (DiagramExporter.Kind) -> Void
     /// Copies the diagram file, or the selected diagram, as an image.
     var copyDiagram: @MainActor () -> Void
+    /// The window's copy destination, and Edit > Copy for <destination>.
+    var copyDestination: CopyDestination = .github
+    var setCopyDestination: @MainActor (CopyDestination) -> Void = { _ in }
+    var copyForDestination: @MainActor () -> Void = {}
     var pageSetup: @MainActor () -> Void
     var print: @MainActor () -> Void
     var selectRenderer: @MainActor (String) -> Void

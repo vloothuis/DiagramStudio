@@ -107,6 +107,23 @@ private struct CopyDiagramButton: View {
     }
 }
 
+/// Edit > Copy for <destination> (⇧⌘C) and Edit > Copy Destination, the
+/// window's destination. See `CopyDestination`.
+private struct CopyForDestinationButtons: View {
+    @FocusedValue(\.documentActions) private var actions
+
+    var body: some View {
+        let destination = actions?.copyDestination ?? .github
+        Button(destination.copyTitle, systemImage: destination.symbol) { actions?.copyForDestination() }
+            .keyboardShortcut("c", modifiers: [.command, .shift])
+            .disabled(actions == nil)
+        Picker("Copy Destination", selection: Binding(get: { destination }, set: { actions?.setCopyDestination($0) })) {
+            ForEach(CopyDestination.allCases) { Text($0.title).tag($0) }
+        }
+        .disabled(actions == nil)
+    }
+}
+
 /// File > Page Setup and Print for the active document window. Page Setup
 /// needs a document window; Print also needs something to print.
 private struct PrintButtons: View {
@@ -337,7 +354,10 @@ struct DiagramStudioApp: App {
                 NewMarkdownDocumentButton()
                 NewMermaidDiagramButton()
             }
-            CommandGroup(after: .pasteboard) { CopyDiagramButton() }
+            CommandGroup(after: .pasteboard) {
+                CopyDiagramButton()
+                CopyForDestinationButtons()
+            }
             // Edit > Convert to Smart Quotes, Convert to Straight Quotes and
             // Writing Checks, after Spelling and Grammar and the other text
             // items of TextEditingCommands.

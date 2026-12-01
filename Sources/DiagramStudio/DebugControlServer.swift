@@ -59,11 +59,11 @@ final class DebugControlServer {
     /// the view registers again.
     static func register(_ hostWindow: WeakWindow, model: DiagramDocumentModel, previewZoom: @escaping @MainActor () -> CGFloat,
                          previewFitScale: @escaping @MainActor () -> CGFloat, setPreviewZoom: @escaping @MainActor (CGFloat) -> Void,
-                         expansion: DebugExpansion) {
+                         expansion: DebugExpansion, destination: DebugDestination? = nil) {
         windows.removeAll { $0.hostWindow == nil || $0.hostWindow === hostWindow }
         Milestones.noteWindow(model)
         windows.append(DebugWindowEntry(hostWindow: hostWindow, model: model, previewZoom: previewZoom, previewFitScale: previewFitScale,
-                                        setPreviewZoom: setPreviewZoom, expansion: expansion))
+                                        setPreviewZoom: setPreviewZoom, expansion: expansion, destination: destination))
     }
 
     private init(port: NWEndpoint.Port, portFile: String) throws {
@@ -437,6 +437,41 @@ final class DebugControlServer {
                     }
                 }
                 reply["file"] = url.path
+            }
+            return reply
+        },
+        "copy-for": { arguments in
+            // Sets the window's copy destination when `destination` is given,
+            // and with `pasteboard` copies for it as Edit > Copy for
+            // <destination> does, to that private pasteboard.
+            let window = try targetWindow(arguments)
+            guard let entry = entry(for: window), let model = entry.model, let destination = entry.destination else { throw DebugError("The window has no document.") }
+            if let name = arguments["destination"] as? String {
+                guard let chosen = CopyDestination(rawValue: name) else {
+                    throw DebugError("The destination must be one of \(CopyDestination.allCases.map(\.rawValue).joined(separator: ", ")).")
+                }
+                destination.set(chosen)
+            }
+            var reply: [String: Any] = ["destination": destination.get().rawValue]
+            guard let name = arguments["pasteboard"] as? String else { return reply }
+            let systemNames: [NSPasteboard.Name] = [.general, .find, .drag, .font, .ruler]
+            guard !name.isEmpty, !systemNames.map(\.rawValue).contains(name) else { throw DebugError("Use a pasteboard of your own, such as \"DiagramStudioDebug.copy\".") }
+            let pasteboard = NSPasteboard(name: NSPasteboard.Name(name))
+            pasteboard.clearContents()
+            do {
+                guard let content = await destination.content(destination.get()) else { throw CopyForDestinationError.nothingToCopy }
+                let item = try await CopyForDestination.item(for: content, destination: destination.get(), registry: model.registry)
+                pasteboard.writeObjects([item])
+            } catch {
+                reply["error"] = error.localizedDescription
+                return reply
+            }
+            let item = pasteboard.pasteboardItems?.first
+            reply["types"] = (item?.types ?? []).map(\.rawValue)
+            reply["string"] = item?.string(forType: .string) ?? NSNull()
+            reply["html"] = item?.string(forType: .html) ?? NSNull()
+            for (key, type) in [("png", NSPasteboard.PasteboardType.png), ("svg", DiagramClipboard.svgType)] {
+                if let data = item?.data(forType: type) { reply[key] = data.count }
             }
             return reply
         },
@@ -1721,6 +1756,14 @@ private struct DebugWindowEntry {
     let previewFitScale: @MainActor () -> CGFloat
     let setPreviewZoom: @MainActor (CGFloat) -> Void
     let expansion: DebugExpansion
+    let destination: DebugDestination?
+}
+
+/// The copy destination of a window and what Copy for <destination> copies.
+struct DebugDestination {
+    let get: @MainActor () -> CopyDestination
+    let set: @MainActor (CopyDestination) -> Void
+    let content: @MainActor (CopyDestination) async -> CopyForDestinationContent?
 }
 
 /// The expanded diagram of a window; see `DiagramExpansion`. `expanded` is

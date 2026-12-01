@@ -156,6 +156,32 @@ final class DiagramCopier: ObservableObject {
         }
     }
 
+    /// Copies for a destination, as Edit > Copy for <destination> does.
+    /// The content is read when the copy starts; nil means nothing to copy.
+    func copy(for destination: CopyDestination, content: @escaping @MainActor () async -> CopyForDestinationContent?, registry: RendererRegistry) {
+        copyTask?.cancel()
+        hideTask?.cancel()
+        status = .copying
+        let pasteboard = clipboard.pasteboard
+        copyTask = Task {
+            let changeCount = pasteboard.changeCount
+            do {
+                guard let content = await content() else { throw CopyForDestinationError.nothingToCopy }
+                let item = try await CopyForDestination.item(for: content, destination: destination, registry: registry)
+                guard !Task.isCancelled, pasteboard.changeCount == changeCount else {
+                    if !Task.isCancelled { status = nil }
+                    return
+                }
+                pasteboard.clearContents()
+                pasteboard.writeObjects([item])
+                show(.copied(String(localized: "Copied for \(destination.title)")))
+            } catch {
+                guard !Task.isCancelled else { return }
+                show(.failed(String(localized: "Could not copy for \(destination.title): \(error.localizedDescription)")))
+            }
+        }
+    }
+
     /// Waits until the current copy has finished. Used by tests.
     func waitForCopy() async {
         await copyTask?.value

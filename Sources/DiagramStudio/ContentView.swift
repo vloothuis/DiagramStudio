@@ -44,6 +44,9 @@ struct ContentView: View {
     /// The model this window showed before Revert or a reload replaced it.
     @State private var preparedModel: DiagramDocumentModel?
     @StateObject private var copier = DiagramCopier()
+    /// Where Edit > Copy for <destination> copies to. Each saved file
+    /// keeps its own. See `CopyDestinationStore`.
+    @State private var copyDestination = CopyDestinationStore().destination(for: nil)
     /// Runs the scripts of the Scripts menu on this window's document.
     @StateObject private var scriptSession = ScriptSession()
     @StateObject private var checkerSession = CheckerSession()
@@ -102,7 +105,9 @@ struct ContentView: View {
         // Revert To replaces the document object, so prepare each one it shows.
         .task(id: ObjectIdentifier(model)) { await prepareDocument() }
         .onChange(of: colorScheme) { _, scheme in model.setSystemAppearance(DiagramAppearance(scheme)) }
+        .onAppear { copyDestination = CopyDestinationStore().destination(for: fileURL) }
         .onChange(of: fileURL) { _, url in
+            if let url { CopyDestinationStore().remember(copyDestination, for: url) }
             model.fileURLChanged(url)
             watchFile()
             review.documentOpened()
@@ -196,7 +201,7 @@ struct ContentView: View {
                         announce(String(localized: "Diagram \(id + 1) could not be rendered. \(detail)"), about: "diagram \(id)")
                     }, onDiagramRendered: { AccessibilityAnnouncer.clear(announcementSubject("diagram \($0)")) }, textScale: editorTextSize, onOutlineSection: { outlineSection = $0 }, onDiagramCopy: { [model] diagram, format in copyDiagram(diagram.in(model.includeFolder), as: format) }, makeDrag: { [model] diagram, index, current in
                         DiagramDrag.make(diagram.in(model.includeFolder), fileName: DiagramDragName.forMarkdownDiagram(diagram, index: index, fileURL: model.fileURL), registry: model.registry, reusing: current)
-                    }, onViewState: { editorViewState = $0 }, expandedDiagram: expandedDiagram, focusRequest: markdownFocusRequest, onDiagramExpand: { expandDiagram($0) }, onExpandTarget: { reportedExpandTarget = $0 },
+                    }, onViewState: { editorViewState = $0 }, expandedDiagram: expandedDiagram, destination: copyDestination, focusRequest: markdownFocusRequest, onDiagramExpand: { expandDiagram($0) }, onExpandTarget: { reportedExpandTarget = $0 },
                     onDiagramElementClick: { index, source, renderer, hits in
                         guard model.focusedDiagramID == index else { return }
                         revealSource(of: hits, in: source, renderer: renderer, textID: index, focus: true)
@@ -356,6 +361,31 @@ struct ContentView: View {
         copier.copy(diagram, as: format, registry: model.registry)
     }
 
+    private func setCopyDestination(_ destination: CopyDestination) {
+        copyDestination = destination
+        CopyDestinationStore().remember(destination, for: model.fileURL)
+    }
+
+    /// Edit > Copy for <destination>.
+    private func copyForDestination() {
+        copier.copy(for: copyDestination, content: { await copyContent(for: copyDestination) }, registry: model.registry)
+    }
+
+    /// What Copy for <destination> copies: a diagram file, the selected
+    /// diagram for an image, or else the Markdown selection or document.
+    private func copyContent(for destination: CopyDestination) async -> CopyForDestinationContent? {
+        guard model.isMarkdownDocument else { return model.copyableDiagram.map { .diagram($0) } }
+        if destination == .png || destination == .svg, let diagram = model.copyableDiagram { return .diagram(diagram) }
+        var markdown = model.source
+        if let editor = scriptSession.editor,
+           let selection = try? await editor.callAsyncJavaScript("return window.diagramStudio?.assistantSelection?.() ?? null", arguments: [:], contentWorld: .page) as? [String: Any],
+           let selected = selection["markdown"] as? String, !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            markdown = selected
+        }
+        guard !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return .markdown(markdown, folder: model.includeFolder)
+    }
+
     /// Prints the document with the print panel as a sheet on this window.
     private func printDocument() {
         guard let window = hostWindow.window, let content = model.printContent else { return }
@@ -401,11 +431,31 @@ struct ContentView: View {
                 .lineLimit(1).truncationMode(.middle)
             Spacer()
             copyStatus
+            destinationPicker
             Text("\(model.source.split(separator: "\n", omittingEmptySubsequences: false).count) lines")
                 .foregroundStyle(.secondary)
         }
         .font(.system(size: 11))
         .padding(.horizontal, 14).padding(.vertical, 8)
+    }
+
+    /// The window's copy destination. Edit > Copy for <destination> uses it.
+    private var destinationPicker: some View {
+        Menu {
+            Picker("Copy Destination", selection: Binding(get: { copyDestination }, set: { setCopyDestination($0) })) {
+                ForEach(CopyDestination.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Button(copyDestination.copyTitle) { copyForDestination() }
+        } label: {
+            Label(copyDestination.title, systemImage: copyDestination.symbol)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(String(localized: "Copy destination: \(copyDestination.title)"))
+        .accessibilityLabel(String(localized: "Copy destination"))
+        .accessibilityValue(copyDestination.title)
     }
 
     /// The result of the last copy, shown for a few seconds.
@@ -448,6 +498,9 @@ struct ContentView: View {
             canConvertQuotes: model.isMarkdownDocument && canFormat,
             export: { exporter.export($0) },
             copyDiagram: { copyDiagram(model.copyableDiagram, as: .image) },
+            copyDestination: copyDestination,
+            setCopyDestination: { setCopyDestination($0) },
+            copyForDestination: { copyForDestination() },
             pageSetup: { if let window = hostWindow.window { printer.runPageLayout(on: window) } },
             print: { printDocument() },
             selectRenderer: { model.selectRenderer($0) },
@@ -779,7 +832,9 @@ struct ContentView: View {
                                                               target: { model.isMarkdownDocument ? expandTarget : 0 }, toggle: { toggleDiagramExpansion() },
                                                               expand: { index in
                                                                   if model.isMarkdownDocument { expandDiagram(index) } else if !isPreviewExpanded { toggleDiagramExpansion() }
-                                                              }, collapse: { collapseDiagram() }))
+                                                              }, collapse: { collapseDiagram() }),
+                                    destination: DebugDestination(get: { copyDestination }, set: { setCopyDestination($0) },
+                                                                  content: { await copyContent(for: $0) }))
         #endif
         restoreInspectedDiagram()
         model.renderDocument()

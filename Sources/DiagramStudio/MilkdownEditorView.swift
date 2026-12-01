@@ -42,6 +42,9 @@ struct MilkdownEditorView: NSViewRepresentable {
     /// The diagram that the window shows in the whole editor area, or nil.
     /// Its card's button then reads Collapse Diagram.
     var expandedDiagram: Int? = nil
+    /// The window's copy destination. In GitHub mode the page marks the
+    /// diagrams that GitHub does not render. See `CopyDestination`.
+    var destination: CopyDestination = .github
     /// Changes when the editor should take the keyboard focus, as after an
     /// expanded diagram closes.
     var focusRequest = 0
@@ -136,6 +139,7 @@ struct MilkdownEditorView: NSViewRepresentable {
         // it leaves the key view loop.
         if webView.isHidden != (expandedDiagram != nil) { webView.isHidden = expandedDiagram != nil }
         context.coordinator.show(expandedDiagram: expandedDiagram, focusRequest: focusRequest)
+        context.coordinator.show(destination: destination)
         context.coordinator.onError = onError
         context.coordinator.onReady = onReady
         context.coordinator.imageHandler?.render = renderDiagram
@@ -163,6 +167,8 @@ struct MilkdownEditorView: NSViewRepresentable {
         /// The expanded diagram that the page marks, and the last focus request.
         private var shownExpandedDiagram: Int?
         private var desiredExpandedDiagram: Int?
+        private var shownDestination: CopyDestination?
+        private var desiredDestination: CopyDestination?
         private var lastFocusRequest = 0
         /// The view state to show once the editor is ready.
         private var restoredViewState: [String: Any]?
@@ -216,6 +222,18 @@ struct MilkdownEditorView: NSViewRepresentable {
             webView?.evaluateJavaScript("window.diagramStudio?.setExpandedDiagram(\(expandedDiagram ?? -1))")
         }
 
+        /// Tells the page the copy destination, for the GitHub badge.
+        func show(destination: CopyDestination) {
+            desiredDestination = destination
+            guard editorReady, destination != shownDestination else { return }
+            shownDestination = destination
+            let badge = String(localized: "Not rendered on GitHub")
+            let css = "\"" + badge.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+            guard let arguments = try? JSONSerialization.data(withJSONObject: [destination.rawValue, css]),
+                  let json = String(data: arguments, encoding: .utf8) else { return }
+            webView?.evaluateJavaScript("window.diagramStudio?.setDestination(...\(json))")
+        }
+
         /// Keeps the view state to show until the editor is ready. SwiftUI
         /// fills in the scene storage of a restored window only after the view
         /// first appears.
@@ -263,6 +281,8 @@ struct MilkdownEditorView: NSViewRepresentable {
                 restoredViewState = nil
                 shownExpandedDiagram = nil
                 show(expandedDiagram: desiredExpandedDiagram, focusRequest: lastFocusRequest)
+                shownDestination = nil
+                if let desiredDestination { show(destination: desiredDestination) }
                 onReady()
             case "milkdownFailed":
                 onError(String(describing: message.body))
