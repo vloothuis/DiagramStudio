@@ -173,6 +173,18 @@ private struct LiveViewButton: View {
     }
 }
 
+/// File > Done, Hand Back to Agent gives the document's text to the agent
+/// that waits for it with `diagramstudio wait`. See AgentHandoffServer.
+private struct HandBackButton: View {
+    @FocusedValue(\.documentActions) private var actions
+
+    var body: some View {
+        Button("Done, Hand Back to Agent", systemImage: "arrowshape.turn.up.backward") { actions?.handBack() }
+            .keyboardShortcut(.return, modifiers: [.command, .shift])
+            .disabled(actions?.isAgentWaiting != true)
+    }
+}
+
 /// Diagram > Return to Markdown Document closes the inspector of the active
 /// window. ⌥⌘I is the shortcut that hides the inspector in Apple's apps.
 private struct ReturnToDocumentButton: View {
@@ -256,6 +268,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Lets scripts drive a debug build; see DebugControlServer.
         DebugControlServer.startIfRequested()
         #endif
+        // The socket of the diagramstudio tool; see AgentHandoffServer.
+        #if !APP_STORE
+        AgentHandoffServer.shared.start()
+        #endif
         // Only when the user turned on "Check for style updates weekly".
         ValePackageStore.shared.checkWeeklyIfDue()
         let launchDocuments = NSDocumentController.shared.documents.filter { $0.fileURL == nil }
@@ -329,6 +345,8 @@ struct DiagramStudioApp: App {
                 ExportMenu()
                 ShareMenu()
                 if LiveView.isAvailable { LiveViewButton() }
+                Divider()
+                HandBackButton()
             }
             CommandMenu("Diagram") {
                 RendererMenu()

@@ -189,6 +189,31 @@ The selection may be PlantUML, Mermaid or Markdown. A line that starts with `@st
 
 The images are those of Copy Image: light, at twice the diagram's size for the PNG, as PNG, PDF and TIFF, with the same renderers and SVG sanitiser as export. A render may take up to 55 seconds. When it fails, the other app gets the error message and the selection stays; most apps do not show the message. Rendering needs Diagram Studio to run; macOS starts it in the background when needed. The provider is in `Sources/DiagramStudio/DiagramServices.swift`, and the items are under `NSServices` in `Resources/Info.plist`. The debug build names its items with "(Debug)" at the end. If the items do not show, open the app once, or turn them on in System Settings > Keyboard > Keyboard Shortcuts > Services > Text.
 
+## Agent hand-off
+
+A coding agent, such as Claude Code, can hand a draft to Diagram Studio and read back what the user made of it. The app contains the command-line tool `diagramstudio` at `Contents/Helpers/diagramstudio`. To put it on your `PATH`, link it:
+
+```sh
+ln -s "/Applications/Diagram Studio.app/Contents/Helpers/diagramstudio" /usr/local/bin/diagramstudio
+```
+
+The tool talks to the app that it is in, also through the link. It has three commands:
+
+- `diagramstudio open <file>` opens the file in the app. A missing file is created empty first. When the app does not run, the tool starts it hidden and in the background with `open -g -j`. The app does not take focus; add `--activate` to bring the window to the front.
+- `diagramstudio show <file>` prints the text of the open document, with unsaved edits.
+- `diagramstudio wait <file>` waits until the user chooses File > Done, Hand Back to Agent (⇧⌘Return) for the document. The app then saves an edited document, and the tool prints the text. The item is enabled only while a `wait` waits for the key window's document. When the user closes the document first, `wait` fails.
+
+The file must end in `.puml`, `.plantuml`, `.pu`, `.iuml`, `.wsd`, `.mmd`, `.mermaid`, `.md` or `.markdown`. `show` and `wait` read only documents that are open; they never read a file from disk. The tool exits with status 0 on success, 1 on an error and 2 on wrong arguments, with the error on standard error.
+
+The tool and the app talk over a Unix domain socket in the user's private temporary folder, in `DiagramStudioAgent/`. The folder has mode 0700, and the app accepts only connections from processes of the same user. There is no network port. The debug build has its own socket. The App Store build runs in the App Sandbox, so it has neither the tool nor the socket. `docs/agent-handoff-design.md` has the design and the threat model, and the code is in `Sources/DiagramStudioHandoff`, `Sources/DiagramStudioCLI` and `Sources/DiagramStudio/AgentHandoffServer.swift`.
+
+`Resources/Agent/SKILL.md` is a Claude Code skill that tells an agent how to use the tool. The app contains it in `Contents/Resources/Agent`. To install it, copy the folder to `~/.claude/skills/diagram-studio-handoff`:
+
+```sh
+mkdir -p ~/.claude/skills/diagram-studio-handoff
+cp "/Applications/Diagram Studio.app/Contents/Resources/Agent/SKILL.md" ~/.claude/skills/diagram-studio-handoff/
+```
+
 ## Scripts
 
 The Scripts menu, after the Table menu, runs text filters, as BBEdit does. A script is an executable file that reads text on standard input and writes the new text to standard output. It reads the selection, or the whole document when nothing is selected. Its output replaces what it read as one undo step, which the Edit menu calls "Undo <script name>". The document cannot be edited while a script runs. A script that runs longer than 10 seconds shows a sheet with a Stop button. Stop sends SIGTERM to the script and the processes it started, and SIGKILL 2 seconds later; the document does not change.
@@ -373,6 +398,7 @@ The app stays in the background while a script drives it, so you can keep typing
 | `expand` | `window`, `diagram` or `collapse` | Expands the Markdown diagram with index `diagram`, or collapses with `collapse` set to true. Without either it toggles, as View > Expand Diagram does; a diagram file toggles its expanded preview. Replies with `expandedDiagram` and `expandTarget` |
 | `open` | `path`, `duplicate` | The new window. With `duplicate`, it opens a second document for a file that is already open, as the system can do at launch, and replies with the number of documents for the file |
 | `new` | `kind`: `plantuml`, `markdown` or `mermaid` | The new window |
+| `hand-back` | `window` | File > Done, Hand Back to Agent, which needs a key window and so does not work in the background. Replies with `waiting`, whether a `diagramstudio wait` waited for the document |
 | `close` | `window`, `discard` | Closes the window. With `discard: true` it closes the document without saving and without asking |
 | `screenshot` | `window`, `path`, `drawn` | Captures the window also when it is in the background or covered. Writes a PNG to `path`, or returns it in `png` as base64. WebKit can stop painting a covered window, so its web views show empty; with `drawn: true` the window draws itself and adds snapshots of its web views |
 | `drag` | `window`, `pasteboard`, `editor`, `directory` | Writes the drag items of the diagram that was last pressed in the window to the pasteboard with the name `pasteboard`, which may not be a system pasteboard such as the general one. Press a diagram first with a `mousedown` event from `eval`. With `directory`, it also writes the promised file there. Replies with `fileName`, the `types` in order, the byte sizes `png`, `pdf`, `tiff` and `svg`, `file`, and `startsDrags`, whether WebKit's image drags reach the app's drag |

@@ -50,6 +50,7 @@ struct ContentView: View {
     @StateObject private var assistant = AssistantSession()
     @StateObject private var review = ReviewSession()
     @StateObject private var liveView = LiveViewSession()
+    @ObservedObject private var handoff = AgentHandoffServer.shared
     @State private var printer = DocumentPrinter()
     @State private var printError: String?
     @State private var sharer = DiagramSharer()
@@ -465,7 +466,9 @@ struct ContentView: View {
             assistant: assistantActions,
             canShareLiveView: liveView.isAvailable && !model.isMarkdownDocument,
             isSharingLiveView: liveView.isSharing,
-            showLiveView: { liveView.isSheetPresented = true })
+            showLiveView: { liveView.isSheetPresented = true },
+            isAgentWaiting: handoff.isWaiting(for: model),
+            handBack: { handoff.handBack(model) })
     }
 
     /// The title viewers of the live view see.
@@ -765,6 +768,7 @@ struct ContentView: View {
         }
         adoptUntitledFileType()
         watchFile()
+        AgentHandoffServer.shared.register(model, window: hostWindow)
         #if DEBUG
         DebugControlServer.register(hostWindow, model: model, previewZoom: { CGFloat(previewZoom) }, previewFitScale: { previewFitScale },
                                     setPreviewZoom: { previewZoom = $0 },
