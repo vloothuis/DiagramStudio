@@ -326,6 +326,23 @@ final class DebugControlServer {
             let found = hits.compactMap(\.first).map { ["tag": $0.tag, "id": $0.id, "classes": $0.classes, "attributes": $0.attributes] as [String: Any] }
             return ["x": clickedX, "y": clickedY, "hits": found, "inspectedDiagram": model.focusedDiagramID ?? NSNull()]
         },
+        "rename-diagram-element": { arguments in
+            // Renames the element of a diagram file's preview that the CSS
+            // selector `element` finds to `name`, as the field of a
+            // double-click does, without the field.
+            let window = try targetWindow(arguments)
+            guard let model = entry(for: window)?.model else { throw DebugError("The window has no document.") }
+            guard let selector = arguments["element"] as? String, let name = arguments["name"] as? String else { throw DebugError("Give an element and a name.") }
+            let views = webViews(in: window)
+            guard let preview = views.first(where: { $0 is PreviewWebView }) else { throw DebugError("The window has no preview.") }
+            let svg = model.svg, source = model.source, renderer = model.selectedRenderer
+            guard let point = try await preview.callAsyncJavaScript(diagramLocateScript, arguments: ["svg": svg, "selector": selector], in: nil, contentWorld: DiagramHitTest.world) as? [String: Any],
+                  let x = point["x"] as? Double, let y = point["y"] as? Double else { throw DebugError("The diagram has no element \(selector).") }
+            let hits = await DiagramHitTest.hits(in: preview, svg: svg, x: x, y: y) ?? []
+            guard let target = DiagramRename.target(for: hits, source: source, renderer: renderer) else { return ["renamed": false, "target": NSNull()] }
+            let error = await DiagramRenamePopover.apply(target, to: name, source: source, renderer: renderer, editor: views.first { editorName($0) == "source" })
+            return ["renamed": error == nil, "target": target.currentName, "error": error ?? NSNull()]
+        },
         "open": { arguments in
             guard let path = arguments["path"] as? String else { throw DebugError("Give a path.") }
             let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
