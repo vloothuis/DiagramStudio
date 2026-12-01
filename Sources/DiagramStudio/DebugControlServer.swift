@@ -479,6 +479,47 @@ final class DebugControlServer {
             }
             return reply
         },
+        "diagram-action": { arguments in
+            // Runs a diagram action of the Assistant menu, as the menu does,
+            // and waits until its sheet shows candidates or it fails.
+            // `action` is simplify, layout, alternatives or a custom name.
+            let window = try targetWindow(arguments)
+            guard let session = AssistantSession.session(for: window) else { throw DebugError("The window has no document.") }
+            let name = arguments["action"] as? String ?? ""
+            guard let action = (DiagramAction.builtIn + session.service.diagramActions).first(where: { $0.kind.rawValue == name || $0.name == name }) else {
+                throw DebugError("No action \(name). Give simplify, layout, alternatives or the name of a custom action.")
+            }
+            guard session.canRunDiagramAction else { throw DebugError("The window has no diagram for diagram actions.") }
+            session.failure = nil
+            session.runDiagramAction(action)
+            let started = Date(), deadline = started.addingTimeInterval(arguments["timeout"] as? Double ?? 300)
+            while Date() < deadline {
+                try await Task.sleep(for: .milliseconds(100))
+                if let failure = session.failure { return ["result": "failed", "message": failure.message] }
+                if case .candidates(let proposal)? = session.sheet {
+                    return ["result": "candidates", "dropped": proposal.dropped, "isSelection": proposal.isSelection,
+                            "candidates": proposal.candidates.map { ["title": $0.title, "source": $0.source, "svgLength": $0.svg.utf8.count] }]
+                }
+                if session.sheet == nil, Date().timeIntervalSince(started) > 2 { return ["result": "none"] }
+            }
+            throw DebugError("The action did not finish in time.")
+        },
+        "choose-diagram-candidate": { arguments in
+            // Chooses a candidate of the diagram action's sheet, as Use does,
+            // or with `cancel`, closes the sheet as Esc does.
+            let window = try targetWindow(arguments)
+            guard let session = AssistantSession.session(for: window) else { throw DebugError("The window has no document.") }
+            guard case .candidates(let proposal)? = session.sheet else { throw DebugError("No candidates show.") }
+            if arguments["cancel"] as? Bool == true {
+                session.dismissSheet()
+                return ["cancelled": true]
+            }
+            let index = arguments["index"] as? Int ?? 0
+            guard proposal.candidates.indices.contains(index) else { throw DebugError("No candidate \(index).") }
+            session.choose(proposal.candidates[index], of: proposal)
+            try await Task.sleep(for: .milliseconds(300))
+            return ["chosen": proposal.candidates[index].title, "failure": session.failure?.message ?? NSNull()]
+        },
         "stop-script": { arguments in
             // Stop in the progress sheet.
             let window = try targetWindow(arguments)

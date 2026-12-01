@@ -222,6 +222,18 @@ private struct AssistantMenu: View {
             .disabled(!assistant.canDescribe)
         Button("Diagram from Selection\u{2026}") { assistant.describeDiagram(true) }
             .disabled(!assistant.canWrite)
+        Menu("Diagram Actions") {
+            ForEach(DiagramAction.builtIn) { action in
+                Button(action.title + "\u{2026}") { assistant.runDiagramAction(action) }
+            }
+            if !assistant.customDiagramActions.isEmpty {
+                Divider()
+                ForEach(assistant.customDiagramActions) { action in
+                    Button(action.title + "\u{2026}") { assistant.runDiagramAction(action) }
+                }
+            }
+        }
+        .disabled(!assistant.canRunDiagramAction)
         Divider()
         Button("Suggest Words\u{2026}", systemImage: "character.book.closed") { assistant.suggestWords() }
             .keyboardShortcut("w", modifiers: [.command, .control])

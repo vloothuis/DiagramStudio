@@ -15,7 +15,7 @@ struct AssistantPromptTests {
 
     @Test func everyFeatureHasItsPrompt() throws {
         for name in ["fix-diagram", "describe-diagram", "finding-hint", "finding-rewrites", "suggest-words", "sentence-help",
-                     "plan-points", "plan-coverage", "checker", "ghost-text", "review", "review-again"] {
+                     "plan-points", "plan-coverage", "checker", "ghost-text", "review", "review-again", "diagram-action"] {
             let sections = try #require(AssistantPromptFiles.sections(name), "\(name)")
             #expect(sections["system"]?.isEmpty == false, "\(name)")
             #expect(sections["user"]?.isEmpty == false, "\(name)")

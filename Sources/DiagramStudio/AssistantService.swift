@@ -68,7 +68,7 @@ final class MemorySecretStore: AssistantSecretStore, @unchecked Sendable {
 /// What a request is for. Activity names it, and later each feature can
 /// use a provider of its own.
 enum AssistantFeature: String, Sendable, CaseIterable {
-    case connectionTest, fixDiagram, findingHint, findingRewrites, suggestWords, sentenceHelp, diagramFromDescription, planPoints, planCoverage, checker, ghostText, review, reviewAgain, reviewTry, reviewFix
+    case connectionTest, fixDiagram, findingHint, findingRewrites, suggestWords, sentenceHelp, diagramFromDescription, planPoints, planCoverage, checker, ghostText, review, reviewAgain, reviewTry, reviewFix, diagramActions
 
     var title: String {
         switch self {
@@ -87,6 +87,7 @@ enum AssistantFeature: String, Sendable, CaseIterable {
         case .reviewAgain: String(localized: "Review Again")
         case .reviewTry: String(localized: "Try Reviewer")
         case .reviewFix: String(localized: "Suggest Fix for Comment")
+        case .diagramActions: String(localized: "Diagram Actions")
         }
     }
 }
@@ -190,7 +191,16 @@ final class AssistantService: ObservableObject {
         self.http = http
         ghostText = GhostTextSettings(mode: defaults.string(forKey: Keys.ghostText).flatMap(GhostTextSettings.Mode.init(rawValue:)) ?? .hint,
                                       pauses: defaults.bool(forKey: Keys.ghostTextPauses))
+        customDiagramActions = CustomDiagramAction.load(defaults)
     }
+
+    /// The diagram actions that the user wrote, as Settings edits them.
+    @Published var customDiagramActions: [CustomDiagramAction] = [] {
+        didSet { CustomDiagramAction.save(customDiagramActions, to: defaults) }
+    }
+
+    /// The custom actions that the Assistant menu offers.
+    var diagramActions: [DiagramAction] { CustomDiagramAction.valid(customDiagramActions).map(DiagramAction.init) }
 
     // MARK: Settings
 

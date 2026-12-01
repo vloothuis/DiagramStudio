@@ -19,6 +19,7 @@ final class AssistantSession: ObservableObject {
         case options(OptionsProposal)
         case question(SentenceQuestion)
         case hint(Hint)
+        case candidates(CandidatesProposal)
 
         var id: String {
             switch self {
@@ -28,6 +29,7 @@ final class AssistantSession: ObservableObject {
             case .options: "options"
             case .question: "question"
             case .hint: "hint"
+            case .candidates: "candidates"
             }
         }
     }
@@ -44,6 +46,27 @@ final class AssistantSession: ObservableObject {
         var svg: String
         var attempts: Int
         var diff: [LineDiff.Line]
+    }
+
+    /// A diagram action's candidates that render, to choose from.
+    struct CandidatesProposal {
+        struct Candidate: Identifiable {
+            let id = UUID()
+            var title: String
+            /// The whole diagram with the candidate in place.
+            var source: String
+            var svg: String
+        }
+
+        var action: DiagramAction
+        var target: FixTarget
+        /// The editor's text that a choice replaces.
+        var original: String
+        /// Whether the action changed only the selected lines.
+        var isSelection: Bool
+        var candidates: [Candidate]
+        /// How many candidates were left out because they did not render.
+        var dropped: Int
     }
 
     /// Diagram from Description, before and after the model drew it.
@@ -150,8 +173,18 @@ final class AssistantSession: ObservableObject {
     private var planTask: Task<Void, Never>?
     private var subscription: AnyCancellable?
 
+    private struct WeakSession { weak var session: AssistantSession? }
+    private static var sessions: [WeakSession] = []
+
+    /// The session of a document window, for the debug server.
+    static func session(for window: NSWindow) -> AssistantSession? {
+        sessions.lazy.compactMap(\.session).first { $0.window() === window }
+    }
+
     init(service: AssistantService? = nil) {
         self.service = service ?? .shared
+        Self.sessions.removeAll { $0.session == nil }
+        Self.sessions.append(WeakSession(session: self))
         // The editors follow the ghost text settings and the provider: with
         // no provider, ghost text is off. The change arrives after it is made.
         subscription = self.service.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
@@ -306,6 +339,111 @@ final class AssistantSession: ObservableObject {
                 fail(AssistantFeature.fixDiagram.title, String(localized: "The diagram changed since the assistant read it, so the fix was not applied."))
             } else {
                 AccessibilityAnnouncer.announce(String(localized: "Fix applied. The diagram renders."), about: "assistant", in: window())
+            }
+        }
+    }
+
+    // MARK: Diagram actions
+
+    /// The diagram that a diagram action works on: the diagram file's
+    /// source, or the Markdown diagram that the inspector shows.
+    private var actionInput: (target: FixTarget, renderer: String, source: String)? {
+        guard let model else { return nil }
+        if model.isMarkdownDocument {
+            guard let block = model.focusedDiagram, Self.drawsDiagrams(block.renderer) else { return nil }
+            return (.inspector, block.renderer, model.focusedDiagramCode)
+        }
+        guard Self.drawsDiagrams(model.selectedRenderer), !model.source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return (.file, model.selectedRenderer, model.source)
+    }
+
+    /// Whether Diagram Actions has a diagram to work on.
+    var canRunDiagramAction: Bool { actionInput != nil }
+
+    /// Assistant > Diagram Actions: asks for candidates, renders them and
+    /// shows those that render, to choose from. A selection in the editor
+    /// limits the action to its lines.
+    func runDiagramAction(_ action: DiagramAction) {
+        guard let input = actionInput, let model else { return }
+        let title = action.title
+        let editor = input.target == .file ? editor : inspectorEditor
+        Task {
+            var range: NSRange?
+            if !action.wholeDiagram, let state = await call(editor, "return window.diagramStudio?.viewState?.() ?? null") as? [String: Any],
+               let anchor = state["anchor"] as? Int, let head = state["head"] as? Int {
+                range = DiagramCandidates.lineRange(in: input.source, anchor: anchor, head: head)
+            }
+            let selected = range.map { (input.source as NSString).substring(with: $0) }
+            let engine = AssistantPrompts.engine(input.renderer)
+            perform(title) { [weak self] in
+                guard let self else { return nil }
+                let scope = selected == nil
+                    ? "Each code block holds the whole diagram." // Not localised: prompt text
+                    : "Change only the selected lines. Each code block holds only the new text for the selected lines, not the whole diagram." // Not localised: prompt text
+                let selection = selected.map { "\nThe selected lines:\n\n```\(engine.fence)\n\($0)\n```" } ?? "" // Not localised: prompt text
+                let values = ["engine": engine.name, "fence": engine.fence, "count": String(DiagramCandidates.limit), "scope": scope,
+                              "instruction": action.instruction, "source": input.source, "selection": selection]
+                let request = try AssistantPrompts.request("diagram-action", values, language: nil, maxTokens: 12_000)
+                let parsed = DiagramCandidates.parse(try await send(request, for: .diagramActions))
+                guard !parsed.isEmpty else { throw AssistantError.unreadable }
+                var candidates: [CandidatesProposal.Candidate] = []
+                for (index, item) in parsed.enumerated() {
+                    try Task.checkCancellation()
+                    progress = String(localized: "Rendering candidate \(index + 1) of \(parsed.count)")
+                    let source = DiagramCandidates.splice(input.source, range: range, with: item.code)
+                    guard !DiagramCandidates.sameCode(source, input.source) else { continue }
+                    let name = item.title.isEmpty ? String(localized: "Candidate \(index + 1)") : item.title
+                    if let rendered = try await renderOrFix(source, renderer: input.renderer, model: model) {
+                        candidates.append(.init(title: name, source: rendered.source, svg: rendered.svg))
+                    }
+                }
+                guard !candidates.isEmpty else {
+                    throw AssistantDiagramLoop.Failure.noRender(attempts: parsed.count, error: String(localized: "No candidate rendered."))
+                }
+                AccessibilityAnnouncer.announce(String(localized: "\(candidates.count) candidates to choose from."), about: "assistant", in: window())
+                return .candidates(CandidatesProposal(action: action, target: input.target, original: input.source, isSelection: range != nil,
+                                                      candidates: candidates, dropped: parsed.count - candidates.count))
+            }
+        }
+    }
+
+    /// Renders a candidate. One that fails gets the Suggest Fix loop for up
+    /// to two more tries; nil when it still fails.
+    private func renderOrFix(_ source: String, renderer: String, model: DiagramDocumentModel) async throws -> (source: String, svg: String)? {
+        do {
+            return (source, try await model.renderCandidate(source, renderer: renderer))
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            let engine = AssistantPrompts.engine(renderer)
+            let values = ["engine": engine.name, "fence": engine.fence, "error": error.localizedDescription, "source": source]
+            let first = try AssistantPrompts.request("fix-diagram", values, language: nil, maxTokens: 6_000)
+            let loop = AssistantDiagramLoop(attempts: 2, send: { try await self.send($0, for: .diagramActions) },
+                                            render: { try await model.renderCandidate($0, renderer: renderer) })
+            do {
+                let result = try await loop.run(first, original: source) { error in
+                    guard let retry = try AssistantPrompts.sections("fix-diagram", ["error": error])["retry"] else { throw AssistantPrompts.Failure.missingPrompt("fix-diagram") }
+                    return retry
+                }
+                return (LineDiff.keepingEnding(of: source, result.source), result.svg)
+            } catch is AssistantDiagramLoop.Failure {
+                return nil
+            }
+        }
+    }
+
+    /// Choosing a candidate replaces the editor's text as one undo step,
+    /// when it is still the text that the assistant read.
+    func choose(_ candidate: CandidatesProposal.Candidate, of proposal: CandidatesProposal) {
+        sheet = nil
+        let target = proposal.target == .file ? editor : inspectorEditor
+        Task {
+            let result = await call(target, "return window.diagramStudio?.replaceText?.(expected, text, name) ?? 'documentChanged'",
+                                    ["expected": proposal.original, "text": candidate.source, "name": proposal.action.title]) as? String
+            if result != "changed" {
+                fail(proposal.action.title, String(localized: "The diagram changed since the assistant read it, so nothing was replaced."))
+            } else {
+                AccessibilityAnnouncer.announce(String(localized: "Diagram replaced."), about: "assistant", in: window())
             }
         }
     }
