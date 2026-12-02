@@ -44,6 +44,9 @@ struct ContentView: View {
     /// The model this window showed before Revert or a reload replaced it.
     @State private var preparedModel: DiagramDocumentModel?
     @StateObject private var copier = DiagramCopier()
+    /// Where Edit > Copy for <destination> copies to. Each saved file
+    /// keeps its own. See `CopyDestinationStore`.
+    @State private var copyDestination = CopyDestinationStore().destination(for: nil)
     /// Runs the scripts of the Scripts menu on this window's document.
     @StateObject private var scriptSession = ScriptSession()
     @StateObject private var checkerSession = CheckerSession()
@@ -51,6 +54,7 @@ struct ContentView: View {
     @StateObject private var review = ReviewSession()
     @StateObject private var comments = CommentSession()
     @StateObject private var liveView = LiveViewSession()
+    @ObservedObject private var handoff = AgentHandoffServer.shared
     @State private var printer = DocumentPrinter()
     @State private var printError: String?
     @State private var sharer = DiagramSharer()
@@ -102,7 +106,13 @@ struct ContentView: View {
         // Revert To replaces the document object, so prepare each one it shows.
         .task(id: ObjectIdentifier(model)) { await prepareDocument() }
         .onChange(of: colorScheme) { _, scheme in model.setSystemAppearance(DiagramAppearance(scheme)) }
+        .onAppear {
+            // A `copy: slack` line in the front matter wins over the remembered destination.
+            copyDestination = MarkdownFrontMatter(model.document.text)?.value(forKey: "copy").flatMap { CopyDestination(rawValue: $0.lowercased()) }
+                ?? CopyDestinationStore().destination(for: fileURL)
+        }
         .onChange(of: fileURL) { _, url in
+            if let url { CopyDestinationStore().remember(copyDestination, for: url) }
             model.fileURLChanged(url)
             watchFile()
             review.documentOpened()
@@ -197,7 +207,7 @@ struct ContentView: View {
                         announce(String(localized: "Diagram \(id + 1) could not be rendered. \(detail)"), about: "diagram \(id)")
                     }, onDiagramRendered: { AccessibilityAnnouncer.clear(announcementSubject("diagram \($0)")) }, textScale: editorTextSize, onOutlineSection: { outlineSection = $0 }, onDiagramCopy: { [model] diagram, format in copyDiagram(diagram.in(model.includeFolder), as: format) }, makeDrag: { [model] diagram, index, current in
                         DiagramDrag.make(diagram.in(model.includeFolder), fileName: DiagramDragName.forMarkdownDiagram(diagram, index: index, fileURL: model.fileURL), registry: model.registry, reusing: current)
-                    }, onViewState: { editorViewState = $0 }, expandedDiagram: expandedDiagram, focusRequest: markdownFocusRequest, onDiagramExpand: { expandDiagram($0) }, onExpandTarget: { reportedExpandTarget = $0 },
+                    }, onViewState: { editorViewState = $0 }, expandedDiagram: expandedDiagram, destination: copyDestination, focusRequest: markdownFocusRequest, onDiagramExpand: { expandDiagram($0) }, onExpandTarget: { reportedExpandTarget = $0 },
                     onDiagramElementClick: { index, source, renderer, hits in
                         guard model.focusedDiagramID == index else { return }
                         revealSource(of: hits, in: source, renderer: renderer, textID: index, focus: true)
@@ -266,6 +276,14 @@ struct ContentView: View {
                         // An expanded preview hides the source, so a click does nothing.
                         onElementClick: isPreviewExpanded ? nil : { hits in
                             revealSource(of: hits, in: model.source, renderer: model.selectedRenderer, textID: 0, focus: false)
+                        },
+                        // A double-click offers to rename the element, when it maps to a name.
+                        onElementDoubleClick: isPreviewExpanded ? nil : { [assistant] hits, view, point in
+                            let source = model.source, renderer = model.selectedRenderer
+                            guard let target = DiagramRename.target(for: hits, source: source, renderer: renderer) else { return }
+                            DiagramRenamePopover.show(target, at: point, in: view) { name in
+                                await DiagramRenamePopover.apply(target, to: name, source: source, renderer: renderer, editor: assistant.editor)
+                            }
                         })
                     } else {
                         ContentUnavailableView("Waiting for preview", systemImage: "arrow.triangle.2.circlepath")
@@ -349,6 +367,31 @@ struct ContentView: View {
         copier.copy(diagram, as: format, registry: model.registry)
     }
 
+    private func setCopyDestination(_ destination: CopyDestination) {
+        copyDestination = destination
+        CopyDestinationStore().remember(destination, for: model.fileURL)
+    }
+
+    /// Edit > Copy for <destination>.
+    private func copyForDestination() {
+        copier.copy(for: copyDestination, content: { await copyContent(for: copyDestination) }, registry: model.registry)
+    }
+
+    /// What Copy for <destination> copies: a diagram file, the selected
+    /// diagram for an image, or else the Markdown selection or document.
+    private func copyContent(for destination: CopyDestination) async -> CopyForDestinationContent? {
+        guard model.isMarkdownDocument else { return model.copyableDiagram.map { .diagram($0) } }
+        if destination == .png || destination == .svg, let diagram = model.copyableDiagram { return .diagram(diagram) }
+        var markdown = model.source
+        if let editor = scriptSession.editor,
+           let selection = try? await editor.callAsyncJavaScript("return window.diagramStudio?.assistantSelection?.() ?? null", arguments: [:], contentWorld: .page) as? [String: Any],
+           let selected = selection["markdown"] as? String, !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            markdown = selected
+        }
+        guard !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return .markdown(markdown, folder: model.includeFolder)
+    }
+
     /// Prints the document with the print panel as a sheet on this window.
     private func printDocument() {
         guard let window = hostWindow.window, let content = model.printContent else { return }
@@ -394,11 +437,31 @@ struct ContentView: View {
                 .lineLimit(1).truncationMode(.middle)
             Spacer()
             copyStatus
+            destinationPicker
             Text("\(model.source.split(separator: "\n", omittingEmptySubsequences: false).count) lines")
                 .foregroundStyle(.secondary)
         }
         .font(.system(size: 11))
         .padding(.horizontal, 14).padding(.vertical, 8)
+    }
+
+    /// The window's copy destination. Edit > Copy for <destination> uses it.
+    private var destinationPicker: some View {
+        Menu {
+            Picker("Copy Destination", selection: Binding(get: { copyDestination }, set: { setCopyDestination($0) })) {
+                ForEach(CopyDestination.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Button(copyDestination.copyTitle) { copyForDestination() }
+        } label: {
+            Label(copyDestination.title, systemImage: copyDestination.symbol)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(String(localized: "Copy destination: \(copyDestination.title)"))
+        .accessibilityLabel(String(localized: "Copy destination"))
+        .accessibilityValue(copyDestination.title)
     }
 
     /// The result of the last copy, shown for a few seconds.
@@ -441,6 +504,9 @@ struct ContentView: View {
             canConvertQuotes: model.isMarkdownDocument && canFormat,
             export: { exporter.export($0) },
             copyDiagram: { copyDiagram(model.copyableDiagram, as: .image) },
+            copyDestination: copyDestination,
+            setCopyDestination: { setCopyDestination($0) },
+            copyForDestination: { copyForDestination() },
             pageSetup: { if let window = hostWindow.window { printer.runPageLayout(on: window) } },
             print: { printDocument() },
             selectRenderer: { model.selectRenderer($0) },
@@ -459,7 +525,9 @@ struct ContentView: View {
             assistant: assistantActions,
             canShareLiveView: liveView.isAvailable && !model.isMarkdownDocument,
             isSharingLiveView: liveView.isSharing,
-            showLiveView: { liveView.isSheetPresented = true })
+            showLiveView: { liveView.isSheetPresented = true },
+            isAgentWaiting: handoff.isWaiting(for: model),
+            handBack: { handoff.handBack(model) })
     }
 
     /// The title viewers of the live view see.
@@ -504,7 +572,10 @@ struct ContentView: View {
                 inspectorTab = .review
                 isSelectionInspectorPresented = true
                 review.showSheet()
-            })
+            },
+            canRunDiagramAction: configured && assistant.canRunDiagramAction,
+            customDiagramActions: assistant.service.diagramActions,
+            runDiagramAction: { [assistant] in assistant.runDiagramAction($0) })
     }
 
     /// Whether the inspector shows the findings panel. A diagram file's
@@ -775,6 +846,7 @@ struct ContentView: View {
         }
         adoptUntitledFileType()
         watchFile()
+        AgentHandoffServer.shared.register(model, window: hostWindow)
         #if DEBUG
         DebugControlServer.register(hostWindow, model: model, previewZoom: { CGFloat(previewZoom) }, previewFitScale: { previewFitScale },
                                     setPreviewZoom: { previewZoom = $0 },
@@ -782,7 +854,9 @@ struct ContentView: View {
                                                               target: { model.isMarkdownDocument ? expandTarget : 0 }, toggle: { toggleDiagramExpansion() },
                                                               expand: { index in
                                                                   if model.isMarkdownDocument { expandDiagram(index) } else if !isPreviewExpanded { toggleDiagramExpansion() }
-                                                              }, collapse: { collapseDiagram() }))
+                                                              }, collapse: { collapseDiagram() }),
+                                    destination: DebugDestination(get: { copyDestination }, set: { setCopyDestination($0) },
+                                                                  content: { await copyContent(for: $0) }))
         #endif
         restoreInspectedDiagram()
         model.renderDocument()
@@ -1128,6 +1202,10 @@ struct SVGPreview: NSViewRepresentable {
     /// show the clicked element in the source. See `DiagramHitTest`. Nil
     /// when a click does nothing.
     var onElementClick: (([[DiagramHitElement]]) -> Void)? = nil
+    /// Called with the elements under a double-click, the preview and the
+    /// point in it, so the app can offer to rename the element. Nil when a
+    /// double-click does nothing.
+    var onElementDoubleClick: (([[DiagramHitElement]], NSView, NSPoint) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> WKWebView {
@@ -1138,6 +1216,7 @@ struct SVGPreview: NSViewRepresentable {
         configuration.userContentController.add(context.coordinator, name: "diagramPress")
         configuration.userContentController.add(context.coordinator, name: "escape")
         configuration.userContentController.add(context.coordinator, name: "diagramClick")
+        configuration.userContentController.add(context.coordinator, name: "diagramDoubleClick")
         let view = PreviewWebView(frame: .zero, configuration: configuration)
         view.copyAction = { [weak coordinator = context.coordinator] in coordinator?.onCopy }
         view.navigationDelegate = context.coordinator
@@ -1159,6 +1238,7 @@ struct SVGPreview: NSViewRepresentable {
         context.coordinator.makeDrag = makeDrag
         context.coordinator.onEscape = onEscape
         context.coordinator.onElementClick = onElementClick
+        context.coordinator.onElementDoubleClick = onElementDoubleClick
         context.coordinator.update(svg: svg, zoom: zoom, description: description)
         context.coordinator.requestFocus(focusRequest)
     }
@@ -1174,6 +1254,7 @@ struct SVGPreview: NSViewRepresentable {
         var makeDrag: (DiagramDrag?) -> DiagramDrag? = { _ in nil }
         var onEscape: (() -> Void)?
         var onElementClick: (([[DiagramHitElement]]) -> Void)?
+        var onElementDoubleClick: (([[DiagramHitElement]], NSView, NSPoint) -> Void)?
         private var isLoaded = false
         /// The latest focus request, and the one the preview has taken.
         private var focusRequest = 0
@@ -1222,6 +1303,18 @@ struct SVGPreview: NSViewRepresentable {
                     guard let hits = await DiagramHitTest.hits(in: webView, svg: svg, x: x, y: y), !hits.isEmpty,
                           self?.shown?.svg == svg else { return }
                     self?.onElementClick?(hits)
+                }
+                return
+            }
+            if message.name == "diagramDoubleClick", onElementDoubleClick != nil, let point = message.body as? [String: Any],
+               let x = (point["x"] as? NSNumber)?.doubleValue, let y = (point["y"] as? NSNumber)?.doubleValue,
+               let pageX = (point["pageX"] as? NSNumber)?.doubleValue, let pageY = (point["pageY"] as? NSNumber)?.doubleValue,
+               let svg = shown?.svg, !svg.isEmpty, let webView {
+                Task { @MainActor [weak self] in
+                    guard let hits = await DiagramHitTest.hits(in: webView, svg: svg, x: x, y: y), !hits.isEmpty,
+                          self?.shown?.svg == svg else { return }
+                    let at = NSPoint(x: pageX, y: webView.isFlipped ? pageY : webView.bounds.height - pageY)
+                    self?.onElementDoubleClick?(hits, webView, at)
                 }
                 return
             }

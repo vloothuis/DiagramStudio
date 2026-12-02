@@ -252,6 +252,15 @@ image.addEventListener('click', (event) => {
   post('diagramClick', { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height })
 })
 
+// A double-click on the diagram asks the app to rename the element there.
+// It also reports the point in the page, where the app shows the field.
+image.addEventListener('dblclick', (event) => {
+  if (event.button !== 0 || spaceDown || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+  const box = image.getBoundingClientRect()
+  if (!box.width || !box.height) return
+  post('diagramDoubleClick', { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height, pageX: event.clientX, pageY: event.clientY })
+})
+
 // Moving a zoomed diagram: a drag with Space held, or a drag that starts on
 // the empty space around the diagram. Presses on the scroll bars are left alone.
 viewport.addEventListener('mousedown', (event) => {

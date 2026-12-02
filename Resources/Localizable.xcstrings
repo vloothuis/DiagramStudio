@@ -156,6 +156,12 @@
     "%lld" : {
       "shouldTranslate" : false
     },
+    "%lld candidates did not render and are left out." : {
+
+    },
+    "%lld candidates to choose from." : {
+
+    },
     "%lld characters sent" : {
 
     },
@@ -437,6 +443,9 @@
     "Acknowledgements…" : {
 
     },
+    "Action name" : {
+
+    },
     "Activity" : {
 
     },
@@ -447,6 +456,9 @@
 
     },
     "Add" : {
+
+    },
+    "Add Action" : {
 
     },
     "Add Comment" : {
@@ -515,6 +527,9 @@
     "Again" : {
 
     },
+    "Agent Drafts" : {
+
+    },
     "Align Centre" : {
 
     },
@@ -537,6 +552,9 @@
 
     },
     "Allow" : {
+
+    },
+    "Another element is already named %@." : {
 
     },
     "Another script is running in this window." : {
@@ -576,6 +594,12 @@
 
     },
     "Approve this Mac in Tin Can. The approval page opened in your browser. If it did not, open it and check that it shows this code:" : {
+
+    },
+    "Archive" : {
+
+    },
+    "Archive All" : {
 
     },
     "Ask the assistant for a fix that renders. You see the changes before they apply." : {
@@ -656,6 +680,9 @@
     "Cancel" : {
 
     },
+    "Candidate %lld" : {
+
+    },
     "Capitalisation" : {
 
     },
@@ -663,6 +690,9 @@
 
     },
     "Catalogue" : {
+
+    },
+    "Change Diagram Layout" : {
 
     },
     "Changes" : {
@@ -735,6 +765,12 @@
 
     },
     "Choose a style folder or a zip file. Diagram Studio copies the rules and does not run anything in them." : {
+
+    },
+    "Choose a version of the diagram." : {
+
+    },
+    "Choose a version of the selected lines." : {
 
     },
     "Choose the engine that renders the diagram" : {
@@ -824,6 +860,9 @@
     "Configuration: %@" : {
 
     },
+    "Confluence" : {
+
+    },
     "Consistent Spelling" : {
 
     },
@@ -851,10 +890,16 @@
     "Copied diagram source" : {
 
     },
+    "Copied for %@" : {
+
+    },
     "Copy" : {
 
     },
     "Copy Built-in Scripts to Folder" : {
+
+    },
+    "Copy Destination" : {
 
     },
     "Copy Diagram" : {
@@ -878,11 +923,30 @@
     "Copy as SVG" : {
 
     },
+    "Copy destination" : {
+
+    },
+    "Copy destination: %@" : {
+
+    },
+    "Copy for %@" : {
+
+    },
     "Copy the diagram as an image" : {
 
     },
     "Copying…" : {
 
+    },
+    "Could not copy for %@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Could not copy for %1$@: %2$@"
+          }
+        }
+      }
     },
     "Could not copy the diagram: %@" : {
 
@@ -1041,6 +1105,12 @@
         }
       }
     },
+    "Diagram Actions" : {
+
+    },
+    "Diagram Alternatives" : {
+
+    },
     "Diagram File" : {
 
     },
@@ -1071,6 +1141,9 @@
     "Diagram Text" : {
 
     },
+    "Diagram actions" : {
+
+    },
     "Diagram appearance" : {
 
     },
@@ -1090,6 +1163,9 @@
 
     },
     "Diagram from Selection…" : {
+
+    },
+    "Diagram replaced." : {
 
     },
     "Diagram size:" : {
@@ -1147,6 +1223,9 @@
 
     },
     "Done" : {
+
+    },
+    "Done, Hand Back to Agent" : {
 
     },
     "Done: every reviewer says the document is ready." : {
@@ -1439,7 +1518,13 @@
     "Git graph" : {
 
     },
+    "GitHub" : {
+
+    },
     "GitHub allows only a few requests per hour without an account. Try again later." : {
+
+    },
+    "GitHub does not render PlantUML. To show this diagram, paste its image with Copy for PNG Image." : {
 
     },
     "GitHub has no release for this repository." : {
@@ -1658,6 +1743,12 @@
 
     },
     "Install…" : {
+
+    },
+    "Instruction" : {
+
+    },
+    "Instruction for %@" : {
 
     },
     "Italic" : {
@@ -1936,7 +2027,13 @@
     "New Style…" : {
 
     },
+    "New name" : {
+
+    },
     "Next Finding" : {
+
+    },
+    "No Agent Drafts" : {
 
     },
     "No Comments" : {
@@ -1967,6 +2064,9 @@
 
     },
     "No assistant provider is chosen in Settings > Assistant." : {
+
+    },
+    "No candidate rendered." : {
 
     },
     "No comments." : {
@@ -2025,6 +2125,9 @@
 
     },
     "Not ready" : {
+
+    },
+    "Not rendered on GitHub" : {
 
     },
     "Not verified. Nothing published a SHA-256 checksum for this file, so Diagram Studio cannot tell whether it is the file that its author published. Install it only if you trust the address." : {
@@ -2134,6 +2237,9 @@
       "comment" : "A name, which stays the same in every language.",
       "shouldTranslate" : false
     },
+    "PNG Image" : {
+
+    },
     "PNG…" : {
 
     },
@@ -2196,6 +2302,9 @@
 
     },
     "PlantUML engine:" : {
+
+    },
+    "PlantUML source" : {
 
     },
     "Playground" : {
@@ -2300,7 +2409,13 @@
     "Remove" : {
 
     },
+    "Remove %@" : {
+
+    },
     "Remove API key" : {
+
+    },
+    "Remove Action" : {
 
     },
     "Remove Download" : {
@@ -2319,6 +2434,9 @@
 
     },
     "Removes the native engine and uses the built-in engine." : {
+
+    },
+    "Rename" : {
 
     },
     "Rename Profile" : {
@@ -2351,6 +2469,16 @@
     },
     "Renderer" : {
 
+    },
+    "Rendering candidate %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Rendering candidate %1$lld of %2$lld"
+          }
+        }
+      }
     },
     "Rendering diagrams…" : {
 
@@ -2528,6 +2656,9 @@
     "Select a diagram or another supported item to inspect it." : {
 
     },
+    "Select a diagram to copy it for %@." : {
+
+    },
     "Select a reviewer, or duplicate a starter to make your own." : {
 
     },
@@ -2648,6 +2779,12 @@
 
     },
     "Shows the group" : {
+
+    },
+    "Simplify Diagram" : {
+
+    },
+    "Slack" : {
 
     },
     "Soft Pastel" : {
@@ -2879,7 +3016,13 @@
     "The copy of %@ goes into a new style of yours." : {
 
     },
+    "The diagram changed since the assistant read it, so nothing was replaced." : {
+
+    },
     "The diagram changed since the assistant read it, so the fix was not applied." : {
+
+    },
+    "The diagram changed, so it was not renamed." : {
 
     },
     "The diagram could not be converted to PNG." : {
@@ -3012,6 +3155,9 @@
 
     },
     "The model declined to answer this request." : {
+
+    },
+    "The name cannot have line breaks or characters that end the label." : {
 
     },
     "The name of the script, as the Scripts menu shows it." : {
@@ -3187,6 +3333,9 @@
     "There is no rendered diagram to export yet. Wait until the preview shows the diagram, then try again." : {
 
     },
+    "There is nothing to copy." : {
+
+    },
     "This Mac cannot run Apple Intelligence." : {
 
     },
@@ -3317,6 +3466,9 @@
 
     },
     "Use for All Documents" : {
+
+    },
+    "Use letters, digits and underscores, starting with a letter." : {
 
     },
     "Use one spelling: “%s” or “%s”." : {
@@ -3485,6 +3637,9 @@
 
     },
     "Your edit addressed a comment: %lld open comments." : {
+
+    },
+    "Your own actions for Assistant > Diagram Actions. The instruction tells the assistant how to change the diagram, such as “Translate the labels to Dutch”." : {
 
     },
     "Your reason: %@" : {

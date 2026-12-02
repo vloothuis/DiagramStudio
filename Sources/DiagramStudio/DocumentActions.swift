@@ -44,6 +44,10 @@ struct DocumentActions {
     var export: @MainActor (DiagramExporter.Kind) -> Void
     /// Copies the diagram file, or the selected diagram, as an image.
     var copyDiagram: @MainActor () -> Void
+    /// The window's copy destination, and Edit > Copy for <destination>.
+    var copyDestination: CopyDestination = .github
+    var setCopyDestination: @MainActor (CopyDestination) -> Void = { _ in }
+    var copyForDestination: @MainActor () -> Void = {}
     var pageSetup: @MainActor () -> Void
     var print: @MainActor () -> Void
     var selectRenderer: @MainActor (String) -> Void
@@ -82,6 +86,10 @@ struct DocumentActions {
     var isSharingLiveView = false
     /// Shows the Share Live View sheet.
     var showLiveView: @MainActor () -> Void = {}
+    /// Whether `diagramstudio wait` waits for this document.
+    var isAgentWaiting = false
+    /// File > Done, Hand Back to Agent.
+    var handBack: @MainActor () -> Void = {}
 
     func canShare(_ item: DiagramShare.Item) -> Bool {
         switch item {
@@ -115,6 +123,11 @@ struct AssistantActions {
     /// Whether Review Document can open its sheet.
     var canReview = false
     var review: @MainActor () -> Void = {}
+    /// Whether Diagram Actions has a diagram to work on.
+    var canRunDiagramAction = false
+    /// The actions that the user wrote in Settings.
+    var customDiagramActions: [DiagramAction] = []
+    var runDiagramAction: @MainActor (DiagramAction) -> Void = { _ in }
 }
 
 private struct DocumentActionsKey: FocusedValueKey {

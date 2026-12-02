@@ -23,6 +23,7 @@ struct AssistantSheet: View {
         case .options(let proposal): AssistantOptionsView(proposal: proposal, cancel: session.dismissSheet) { session.use($0, of: proposal) }
         case .question(let question): AssistantQuestionView(question: question, cancel: session.dismissSheet) { session.answer($0) }
         case .hint(let hint): AssistantHintView(hint: hint) { session.dismissSheet() }
+        case .candidates(let proposal): AssistantCandidatesView(proposal: proposal, cancel: session.dismissSheet) { session.choose($0, of: proposal) }
         }
     }
 }
@@ -181,6 +182,51 @@ private struct AssistantDescribeView: View {
             }
         }
         .frame(minWidth: 520, idealWidth: 620)
+    }
+}
+
+/// Diagram actions: the candidates that render, as thumbnails. Choosing
+/// one replaces the diagram; Cancel and Esc change nothing.
+private struct AssistantCandidatesView: View {
+    let proposal: AssistantSession.CandidatesProposal
+    let cancel: () -> Void
+    let choose: (AssistantSession.CandidatesProposal.Candidate) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(proposal.action.title).font(.headline)
+            Text(proposal.isSelection ? String(localized: "Choose a version of the selected lines.") : String(localized: "Choose a version of the diagram."))
+                .font(.callout).foregroundStyle(.secondary)
+            if proposal.dropped > 0 {
+                Label(String(localized: "\(proposal.dropped) candidates did not render and are left out."), systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+            }
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(proposal.candidates) { candidate in
+                        VStack(alignment: .leading, spacing: 6) {
+                            SVGPreview(svg: candidate.svg, description: candidate.title, zoom: .constant(0), fitScale: .constant(1))
+                                .frame(width: 260, height: 220)
+                                .border(Color(nsColor: .separatorColor))
+                            Text(candidate.title)
+                                .font(.callout)
+                                .lineLimit(2)
+                                .frame(width: 260, alignment: .leading)
+                            Button("Use") { choose(candidate) }
+                                .accessibilityLabel(Text("Use “\(candidate.title)”"))
+                        }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityAction(named: Text("Use")) { choose(candidate) }
+                    }
+                }
+                .padding(.bottom, 4)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
+            }
+        }
+        .frame(minWidth: 560, idealWidth: 840)
     }
 }
 

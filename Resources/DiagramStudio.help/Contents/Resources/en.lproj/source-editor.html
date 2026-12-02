@@ -41,6 +41,14 @@
 <p>Click an element in the preview, such as a class, a participant, a state or a node. The source editor selects the line that defines it and scrolls to it. The preview keeps the focus, so the arrow keys still scroll the diagram.</p>
 <p>An arrow or a message selects its own line. A note, an action or a label selects the first line with its text. A click with <kbd>Command</kbd>, <kbd>Option</kbd>, <kbd>Control</kbd>, <kbd>Shift</kbd> or <kbd>Space</kbd> held, a drag and a click on empty space change nothing. An expanded preview does not show the source, so a click there changes nothing either.</p>
 
+<h2><a name="rename-element"></a>Rename an element</h2>
+<p>Double-click a class, a participant, a state or a node in the preview. A field shows its name. Type the new name and press <kbd>Return</kbd>, or press <kbd>Escape</kbd> to cancel. <b>Edit &gt; Undo Rename</b> undoes the whole rename.</p>
+<ul>
+<li>When the element has a label of its own, as in <code>A[Start]</code> or <code>class "Long Duck" as Duck</code>, the rename changes that label.</li>
+<li>Otherwise the rename changes every use of the name in the diagram. Comments, quoted text and the text of messages stay as they are. The new name can have letters, digits and underscores, and no other element may have it.</li>
+</ul>
+<p>Arrows, messages, notes and elements from included files cannot be renamed, so a double-click on them only selects their line. Diagrams in Markdown documents cannot be renamed this way yet.</p>
+
 <h2><a name="zoom"></a>Zoom the preview</h2>
 <p>The preview starts at Zoom to Fit, which shows the whole diagram.</p>
 <table>

@@ -68,6 +68,16 @@ if ! $appStore; then
   cp "$vale" "$app/Contents/Helpers/vale"
 fi
 
+# The diagramstudio tool for coding agents, and the skill that tells them how
+# to use it; see docs/agent-handoff-design.md. The App Store build runs in the
+# App Sandbox, which keeps the tool out of the app's socket, so it leaves both out.
+rm -rf "$app/Contents/Resources/Agent"
+if ! $appStore; then
+  mkdir -p "$app/Contents/Helpers"
+  cp $buildPath/$configuration/DiagramStudioCLI "$app/Contents/Helpers/diagramstudio"
+  cp -R Resources/Agent "$app/Contents/Resources/Agent"
+fi
+
 # The Quick Look extension, with the resources it uses: the Mermaid and
 # PlantUML renderers and the Markdown renderer. The app's notices cover it.
 appex="$app/Contents/PlugIns/DiagramStudioQuickLook.appex"
@@ -264,7 +274,7 @@ if [[ -z "$identity" ]]; then
   echo "No signing identity found; signing ad hoc. Shortcuts actions will not run." >&2
 fi
 /usr/bin/xattr -cr "$app"
-for helper in dot vale; do
+for helper in dot vale diagramstudio; do
   if [[ -f "$app/Contents/Helpers/$helper" ]]; then
     codesign --force --sign "$identity" "$app/Contents/Helpers/$helper"
   fi

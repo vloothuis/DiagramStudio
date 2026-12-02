@@ -59,11 +59,11 @@ final class DebugControlServer {
     /// the view registers again.
     static func register(_ hostWindow: WeakWindow, model: DiagramDocumentModel, previewZoom: @escaping @MainActor () -> CGFloat,
                          previewFitScale: @escaping @MainActor () -> CGFloat, setPreviewZoom: @escaping @MainActor (CGFloat) -> Void,
-                         expansion: DebugExpansion) {
+                         expansion: DebugExpansion, destination: DebugDestination? = nil) {
         windows.removeAll { $0.hostWindow == nil || $0.hostWindow === hostWindow }
         Milestones.noteWindow(model)
         windows.append(DebugWindowEntry(hostWindow: hostWindow, model: model, previewZoom: previewZoom, previewFitScale: previewFitScale,
-                                        setPreviewZoom: setPreviewZoom, expansion: expansion))
+                                        setPreviewZoom: setPreviewZoom, expansion: expansion, destination: destination))
     }
 
     private init(port: NWEndpoint.Port, portFile: String) throws {
@@ -326,6 +326,23 @@ final class DebugControlServer {
             let found = hits.compactMap(\.first).map { ["tag": $0.tag, "id": $0.id, "classes": $0.classes, "attributes": $0.attributes] as [String: Any] }
             return ["x": clickedX, "y": clickedY, "hits": found, "inspectedDiagram": model.focusedDiagramID ?? NSNull()]
         },
+        "rename-diagram-element": { arguments in
+            // Renames the element of a diagram file's preview that the CSS
+            // selector `element` finds to `name`, as the field of a
+            // double-click does, without the field.
+            let window = try targetWindow(arguments)
+            guard let model = entry(for: window)?.model else { throw DebugError("The window has no document.") }
+            guard let selector = arguments["element"] as? String, let name = arguments["name"] as? String else { throw DebugError("Give an element and a name.") }
+            let views = webViews(in: window)
+            guard let preview = views.first(where: { $0 is PreviewWebView }) else { throw DebugError("The window has no preview.") }
+            let svg = model.svg, source = model.source, renderer = model.selectedRenderer
+            guard let point = try await preview.callAsyncJavaScript(diagramLocateScript, arguments: ["svg": svg, "selector": selector], in: nil, contentWorld: DiagramHitTest.world) as? [String: Any],
+                  let x = point["x"] as? Double, let y = point["y"] as? Double else { throw DebugError("The diagram has no element \(selector).") }
+            let hits = await DiagramHitTest.hits(in: preview, svg: svg, x: x, y: y) ?? []
+            guard let target = DiagramRename.target(for: hits, source: source, renderer: renderer) else { return ["renamed": false, "target": NSNull()] }
+            let error = await DiagramRenamePopover.apply(target, to: name, source: source, renderer: renderer, editor: views.first { editorName($0) == "source" })
+            return ["renamed": error == nil, "target": target.currentName, "error": error ?? NSNull()]
+        },
         "open": { arguments in
             guard let path = arguments["path"] as? String else { throw DebugError("Give a path.") }
             let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
@@ -358,6 +375,14 @@ final class DebugControlServer {
                 try await Task.sleep(for: .milliseconds(20))
             }
             throw DebugError("No new document appeared.")
+        },
+        "hand-back": { arguments in
+            // File > Done, Hand Back to Agent, which needs a key window.
+            let window = try targetWindow(arguments)
+            guard let model = entry(for: window)?.model else { throw DebugError("The window has no document.") }
+            let waiting = AgentHandoffServer.shared.isWaiting(for: model)
+            if waiting { AgentHandoffServer.shared.handBack(model) }
+            return ["waiting": waiting]
         },
         "close": { arguments in
             let window = try targetWindow(arguments)
@@ -415,6 +440,46 @@ final class DebugControlServer {
             }
             return reply
         },
+        "agent-drafts": { arguments in
+            // Lists File > Agent Drafts; `archive` archives a path first.
+            if let path = arguments["archive"] as? String { AgentDrafts.shared.archive(path) }
+            return ["drafts": AgentDrafts.shared.drafts.map { ["path": $0.path, "archived": $0.archived] }]
+        },
+        "copy-for": { arguments in
+            // Sets the window's copy destination when `destination` is given,
+            // and with `pasteboard` copies for it as Edit > Copy for
+            // <destination> does, to that private pasteboard.
+            let window = try targetWindow(arguments)
+            guard let entry = entry(for: window), let model = entry.model, let destination = entry.destination else { throw DebugError("The window has no document.") }
+            if let name = arguments["destination"] as? String {
+                guard let chosen = CopyDestination(rawValue: name) else {
+                    throw DebugError("The destination must be one of \(CopyDestination.allCases.map(\.rawValue).joined(separator: ", ")).")
+                }
+                destination.set(chosen)
+            }
+            var reply: [String: Any] = ["destination": destination.get().rawValue]
+            guard let name = arguments["pasteboard"] as? String else { return reply }
+            let systemNames: [NSPasteboard.Name] = [.general, .find, .drag, .font, .ruler]
+            guard !name.isEmpty, !systemNames.map(\.rawValue).contains(name) else { throw DebugError("Use a pasteboard of your own, such as \"DiagramStudioDebug.copy\".") }
+            let pasteboard = NSPasteboard(name: NSPasteboard.Name(name))
+            pasteboard.clearContents()
+            do {
+                guard let content = await destination.content(destination.get()) else { throw CopyForDestinationError.nothingToCopy }
+                let item = try await CopyForDestination.item(for: content, destination: destination.get(), registry: model.registry)
+                pasteboard.writeObjects([item])
+            } catch {
+                reply["error"] = error.localizedDescription
+                return reply
+            }
+            let item = pasteboard.pasteboardItems?.first
+            reply["types"] = (item?.types ?? []).map(\.rawValue)
+            reply["string"] = item?.string(forType: .string) ?? NSNull()
+            reply["html"] = item?.string(forType: .html) ?? NSNull()
+            for (key, type) in [("png", NSPasteboard.PasteboardType.png), ("svg", DiagramClipboard.svgType)] {
+                if let data = item?.data(forType: type) { reply[key] = data.count }
+            }
+            return reply
+        },
         "share": { arguments in
             let items: [String: DiagramShare.Item] = ["document": .document, "documentPDF": .documentPDF, "documentWord": .documentWord,
                                                       "png": .diagramPNG, "pdf": .diagramPDF]
@@ -453,6 +518,47 @@ final class DebugControlServer {
             case .failed(let message): reply["result"] = "failed"; reply["message"] = message
             }
             return reply
+        },
+        "diagram-action": { arguments in
+            // Runs a diagram action of the Assistant menu, as the menu does,
+            // and waits until its sheet shows candidates or it fails.
+            // `action` is simplify, layout, alternatives or a custom name.
+            let window = try targetWindow(arguments)
+            guard let session = AssistantSession.session(for: window) else { throw DebugError("The window has no document.") }
+            let name = arguments["action"] as? String ?? ""
+            guard let action = (DiagramAction.builtIn + session.service.diagramActions).first(where: { $0.kind.rawValue == name || $0.name == name }) else {
+                throw DebugError("No action \(name). Give simplify, layout, alternatives or the name of a custom action.")
+            }
+            guard session.canRunDiagramAction else { throw DebugError("The window has no diagram for diagram actions.") }
+            session.failure = nil
+            session.runDiagramAction(action)
+            let started = Date(), deadline = started.addingTimeInterval(arguments["timeout"] as? Double ?? 300)
+            while Date() < deadline {
+                try await Task.sleep(for: .milliseconds(100))
+                if let failure = session.failure { return ["result": "failed", "message": failure.message] }
+                if case .candidates(let proposal)? = session.sheet {
+                    return ["result": "candidates", "dropped": proposal.dropped, "isSelection": proposal.isSelection,
+                            "candidates": proposal.candidates.map { ["title": $0.title, "source": $0.source, "svgLength": $0.svg.utf8.count] }]
+                }
+                if session.sheet == nil, Date().timeIntervalSince(started) > 2 { return ["result": "none"] }
+            }
+            throw DebugError("The action did not finish in time.")
+        },
+        "choose-diagram-candidate": { arguments in
+            // Chooses a candidate of the diagram action's sheet, as Use does,
+            // or with `cancel`, closes the sheet as Esc does.
+            let window = try targetWindow(arguments)
+            guard let session = AssistantSession.session(for: window) else { throw DebugError("The window has no document.") }
+            guard case .candidates(let proposal)? = session.sheet else { throw DebugError("No candidates show.") }
+            if arguments["cancel"] as? Bool == true {
+                session.dismissSheet()
+                return ["cancelled": true]
+            }
+            let index = arguments["index"] as? Int ?? 0
+            guard proposal.candidates.indices.contains(index) else { throw DebugError("No candidate \(index).") }
+            session.choose(proposal.candidates[index], of: proposal)
+            try await Task.sleep(for: .milliseconds(300))
+            return ["chosen": proposal.candidates[index].title, "failure": session.failure?.message ?? NSNull()]
         },
         "stop-script": { arguments in
             // Stop in the progress sheet.
@@ -1655,6 +1761,14 @@ private struct DebugWindowEntry {
     let previewFitScale: @MainActor () -> CGFloat
     let setPreviewZoom: @MainActor (CGFloat) -> Void
     let expansion: DebugExpansion
+    let destination: DebugDestination?
+}
+
+/// The copy destination of a window and what Copy for <destination> copies.
+struct DebugDestination {
+    let get: @MainActor () -> CopyDestination
+    let set: @MainActor (CopyDestination) -> Void
+    let content: @MainActor (CopyDestination) async -> CopyForDestinationContent?
 }
 
 /// The expanded diagram of a window; see `DiagramExpansion`. `expanded` is

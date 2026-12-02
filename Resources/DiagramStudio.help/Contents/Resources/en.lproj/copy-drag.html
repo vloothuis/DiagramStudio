@@ -29,6 +29,16 @@
 </ul>
 <p>The status bar confirms the copy, or tells you why it failed.</p>
 
+<h2><a name="copy-for"></a>Copy for GitHub, Slack or Confluence</h2>
+<p>Each document has a copy destination. Pick it in the menu at the right of the status bar, or in <span class="menu">Edit &gt; Copy Destination</span>. The app remembers it for each file. A <code>copy: slack</code> line in the YAML front matter of a Markdown or Mermaid file sets it for that file. Then choose <span class="menu">Edit &gt; Copy for GitHub</span> (<kbd>⇧⌘C</kbd>). The name of the item follows the destination.</p>
+<ul>
+<li><span class="menu">GitHub</span>: Markdown text. Mermaid diagrams stay as source, because GitHub draws them. GitHub does not draw PlantUML, so each PlantUML diagram becomes a note with its source in a folded block. To show the image, copy it for PNG Image and paste it in GitHub.</li>
+<li><span class="menu">Slack</span>: a PNG of a diagram file. For a Markdown document, formatted text with the diagrams as images, and the Markdown as plain text. Slack may leave out the images.</li>
+<li><span class="menu">Confluence</span>: formatted text with the diagrams as PNG images.</li>
+<li><span class="menu">PNG Image</span> and <span class="menu">SVG</span>: the image of the diagram file, or of the selected diagram in a Markdown document.</li>
+</ul>
+<p>In a Markdown document, the copy holds the selected text, or the whole document when nothing is selected. When the destination is GitHub, a badge marks each diagram that GitHub does not draw. Nothing is uploaded.</p>
+
 <h2><a name="drag"></a>Drag a diagram</h2>
 <p>Drag the preview of a diagram file, or a diagram in a Markdown document, to another app. Finder and Mail get a PNG file. The file has the name of the diagram file or the title of the diagram. A diagram without a title gets the name of the document and its number, such as "Notes Diagram 2".</p>
 

@@ -27,6 +27,8 @@ struct AssistantSettings: View {
             Divider()
             AssistantWritingSettings(service: service)
             Divider()
+            AssistantDiagramActionSettings(service: service)
+            Divider()
             AssistantActivityList(service: service)
         }
         .settingsPane()
@@ -274,6 +276,43 @@ private struct AssistantWritingSettings: View {
             Text("The Assistant checker finds unclear references, unexplained terms and claims without support. It sends only the paragraphs that changed.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// The user's own diagram actions: a name for the menu and an instruction
+/// for the assistant.
+private struct AssistantDiagramActionSettings: View {
+    @ObservedObject var service: AssistantService
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Diagram actions").font(.headline)
+            Text("Your own actions for Assistant > Diagram Actions. The instruction tells the assistant how to change the diagram, such as “Translate the labels to Dutch”.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach($service.customDiagramActions) { $action in
+                HStack(alignment: .top) {
+                    TextField("Name", text: $action.name)
+                        .frame(width: 140)
+                        .accessibilityLabel(Text("Action name"))
+                    TextField("Instruction", text: $action.instruction, axis: .vertical)
+                        .lineLimit(1...4)
+                        .accessibilityLabel(Text("Instruction for \(action.name)"))
+                    Button {
+                        service.customDiagramActions.removeAll { $0.id == action.id }
+                    } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .help(Text("Remove Action"))
+                    .accessibilityLabel(Text("Remove \(action.name)"))
+                }
+            }
+            Button("Add Action") {
+                service.customDiagramActions.append(CustomDiagramAction(name: "", instruction: ""))
+            }
+            .disabled(service.customDiagramActions.count >= CustomDiagramAction.maxCount)
         }
     }
 }

@@ -119,6 +119,23 @@ private struct CopyDiagramButton: View {
     }
 }
 
+/// Edit > Copy for <destination> (⇧⌘C) and Edit > Copy Destination, the
+/// window's destination. See `CopyDestination`.
+private struct CopyForDestinationButtons: View {
+    @FocusedValue(\.documentActions) private var actions
+
+    var body: some View {
+        let destination = actions?.copyDestination ?? .github
+        Button(destination.copyTitle, systemImage: destination.symbol) { actions?.copyForDestination() }
+            .keyboardShortcut("c", modifiers: [.command, .shift])
+            .disabled(actions == nil)
+        Picker("Copy Destination", selection: Binding(get: { destination }, set: { actions?.setCopyDestination($0) })) {
+            ForEach(CopyDestination.allCases) { Text($0.title).tag($0) }
+        }
+        .disabled(actions == nil)
+    }
+}
+
 /// File > Page Setup and Print for the active document window. Page Setup
 /// needs a document window; Print also needs something to print.
 private struct PrintButtons: View {
@@ -185,6 +202,18 @@ private struct LiveViewButton: View {
     }
 }
 
+/// File > Done, Hand Back to Agent gives the document's text to the agent
+/// that waits for it with `diagramstudio wait`. See AgentHandoffServer.
+private struct HandBackButton: View {
+    @FocusedValue(\.documentActions) private var actions
+
+    var body: some View {
+        Button("Done, Hand Back to Agent", systemImage: "arrowshape.turn.up.backward") { actions?.handBack() }
+            .keyboardShortcut(.return, modifiers: [.command, .shift])
+            .disabled(actions?.isAgentWaiting != true)
+    }
+}
+
 /// Diagram > Return to Markdown Document closes the inspector of the active
 /// window. ⌥⌘I is the shortcut that hides the inspector in Apple's apps.
 private struct ReturnToDocumentButton: View {
@@ -222,6 +251,18 @@ private struct AssistantMenu: View {
             .disabled(!assistant.canDescribe)
         Button("Diagram from Selection\u{2026}") { assistant.describeDiagram(true) }
             .disabled(!assistant.canWrite)
+        Menu("Diagram Actions") {
+            ForEach(DiagramAction.builtIn) { action in
+                Button(action.title + "\u{2026}") { assistant.runDiagramAction(action) }
+            }
+            if !assistant.customDiagramActions.isEmpty {
+                Divider()
+                ForEach(assistant.customDiagramActions) { action in
+                    Button(action.title + "\u{2026}") { assistant.runDiagramAction(action) }
+                }
+            }
+        }
+        .disabled(!assistant.canRunDiagramAction)
         Divider()
         Button("Suggest Words\u{2026}", systemImage: "character.book.closed") { assistant.suggestWords() }
             .keyboardShortcut("w", modifiers: [.command, .control])
@@ -267,6 +308,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
         // Lets scripts drive a debug build; see DebugControlServer.
         DebugControlServer.startIfRequested()
+        #endif
+        // The socket of the diagramstudio tool; see AgentHandoffServer.
+        #if !APP_STORE
+        AgentHandoffServer.shared.start()
         #endif
         // Only when the user turned on "Check for style updates weekly".
         ValePackageStore.shared.checkWeeklyIfDue()
@@ -324,8 +369,10 @@ struct DiagramStudioApp: App {
                 NewMarkdownDocumentButton()
                 NewMermaidDiagramButton()
             }
+            CommandGroup(after: .saveItem) { AgentDraftsMenu() }
             CommandGroup(after: .pasteboard) {
                 CopyDiagramButton()
+                CopyForDestinationButtons()
                 Divider()
                 AddCommentButton()
             }
@@ -348,6 +395,8 @@ struct DiagramStudioApp: App {
                 ExportMenu()
                 ShareMenu()
                 if LiveView.isAvailable { LiveViewButton() }
+                Divider()
+                HandBackButton()
             }
             CommandMenu("Diagram") {
                 RendererMenu()
