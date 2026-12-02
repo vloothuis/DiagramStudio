@@ -43,3 +43,49 @@ test('leaves out front matter', () => {
   // A rule and a heading after the start are not front matter.
   assert.equal(documentHTML('Text\n\n---\na: 1\n---\n'), '<p>Text</p>\n<hr>\n<h2>a: 1</h2>')
 })
+
+test('marks the text of comments and numbers them', () => {
+  const markdown = 'Some **bold** text here.\n\nNext paragraph.'
+  const from = markdown.indexOf('bold'), to = markdown.indexOf(' here')
+  const html = documentHTML(markdown, { comments: [{ number: 1, from, to }] })
+  assert.equal(html, '<p>Some <strong><span id="comment-ref-1"></span><mark class="comment">bold</mark></strong><mark class="comment"> text</mark><sup class="comment-ref"><a href="#comment-1">1</a></sup> here.</p>\n<p>Next paragraph.</p>')
+})
+
+test('marks a comment across paragraphs and overlapping comments', () => {
+  const markdown = 'One two.\n\nThree four.'
+  const html = documentHTML(markdown, { comments: [{ number: 1, from: 4, to: 15 }, { number: 2, from: 10, to: 15 }] })
+  assert.match(html, /<p>One <span id="comment-ref-1"><\/span><mark class="comment">two.<\/mark><\/p>/)
+  assert.match(html, /<span id="comment-ref-2"><\/span><mark class="comment">Three<\/mark><sup class="comment-ref"><a href="#comment-1">1<\/a><\/sup><sup class="comment-ref"><a href="#comment-2">2<\/a><\/sup> four.<\/p>/)
+})
+
+test('puts the number after a link and marks atomic nodes whole', () => {
+  const markdown = 'See [the docs](https://x.test) and `a < b` now.'
+  const link = documentHTML(markdown, { comments: [{ number: 1, from: 9, to: 13 }] })
+  assert.match(link, /<a href="https:\/\/x.test">the <span id="comment-ref-1"><\/span><mark class="comment">docs<\/mark><\/a><sup class="comment-ref">/)
+  const code = documentHTML(markdown, { comments: [{ number: 1, from: markdown.indexOf('<'), to: markdown.indexOf('<') + 1 }] })
+  assert.match(code, /<code><span id="comment-ref-1"><\/span><mark class="comment">a &#x3C; b<\/mark><\/code><sup/)
+})
+
+test('gives a comment that marks nothing its number at the next text', () => {
+  const markdown = 'Intro\n\nDIAGRAM-1\n\nAfter'
+  const at = markdown.indexOf('DIAGRAM-1')
+  const html = documentHTML(markdown, { diagrams: { 'DIAGRAM-1': '<svg></svg>' }, comments: [{ number: 1, from: at, to: at + 3 }] })
+  assert.match(html, /<p><sup class="comment-ref"><a href="#comment-1">1<\/a><\/sup>After<\/p>/)
+})
+
+test('marks many comments on many text nodes quickly and without copies of their numbers', () => {
+  // 10,000 text nodes: code spans with plain words between them. The parser
+  // itself slows down on far more inline markup in one paragraph.
+  const markdown = Array.from({ length: 5000 }, (_, index) => `\`w${index}\` x`).join(' ')
+  const comments = Array.from({ length: 500 }, (_, index) => ({ number: index + 1, from: index * 10, to: markdown.length - index * 10 }))
+  let started = Date.now()
+  documentHTML(markdown)
+  const parse = Date.now() - started
+  started = Date.now()
+  const html = documentHTML(markdown, { comments })
+  assert.ok(Date.now() - started < parse + 2000)
+  assert.equal(html.match(/id="comment-ref-/g).length, 500)
+  assert.equal(html.match(/<sup class="comment-ref">/g).length, 500)
+  // One mark per text node and comment edge, whatever the number of comments on it.
+  assert.ok(html.length < markdown.length * 12)
+})

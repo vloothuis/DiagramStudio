@@ -38,9 +38,13 @@ struct DocumentExporter {
     static let diagramDPI = 192
     var registry = RendererRegistry()
 
-    func export(markdown: String, baseDirectory: URL?, format: Format, to destination: URL) async throws {
+    /// `comments` become Word comments by `author`; see WordComments. Only
+    /// Word export takes them.
+    func export(markdown: String, baseDirectory: URL?, format: Format, to destination: URL,
+                comments: [DocumentComment] = [], author: String = "") async throws {
         guard Self.isIncluded, PandocEngine.isBundled else { throw DocumentExportError.pandocMissing }
-        let document = await MarkdownDiagramParser().replacingDiagrams(in: markdown) { block in
+        let located = format == .docx ? ExportComment.prepare(comments, in: markdown) : []
+        let (document, map) = await MarkdownDiagramParser().replacingDiagramsMapped(in: markdown) { block in
             do {
                 guard let renderer = registry.renderer(for: block.renderer) else { throw RendererError.renderFailed(String(localized: "The \(block.renderer) renderer is not available.")) }
                 let png = try await renderer.renderPNG(block.code, folder: baseDirectory)
@@ -59,11 +63,22 @@ struct DocumentExporter {
         let engine = await PandocEngine.shared
         let output = "output.\(format.rawValue)"
         do {
-            let tree = try await Self.pandocTree(of: document, engine: engine)
-            let checked = try Self.applying(ExportImagePolicy(baseDirectory: baseDirectory), toPandocJSON: Data(tree.stdout.utf8))
-            let (json, files) = try Self.extractingImages(fromPandocJSON: checked)
+            let tree = try await Self.pandocTree(of: document, engine: engine, positions: !located.isEmpty)
+            var json = Data(tree.result.stdout.utf8)
+            if !located.isEmpty {
+                // pandoc read the text without its front matter when it left that out.
+                let shift = (document as NSString).length - (tree.input as NSString).length
+                let moved = ExportComment.moved(located, by: map).map { comment in
+                    var comment = comment
+                    comment.range = comment.range.flatMap { $0.location >= shift ? NSRange(location: $0.location - shift, length: $0.length) : nil }
+                    return comment
+                }
+                json = try WordComments.apply(moved, toPandocJSON: json, source: tree.input, author: author)
+            }
+            let checked = try Self.applying(ExportImagePolicy(baseDirectory: baseDirectory), toPandocJSON: json)
+            let (extracted, files) = try Self.extractingImages(fromPandocJSON: checked)
             let result = try await engine.convert(["from": "json", "to": format.rawValue, "output-file": output],
-                                                  input: String(decoding: json, as: UTF8.self), files: files)
+                                                  input: String(decoding: extracted, as: UTF8.self), files: files)
             guard let data = result.output else { throw DocumentExportError.pandocFailed(result.stderr) }
             try data.write(to: destination, options: .atomic)
         } catch let error as RendererError {
@@ -71,20 +86,27 @@ struct DocumentExporter {
         }
     }
 
-    /// pandoc's syntax tree of the Markdown. pandoc reads YAML front matter
-    /// as the document's metadata, so its title becomes the document's
-    /// title. It cannot read TOML front matter, which is left out, nor YAML
-    /// that is not valid; that front matter is left out when pandoc fails.
+    /// pandoc reads CommonMark with GFM, as the editor and the HTML export
+    /// do. With `positions` it also wraps each piece of text in a span with
+    /// its source position, for WordComments.
+    static func reader(positions: Bool) -> String { positions ? WordComments.reader : "commonmark_x" }
+
+    /// pandoc's syntax tree of the Markdown, and the text that pandoc read.
+    /// pandoc reads YAML front matter as the document's metadata, so its
+    /// title becomes the document's title. It cannot read TOML front
+    /// matter, which is left out, nor YAML that is not valid; that front
+    /// matter is left out when pandoc fails.
     @MainActor
-    static func pandocTree(of markdown: String, engine: PandocEngine) async throws -> PandocEngine.Result {
+    static func pandocTree(of markdown: String, engine: PandocEngine, positions: Bool = false) async throws -> (result: PandocEngine.Result, input: String) {
+        let options = ["from": reader(positions: positions), "to": "json"]
         let frontMatter = MarkdownFrontMatter(markdown)
         let body = MarkdownFrontMatter.body(of: markdown)
-        if frontMatter?.kind == .toml { return try await engine.convert(["from": "markdown", "to": "json"], input: body) }
+        if frontMatter?.kind == .toml { return (try await engine.convert(options, input: body), body) }
         do {
-            return try await engine.convert(["from": "markdown", "to": "json"], input: markdown)
+            return (try await engine.convert(options, input: markdown), markdown)
         } catch let error as RendererError where frontMatter != nil && error.localizedDescription.contains("YAML") {
-            guard let tree = try? await engine.convert(["from": "markdown", "to": "json"], input: body) else { throw error }
-            return tree
+            guard let tree = try? await engine.convert(options, input: body) else { throw error }
+            return (tree, body)
         }
     }
 

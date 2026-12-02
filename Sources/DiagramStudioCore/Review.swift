@@ -372,15 +372,21 @@ package enum ReviewAnchoring {
     /// the search runs over its text only. Returns the anchor for the
     /// whole text, or nil when the section does not have the quote.
     package static func anchor(quote: String, in section: ReviewOutline.Section?, of text: String) -> Anchor? {
+        let scope = section?.range ?? NSRange(location: 0, length: (text as NSString).length)
+        return anchor(quote: quote, in: scope, headingContext: section?.title ?? "", of: text)?.anchor
+    }
+
+    /// Finds a quote in a range of the text, and searches that range only.
+    /// Returns the anchor for the whole text and the range it found.
+    package static func anchor(quote: String, in scope: NSRange, headingContext: String, of text: String) -> (anchor: Anchor, range: NSRange)? {
         let quote = quote.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !quote.isEmpty else { return nil }
-        let whole = NSRange(location: 0, length: (text as NSString).length)
-        let scope = section?.range ?? whole
+        guard !quote.isEmpty, NSMaxRange(scope) <= (text as NSString).length else { return nil }
         let part = (text as NSString).substring(with: scope)
-        let result = Anchor(quote: quote, headingContext: section?.title ?? "").resolve(in: part)
+        let result = Anchor(quote: quote, headingContext: headingContext).resolve(in: part)
         guard let found = result.utf16Range else { return nil }
-        let range = (scope.location + found.lowerBound)..<(scope.location + found.upperBound)
-        return try? Anchor(document: text, utf16Range: range)
+        let range = NSRange(location: scope.location + found.lowerBound, length: found.count)
+        guard let anchor = try? Anchor(document: text, utf16Range: range.location..<NSMaxRange(range)) else { return nil }
+        return (anchor, range)
     }
 
     /// Where a comment is now.

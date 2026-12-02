@@ -304,6 +304,9 @@
     "%lld sentences" : {
 
     },
+    "%lld stored comments were too large and are not shown." : {
+
+    },
     "%lld suggested edits" : {
 
     },
@@ -456,6 +459,12 @@
 
     },
     "Add Action" : {
+
+    },
+    "Add Comment" : {
+
+    },
+    "Add Comment…" : {
 
     },
     "Add Link" : {
@@ -612,6 +621,12 @@
 
     },
     "At most %lld times" : {
+
+    },
+    "Author of the comments" : {
+
+    },
+    "Author:" : {
 
     },
     "Available. Dutch is not supported on this Mac." : {
@@ -821,7 +836,19 @@
     "Column" : {
 
     },
+    "Comment" : {
+
+    },
+    "Comment added." : {
+
+    },
     "Comments" : {
+
+    },
+    "Comments are kept on this Mac, not in the document. Moving the document loses them." : {
+
+    },
+    "Comments are kept when the document is saved." : {
 
     },
     "Components" : {
@@ -1006,6 +1033,12 @@
     "Delete" : {
 
     },
+    "Delete All" : {
+
+    },
+    "Delete All…" : {
+
+    },
     "Delete Column" : {
 
     },
@@ -1019,6 +1052,9 @@
 
     },
     "Delete Table" : {
+
+    },
+    "Delete all comments of this document?" : {
 
     },
     "Delete the profile %@?" : {
@@ -1269,6 +1305,9 @@
         }
       }
     },
+    "Edit Comment" : {
+
+    },
     "Edit Rule…" : {
 
     },
@@ -1276,6 +1315,9 @@
 
     },
     "Editor text size:" : {
+
+    },
+    "Edit…" : {
 
     },
     "English" : {
@@ -1617,6 +1659,9 @@
 
     },
     "In the Document" : {
+
+    },
+    "Include comments (%lld)" : {
 
     },
     "Included" : {
@@ -1989,6 +2034,9 @@
 
     },
     "No Agent Drafts" : {
+
+    },
+    "No Comments" : {
 
     },
     "No Findings" : {
@@ -2456,6 +2504,9 @@
     "Replace with “%@”" : {
 
     },
+    "Resolve" : {
+
+    },
     "Resolved" : {
 
     },
@@ -2615,6 +2666,12 @@
 
     },
     "Select a word or a few words in a paragraph first." : {
+
+    },
+    "Select some text to comment on." : {
+
+    },
+    "Select text and choose Edit > Add Comment." : {
 
     },
     "Select the text that describes the diagram first." : {
@@ -2829,6 +2886,12 @@
     "Text Style" : {
 
     },
+    "Text deleted" : {
+
+    },
+    "Text not found" : {
+
+    },
     "Text style" : {
 
     },
@@ -2947,6 +3010,9 @@
     "The colours, fonts and shapes of PlantUML and Mermaid diagrams. A diagram's own settings still apply." : {
 
     },
+    "The comments could not be saved. %@" : {
+
+    },
     "The copy of %@ goes into a new style of yours." : {
 
     },
@@ -3032,6 +3098,9 @@
 
     },
     "The editor did not give the text." : {
+
+    },
+    "The editor is not ready for comments." : {
 
     },
     "The editor is not ready. Try again in a moment." : {
@@ -3215,6 +3284,12 @@
     "The script’s output is not UTF-8 text." : {
 
     },
+    "The selected text could not be found in the Markdown, so it cannot have a comment." : {
+
+    },
+    "The selected text is longer than %lld characters. Select less text to comment on it." : {
+
+    },
     "The selection has no PlantUML or Mermaid diagram." : {
 
     },
@@ -3222,6 +3297,9 @@
 
     },
     "The server sent the download to an address without https://, so it was stopped." : {
+
+    },
+    "The stored comments could not be read. A copy is kept with the extension .broken." : {
 
     },
     "The style already has a rule named “%@”." : {
@@ -3264,6 +3342,9 @@
     "This build of Diagram Studio has no Vale, so the sample is not checked." : {
 
     },
+    "This cannot be undone." : {
+
+    },
     "This copy of Diagram Studio cannot export Word and OpenDocument files." : {
 
     },
@@ -3277,6 +3358,9 @@
 
     },
     "This diagram uses other files, which Quick Look cannot read. Open it in Diagram Studio to render it." : {
+
+    },
+    "This document has the most comments it can have." : {
 
     },
     "This is a starter. Duplicate it to change it." : {

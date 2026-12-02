@@ -72,11 +72,20 @@ package struct MarkdownDiagramParser {
     /// The Markdown with each diagram block, fences included, replaced by
     /// the text that `replacement` returns for it.
     package func replacingDiagrams(in markdown: String, with replacement: (MarkdownDiagramBlock) async -> String) async -> String {
+        await replacingDiagramsMapped(in: markdown, with: replacement).text
+    }
+
+    /// The Markdown with each diagram block replaced, and the map of the
+    /// replacements, which moves offsets of `markdown` into the result.
+    package func replacingDiagramsMapped(in markdown: String, with replacement: (MarkdownDiagramBlock) async -> String) async -> (text: String, map: OffsetMap) {
         var document = markdown as NSString
+        var edits: [OffsetMap.Edit] = []
         // Replace from the end so the ranges of earlier blocks stay valid.
         for block in parse(markdown).reversed() {
-            document = document.replacingCharacters(in: block.blockRange, with: await replacement(block)) as NSString
+            let text = await replacement(block)
+            document = document.replacingCharacters(in: block.blockRange, with: text) as NSString
+            edits.insert(OffsetMap.Edit(range: block.blockRange, length: (text as NSString).length), at: 0)
         }
-        return document as String
+        return (document as String, OffsetMap(edits: edits))
     }
 }

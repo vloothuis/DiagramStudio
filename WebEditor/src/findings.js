@@ -14,7 +14,8 @@ import { StateEffect, StateField } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType } from '@codemirror/view'
 
 // 'review' marks the quotes of review comments; see ReviewSession.swift.
-export const severities = ['error', 'warning', 'note', 'review']
+// 'comment' marks the text of the writer's comments; see CommentSession.swift.
+export const severities = ['error', 'warning', 'note', 'review', 'comment']
 const severityOf = value => severities.includes(value) ? value : 'warning'
 
 // What the hover shows: the message and the checker's name.
