@@ -87,7 +87,7 @@ package enum CommentAnchoring {
     /// The anchor of a range of `text`, in UTF-16 offsets. Nil for an empty
     /// range and for a quote longer than `DocumentComments.maxQuoteLength`.
     package static func anchor(text: String, range: NSRange) -> Anchor? {
-        guard range.length > 0, NSMaxRange(range) <= (text as NSString).length,
+        guard range.location >= 0, range.length > 0, NSMaxRange(range) <= (text as NSString).length,
               (text as NSString).substring(with: range).count <= DocumentComments.maxQuoteLength,
               var anchor = try? Anchor(document: text, utf16Range: range.location..<NSMaxRange(range)) else { return nil }
         return trimmed(anchor: &anchor)
@@ -352,7 +352,11 @@ package enum CommentStore {
 
     package static func load(_ url: URL) -> Loaded {
         guard FileManager.default.fileExists(atPath: url.path) else { return .missing }
-        guard let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int,
+        // attributesOfItem does not follow a symbolic link; accept only a
+        // regular file, so the size checked is the size read.
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              let size = attributes[.size] as? Int,
               size <= DocumentComments.maxFileSize else { return .broken }
         guard let data = try? Data(contentsOf: url) else { return .missing }
         let decoder = JSONDecoder()

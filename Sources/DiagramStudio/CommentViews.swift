@@ -9,6 +9,14 @@ struct CommentsPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let problem = session.loadProblem {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                Divider()
+            }
             if session.comments.comments.isEmpty {
                 ContentUnavailableView("No Comments", systemImage: "text.bubble",
                                        description: Text("Select text and choose Edit > Add Comment."))

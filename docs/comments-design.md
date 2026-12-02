@@ -48,7 +48,7 @@ Comments do not go in the project folder. They are personal notes, and a project
 
 The file holds the document's path, and each comment's id, dates, text, status, the heading of its section and its anchor in textanchor's JSON. The anchor holds the quote, about 50 bytes of text on each side and the heading before it. textanchor would also keep the sentence around a short quote; the app leaves it out, because resolving does not use it and it can be a whole paragraph.
 
-Reading a file enforces the limits: a file over 32 MB, or one that does not decode, is broken. A comment whose text, quote, context or heading is over its limit is left out, and so are comments after the 500th. Before the next write the app keeps the file as it was, with the extension `.broken`.
+Reading a file enforces the limits: a file over 32 MB, one that is not a regular file (such as a symbolic link), or one that does not decode, is broken. The Comments tab says so, and says how many comments were left out. A comment whose text, quote, context or heading is over its limit is left out, and so are comments after the 500th. Before the next write the app keeps the file as it was, with the extension `.broken`.
 
 ### Retention
 
@@ -115,12 +115,12 @@ OpenDocument export does not include comments in this version.
 | Threat | Mitigation |
 |---|---|
 | Notes reach a Git repository. | Comments are stored in Application Support, not in the project folder. |
-| Notes reach the recipient of an export by mistake. | Include comments is off by default and shows only when there are open comments. Resolved comments are never exported. Share, Quick Look, Copy as HTML, printing and Shortcuts never include comments. |
+| Notes reach the recipient of an export by mistake. | Include comments is off until the writer ticks it; the app then remembers the choice for later exports. The check box shows only when there are open comments. Resolved comments are never exported. Share, Quick Look, Copy as HTML, printing and Shortcuts never include comments. |
 | A Word export identifies the writer. | Word comments carry an author and a date. The writer sets the author in the save panel. |
 | A comment's text injects HTML or script in the HTML export. | The comment text and the quote are escaped. The page's Content Security Policy blocks scripts and every resource that is not embedded, as before. |
 | A comment's text or the document injects structure in Word. | Comment text becomes pandoc `Str`, `Space` and `LineBreak` nodes, never Markdown or raw OpenXML. Comment spans in the document are removed, so they cannot collide with the app's ids. |
 | A hostile document makes anchoring or export slow. | A document has at most 500 comments. A comment's text has at most 10,000 characters, and its quote at most 1,000. Anchoring, the highlights' lines and columns, and export run off the main thread. Finding the stored contexts is one pass over the text. textanchor gets 2 seconds in all each time the comments are resolved, and no quote whose longest word occurs more than 100 times. The Word export converts pandoc's positions with a table per line and places each comment by binary search; the HTML export marks comments in one pass with a binary search per comment. The test `largestInputExportsInBoundedTime` exports 500 comments of the longest text and quote on a 1 MB line. |
-| A stored comments file is malformed or too large. | A file over 32 MB is not read. One that does not decode counts as broken and gives no comments. Comments over the limits are left out. Before the app writes over such a file, it keeps a copy next to it with the extension `.broken`. |
+| A stored comments file is malformed or too large. | A file over 32 MB, or one that is not a regular file, is not read. The Comments tab tells the writer. One that does not decode counts as broken and gives no comments. Comments over the limits are left out. Before the app writes over such a file, it keeps a copy next to it with the extension `.broken`. |
 | Two windows lose each other's comments. | Each write reads the file again and merges by id. |
 | Notes outlive a deleted document. | Deleting the last comment, or Delete All, removes the file. At launch the app removes files of documents that are gone, and files that it cannot check and that were not used for 180 days; see Retention. |
 | A symbolic link redirects the comments file. | The file is in the app's own Application Support folder, which the app creates. It is written atomically. The cleanup removes only regular files in that folder, and only files named `.json` or `.broken`. |

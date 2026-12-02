@@ -420,4 +420,36 @@ struct CommentsTests {
         }
         return object["c"].map(flatten) ?? []
     }
+
+    @Test func rejectsRangesOutsideTheText() {
+        let text = "Some text here."
+        #expect(CommentAnchoring.anchor(text: text, range: NSRange(location: -3, length: 5)) == nil)
+        if case .notFound = CommentSession.anchor(.range(NSRange(location: -3, length: 5)), in: text) {} else { Issue.record("anchored") }
+        if case .notFound = CommentSession.anchor(.range(NSRange(location: 10, length: 50)), in: text) {} else { Issue.record("anchored") }
+    }
+
+    @Test func readsOnlyRegularFiles() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let target = folder.appendingPathComponent("target.json")
+        try Data(#"{"comments":[]}"#.utf8).write(to: target)
+        let link = folder.appendingPathComponent("c.json")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        #expect(CommentStore.load(link) == .broken)
+    }
+
+    @Test func exportsKeepSeparatorsAndMarkupAsText() throws {
+        let text = "a\u{2028}b\u{85}c `x` *y* $(rm) <w:p/> --> ]]>\nnext"
+        let nodes = WordComments.inlines(text)
+        let types = Set(nodes.compactMap { ($0 as? [String: Any])?["t"] as? String })
+        #expect(types.isSubset(of: ["Str", "Space", "LineBreak"]))
+        let words = nodes.compactMap { ($0 as? [String: Any])?["c"] as? String }
+        #expect(words.joined(separator: " ").replacingOccurrences(of: "next", with: "") .contains("a\u{2028}b\u{85}c"))
+        let json = try JSONSerialization.data(withJSONObject: nodes)
+        #expect(try JSONSerialization.jsonObject(with: json) as? NSArray == nodes as NSArray)
+        let html = ExportComment.htmlSection([ExportComment(number: 1, range: nil, quote: "q\u{2028}<i>", text: text, date: Date())], title: "C", notFound: "N")
+        #expect(!html.contains("<w:p/>") && !html.contains("<i>") && !html.contains("-->"))
+        #expect(html.contains("&lt;w:p/&gt;"))
+    }
 }

@@ -42,6 +42,9 @@ final class CommentSession: ObservableObject {
     @Published var failure: String?
     /// The file that keeps the comments, or nil for a document without a file.
     @Published private(set) var file: URL?
+    /// Why stored comments are missing: the file is broken, or some
+    /// comments were over the limits. Nil when all were read.
+    @Published private(set) var loadProblem: String?
 
     /// Comments deleted in this window, so a merge does not bring them back.
     private var deleted: Set<UUID> = []
@@ -64,12 +67,20 @@ final class CommentSession: ObservableObject {
         loadedURL = url
         file = url.map { CommentStore.file(for: $0, folder: folder) }
         deleted = []
-        if let file, case .loaded(let stored, _) = CommentStore.load(file) {
+        loadProblem = nil
+        switch file.map(CommentStore.load) {
+        case .loaded(let stored, let dropped):
             comments = stored
+            if dropped > 0 {
+                loadProblem = String(localized: "\(dropped) stored comments were too large and are not shown.")
+            }
             // Opening the document keeps its comments from expiring; see
             // CommentStore.retention.
-            CommentStore.touch(file)
-        } else {
+            if let file { CommentStore.touch(file) }
+        case .broken:
+            comments = DocumentComments()
+            loadProblem = String(localized: "The stored comments could not be read. A copy is kept with the extension .broken.")
+        case .missing, nil:
             comments = DocumentComments()
         }
         if !carried.comments.isEmpty {
@@ -155,7 +166,7 @@ final class CommentSession: ObservableObject {
         let found: (anchor: Anchor, range: NSRange)?
         switch selection {
         case .range(let range):
-            guard NSMaxRange(range) <= (text as NSString).length else { return .notFound }
+            guard range.location >= 0, range.length >= 0, NSMaxRange(range) <= (text as NSString).length else { return .notFound }
             if (text as NSString).substring(with: range).count > DocumentComments.maxQuoteLength { return .tooLong }
             found = CommentAnchoring.anchor(text: text, range: range).map { ($0, range) }
         case let .quote(quote, near):
