@@ -162,12 +162,13 @@ public enum Handoff {
         unlink(url.path)
         let socket = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard socket >= 0 else { throw Failure("Cannot make a socket.") } // Not localised
-        let mask = umask(0o177)
+        // The umask is process-wide, so changing it here would race with other
+        // threads that make files. The folder's mode 0700 already keeps others
+        // out while the socket briefly has the default mode.
         let result = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(socket, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
-        umask(mask)
-        guard result == 0, Darwin.listen(socket, 16) == 0 else {
+        guard result == 0, chmod(url.path, 0o600) == 0, Darwin.listen(socket, 16) == 0 else {
             close(socket)
             throw Failure("Cannot listen on \(url.path).") // Not localised
         }

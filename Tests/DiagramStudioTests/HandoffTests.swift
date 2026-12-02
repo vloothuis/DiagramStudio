@@ -51,6 +51,16 @@ struct HandoffTests {
         #expect(throws: Handoff.Failure.self) { try Handoff.prepareFolder(folder) }
     }
 
+    @Test func onlyTheUserCanUseTheSocket() throws {
+        let folder = URL(fileURLWithPath: "/tmp/dsm-\(getpid())-\(UUID().uuidString.prefix(4))")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("m.sock")
+        let listener = try Handoff.listen(at: url)
+        defer { close(listener) }
+        var info = stat()
+        #expect(lstat(url.path, &info) == 0 && info.st_mode & 0o777 == 0o600)
+    }
+
     @Test func codesRequestsAsLinesOfJSON() throws {
         let request = Handoff.Request(command: .wait, path: "/tmp/a.md")
         let data = try Handoff.encode(request)
