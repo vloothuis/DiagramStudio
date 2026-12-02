@@ -10,7 +10,7 @@ Comments differ from review comments (`review-design.md`). A reviewer is a langu
 
 ## What the writer does
 
-- **Edit > Add Comment…** (`⇧⌘K`, as in Pages) with text selected opens a sheet. The sheet shows the selected text and a field for the comment. Add saves it. Without a selection of text the command is not available.
+- **Edit > Add Comment…** (`⇧⌘K`, as in Pages) with text selected opens a sheet. The sheet shows the selected text and a field for the comment. Add saves it. The command is always available. Without a selection of text it shows the alert "Select some text to comment on." A selection of more than 1,000 characters gets an alert that asks for less text.
 - The editor highlights the text of each open comment. The pointer over a highlight shows the comment.
 - The **Comments** tab of the inspector lists the comments in document order. Each row shows the quoted text, the comment and the date. A click selects the quoted text in the editor. Each row has Edit, Resolve (or Reopen) and Delete, also as VoiceOver actions. **Delete All** removes every comment of the document.
 - A resolved comment stays in the list, dimmed, and has no highlight. It is not exported.
@@ -28,11 +28,17 @@ The editor's selection is in the document that Milkdown shows. `findings.js` map
 
 - The start is the Markdown offset of the first selected character. The end is the offset of the last selected character plus 1, so a selection that ends a link does not take in `](url)`.
 - A selection of a node (an image, a diagram, a rule) or of table cells is refused.
-- The words of the selected text must equal the words of the Markdown range without markup. When they do not, the app looks for the selected text in its paragraph instead (`ReviewAnchoring.anchor(quote:in:of:)`). When that fails too, the command says it cannot add the comment.
+- Every selected character must have a Markdown offset in the map: the number of mapped characters must equal the number of selected characters (`markdownRange` in `comments.js`). The words themselves are not compared. When a character has no offset, the editor sends the selected text and the Markdown range of the selection's blocks. The app then looks for the selected text only in the paragraph of the Markdown around that range, up to blank lines (`CommentAnchoring.anchor(quote:near:text:)`), so the same words elsewhere do not get the comment. When that fails too, the command says it cannot add the comment.
 
 The source editor's selection is already in Markdown.
 
-After an edit, and when a document opens, the app resolves every anchor again, off the main thread, after a short pause in typing, with one `AnchorDocument`. Comments are not kept in their section: a renamed heading does not make them outdated. A comment stores its section's heading for display only.
+Add Comment makes the anchor off the main thread. After an edit, and when a document opens, the app resolves every anchor again, off the main thread, after a short pause in typing; a newer edit cancels that work. It also works out the lines and columns of the highlights there, in one pass over the text.
+
+Resolving is bounded (`CommentAnchoring.locate`):
+
+1. One pass over the text finds the stored context of every comment: the quote with the text around it (`ContextSearch`). A context that is in the text once gives the comment's place.
+2. Other comments go to textanchor, with one `AnchorDocument`, which also finds edited passages. textanchor scores every place of a quote, so a quote whose longest word occurs more than 100 times does not go to it. textanchor gets 2 seconds in all each time the comments are resolved; after that, the remaining comments are not looked for.
+3. A comment that step 2 skips takes the first place of its context, if there is one. Otherwise it is outdated. Comments are not kept in their section: a renamed heading does not make them outdated. A comment stores its section's heading for display only.
 
 ## Storage
 
@@ -40,7 +46,19 @@ Comments go in the app's Application Support folder, in `Comments`, as one JSON 
 
 Comments do not go in the project folder. They are personal notes, and a project folder is often in Git.
 
-The file holds each comment's id, dates, text, status, the heading of its section and its anchor in textanchor's JSON. The anchor holds the quote and about 50 characters of text around it.
+The file holds the document's path, and each comment's id, dates, text, status, the heading of its section and its anchor in textanchor's JSON. The anchor holds the quote, about 50 bytes of text on each side and the heading before it. textanchor would also keep the sentence around a short quote; the app leaves it out, because resolving does not use it and it can be a whole paragraph.
+
+Reading a file enforces the limits: a file over 32 MB, or one that does not decode, is broken. A comment whose text, quote, context or heading is over its limit is left out, and so are comments after the 500th. Before the next write the app keeps the file as it was, with the extension `.broken`.
+
+### Retention
+
+At launch, off the main thread, the app removes comment files (`CommentStore.removeOrphans`):
+
+- A file whose document is gone: the document's folder is there, but the document is not. A renamed or moved document counts as gone, as its comments were lost already.
+- A file that was not used for 180 days, when the app cannot tell whether its document is there: its folder is not there either, as for a disk that is not connected, or the file does not name its document, as files of the first version do not. Opening the document with its comments counts as use.
+- A `.broken` copy that is older than 180 days.
+
+A file whose document is there is kept. Deleting the last comment of a document, or Delete All, removes its file at once.
 
 Two windows can show one document. Before each write the app reads the file again and merges by id: the window's own changes win, comments that another window added stay, and comments that this window deleted stay deleted.
 
@@ -63,7 +81,7 @@ The exports replace each diagram's code block with an image first. The app recor
 - When they are equal, the renderer splits the node at the comment's edges and wraps the covered part in `<mark class="comment">`.
 - When they differ, as for escapes, entities, inline code, continuation lines of quotes and lists, and code blocks, the node is atomic: a comment that touches it marks the whole node.
 
-Every mark holds text only, so a range can cross emphasis, links and paragraphs. The first mark of a comment has the id `comment-ref-N`. After the last mark comes the number, `<sup><a href="#comment-N">N</a></sup>`. When the last mark is inside a link, the number comes after the link.
+Every mark holds text only, so a range can cross emphasis, links and paragraphs. A comment covers its first and last text node in part and the nodes between them whole; the renderer finds them by binary search, so many comments on a long text stay fast. A mark does not list its comments, so its size does not grow with their number. The first mark of a comment has the id `comment-ref-N`. After the last mark comes the number, `<sup><a href="#comment-N">N</a></sup>`. When the last mark is inside a link, the number comes after the link.
 
 The page ends with a **Comments** section: a numbered list with each comment's quote, text and a link back. A comment with no place is listed with the note "Text not found".
 
@@ -79,8 +97,8 @@ An export with comments adds `+sourcepos`. pandoc then wraps each piece of text 
 
 The app then:
 
-1. Finds, for each comment, the first and the last piece of text that it covers. A piece is a word, so a comment snaps to whole words.
-2. Puts the `comment-start` span before the first piece and the `comment-end` span after the last. A comment that covers no piece, as one in a code block, becomes a comment of no length before the next piece in the same block, or after the last piece before it.
+1. Finds, for each comment, the first and the last piece of text that it covers, by binary search over the pieces in the order of their offsets. A piece is a word, so a comment snaps to whole words. pandoc's columns become UTF-16 offsets through a table per line, made once, so long lines stay fast.
+2. Puts the `comment-start` span before the first piece and the `comment-end` span after the last. A comment that covers no piece, as one on a space or in a code block, becomes a comment of no length before the next piece in the same block, or after the last piece before it. The block of a piece is the innermost block that pandoc gives a position: a wrapper div, a heading, a code block, a table or a figure.
 3. Leaves footnotes out: a range is clamped to the body text, because Word cannot cross from a footnote to the body.
 4. Removes every `wrapper` span and div and every `data-pos` attribute, and removes comment spans that the document itself contains.
 
@@ -101,13 +119,26 @@ OpenDocument export does not include comments in this version.
 | A Word export identifies the writer. | Word comments carry an author and a date. The writer sets the author in the save panel. |
 | A comment's text injects HTML or script in the HTML export. | The comment text and the quote are escaped. The page's Content Security Policy blocks scripts and every resource that is not embedded, as before. |
 | A comment's text or the document injects structure in Word. | Comment text becomes pandoc `Str`, `Space` and `LineBreak` nodes, never Markdown or raw OpenXML. Comment spans in the document are removed, so they cannot collide with the app's ids. |
-| A hostile document makes anchoring or export slow. | Anchoring runs off the main thread. A document has at most 500 comments, of at most 10,000 characters each. |
-| A stored comments file is malformed. | It decodes as no comments. Before the app writes over it, it keeps a copy next to it with the extension `.broken`. |
+| A hostile document makes anchoring or export slow. | A document has at most 500 comments. A comment's text has at most 10,000 characters, and its quote at most 1,000. Anchoring, the highlights' lines and columns, and export run off the main thread. Finding the stored contexts is one pass over the text. textanchor gets 2 seconds in all each time the comments are resolved, and no quote whose longest word occurs more than 100 times. The Word export converts pandoc's positions with a table per line and places each comment by binary search; the HTML export marks comments in one pass with a binary search per comment. The test `largestInputExportsInBoundedTime` exports 500 comments of the longest text and quote on a 1 MB line. |
+| A stored comments file is malformed or too large. | A file over 32 MB is not read. One that does not decode counts as broken and gives no comments. Comments over the limits are left out. Before the app writes over such a file, it keeps a copy next to it with the extension `.broken`. |
 | Two windows lose each other's comments. | Each write reads the file again and merges by id. |
-| Notes outlive a deleted document. | Delete All removes a document's notes and their file. Cleaning up files of documents that are gone is an open question. |
-| A symbolic link redirects the comments file. | The file is in the app's own Application Support folder, which the app creates. It is written atomically. |
+| Notes outlive a deleted document. | Deleting the last comment, or Delete All, removes the file. At launch the app removes files of documents that are gone, and files that it cannot check and that were not used for 180 days; see Retention. |
+| A symbolic link redirects the comments file. | The file is in the app's own Application Support folder, which the app creates. It is written atomically. The cleanup removes only regular files in that folder, and only files named `.json` or `.broken`. |
 
-The export of comments sends nothing over the network. pandoc runs in its WebAssembly sandbox with no file or network access, as before.
+**Inputs and outputs.** Comments enter and leave the app by these paths only:
+
+- In: the editor's selection and its Markdown (`commentSelection`), the sheet's text, the comments file in Application Support, and the document's Markdown that anchors resolve in.
+- Out: the comments file and its `.broken` copy, the editor's highlights and their tooltips (`setFindings`), the Comments tab, and the HTML, PDF and Word exports when Include comments is on. The HTML export also passes the comments' ranges to `document-html.js` in JavaScriptCore, and the Word export passes the comment spans to pandoc.
+
+The export of comments sends nothing over the network. pandoc runs in its WebAssembly sandbox with no file or network access, as before. Comments never go to a language model.
+
+**Residual risks.**
+
+- One textanchor resolve can take longer than the 2-second budget on a very large document, as the budget is checked between comments. It runs off the main thread, and a newer edit cancels the rest.
+- A comment that the budget or the limit of 100 places skips is shown as outdated, or at the first place of its context, until a later resolve finds it.
+- The comments file is read and written on the main thread when a document opens or a comment changes. The 32 MB limit bounds that work.
+- JavaScriptCore renders a very long text slowly with or without comments: about 1 second per 100 KB in a debug test run. Comments add little to that.
+- The cleanup cannot tell a document on a disk that is not connected from a deleted one when the disk's folder is gone; such files expire after 180 days without use.
 
 ## Design review
 
@@ -130,13 +161,13 @@ Alternatives considered:
 ## Known limits
 
 - The native Buttermilk editor, which is behind a flag, shows no highlights and has no Add Comment yet.
-- A move of the document loses its comments.
+- A move of the document loses its comments, and the cleanup at the next launch removes them.
 
 ## Code layout
 
-- `DiagramStudioCore/DocumentComments.swift`: the comment type, locating, the store, and the offset map past diagrams.
+- `DiagramStudioCore/DocumentComments.swift`: the comment type and its limits, locating (`CommentAnchoring`, `ContextSearch`), the store and its cleanup, and the offset map past diagrams.
 - `DiagramStudioCore/WordComments.swift`: the comment spans in pandoc's JSON.
-- `DiagramStudio/CommentSession.swift`: one per window; adds, edits and locates comments, and highlights them.
+- `DiagramStudio/CommentSession.swift`: one per window; adds, edits and locates comments, and highlights them. `AppDelegate` starts the cleanup at launch.
 - `DiagramStudio/CommentViews.swift`: the Comments tab and the sheet.
 - `WebEditor/src/comments.js`: the Markdown range of the selection.
 - `WebEditor/src/document-html.js`: the marks in the HTML export.
@@ -146,4 +177,4 @@ Alternatives considered:
 1. Should comments travel with the document, in a TextBundle, in the project folder by choice, or by an extended attribute?
 2. Should a comment have replies?
 3. Should OpenDocument export have comments too?
-4. Should the app remove comment files of documents that are gone?
+4. Should the retention period of 180 days be a setting?

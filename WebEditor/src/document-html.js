@@ -75,7 +75,9 @@ function image(node, target) {
 // text nodes, such as escapes, inline code and code blocks, are atomic: a
 // comment that touches one marks all of it. A comment that marks no text
 // gets its number before the next text, or after the last. A number that
-// would land in a link or in code goes after it. See docs/comments-design.md.
+// would land in a link or in code goes after it. The work is linear in the
+// tree and the comments, plus a binary search per comment, so many
+// comments on a long text stay fast. See docs/comments-design.md.
 export function markComments(root, markdown, comments) {
   const pieces = []
   const walk = (node, inherited, link) => {
@@ -94,26 +96,54 @@ export function markComments(root, markdown, comments) {
   walk(root, null, null)
   if (!pieces.length) return
 
-  // The part of each piece that each comment covers, in the piece's value.
-  const covers = pieces.map(() => [])
-  const last = new Map()
-  for (const comment of comments) {
-    const { from, to } = comment
-    pieces.forEach((piece, index) => {
-      if (!(piece.start < to && piece.end > from)) return
-      const range = piece.exact ? [Math.max(from, piece.start) - piece.start, Math.min(to, piece.end) - piece.start] : [0, piece.node.value.length]
-      if (range[1] <= range[0]) return
-      covers[index].push({ comment, range })
-      last.set(comment, index)
-    })
+  // The pieces by their offset, which is the tree's order, and the furthest
+  // end so far in that order.
+  const order = pieces.map((_, index) => index).sort((a, b) => pieces[a].start - pieces[b].start || a - b)
+  const reach = []
+  for (const index of order) reach.push(Math.max(reach.at(-1) ?? -Infinity, pieces[index].end))
+  // The first position in `order` from which `test` holds.
+  const first = (test) => {
+    let low = 0, high = order.length
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (test(middle)) high = middle; else low = middle + 1
+    }
+    return low
   }
+
+  // A comment covers its first and last piece in part, given as a range of
+  // the piece's value, and the pieces between them whole. `whole` counts
+  // the comments that cover a piece whole, as differences along `order`.
+  const parts = pieces.map(() => [])
+  const whole = new Array(order.length + 1).fill(0)
+  const firstPiece = new Map(), lastPiece = new Map()
+  const part = (comment, index) => {
+    const piece = pieces[index], { from, to } = comment
+    const range = piece.exact ? [Math.max(from, piece.start) - piece.start, Math.min(to, piece.end) - piece.start] : [0, piece.node.value.length]
+    if (range[1] > range[0]) parts[index].push({ comment, range })
+  }
+  for (const comment of comments) {
+    const low = first(k => reach[k] > comment.from)
+    const high = first(k => pieces[order[k]].start >= comment.to)
+    if (low >= high) continue
+    part(comment, order[low])
+    if (high - 1 > low) part(comment, order[high - 1])
+    if (high - 1 > low + 1) { whole[low + 1] += 1; whole[high - 1] -= 1 }
+    firstPiece.set(comment, order[low])
+    lastPiece.set(comment, order[high - 1])
+  }
+  const covered = new Array(pieces.length).fill(0)
+  let depth = 0
+  order.forEach((index, k) => { depth += whole[k]; covered[index] = depth })
+
   // Numbers of comments that mark nothing, by the piece that they go before.
   const before = new Map()
   for (const comment of comments) {
-    if (last.has(comment)) continue
-    let index = pieces.findIndex(piece => piece.start >= comment.from)
-    const after = index < 0
-    if (after) index = pieces.length - 1
+    if (lastPiece.has(comment) && parts[lastPiece.get(comment)].some(cover => cover.comment === comment)) continue
+    lastPiece.delete(comment)
+    const k = first(k => pieces[order[k]].start >= comment.from)
+    const after = k >= order.length
+    const index = after ? order.at(-1) : order[k]
     const list = before.get(index) ?? { before: [], after: [] }
     list[after ? 'after' : 'before'].push(comment)
     before.set(index, list)
@@ -121,36 +151,33 @@ export function markComments(root, markdown, comments) {
 
   const replaced = new Map()
   const afterLink = new Map()
-  const started = new Set()
   pieces.forEach((piece, index) => {
-    const nodes = []
     const point = before.get(index)
+    if (!covered[index] && !parts[index].length && !point) return
+    const nodes = []
     point?.before.forEach(comment => nodes.push(reference(comment)))
     const value = piece.node.value
     const edges = new Set([0, value.length])
-    for (const { range } of covers[index]) { edges.add(range[0]); edges.add(range[1]) }
+    for (const { range } of parts[index]) { edges.add(range[0]); edges.add(range[1]) }
     const sorted = [...edges].sort((a, b) => a - b)
-    const ending = []
     for (let i = 0; i + 1 < sorted.length; i += 1) {
       const [a, b] = [sorted[i], sorted[i + 1]]
       const text = { type: 'text', value: value.slice(a, b) }
-      const inside = covers[index].filter(({ range }) => range[0] <= a && range[1] >= b).map(cover => cover.comment)
-      if (!inside.length) { nodes.push(text); continue }
-      for (const comment of inside) {
-        if (started.has(comment)) continue
-        started.add(comment)
-        nodes.push({ type: 'element', tagName: 'span', properties: { id: `comment-ref-${comment.number}` }, children: [] })
+      const inside = parts[index].filter(({ range }) => range[0] <= a && range[1] >= b)
+      if (!covered[index] && !inside.length) { nodes.push(text); continue }
+      for (const { comment, range } of inside) {
+        if (firstPiece.get(comment) === index && range[0] === a) {
+          nodes.push({ type: 'element', tagName: 'span', properties: { id: `comment-ref-${comment.number}` }, children: [] })
+        }
       }
-      nodes.push({ type: 'element', tagName: 'mark', properties: { className: ['comment'], dataComments: inside.map(c => c.number).join(' ') }, children: [text] })
-      for (const comment of inside) {
-        if (last.get(comment) === index && covers[index].find(cover => cover.comment === comment).range[1] === b) ending.push(comment)
-      }
+      nodes.push({ type: 'element', tagName: 'mark', properties: { className: ['comment'] }, children: [text] })
+      const ending = inside.filter(({ comment, range }) => lastPiece.get(comment) === index && range[1] === b).map(cover => reference(cover.comment))
       if (piece.link) {
         const list = afterLink.get(piece.link) ?? []
-        ending.splice(0).forEach(comment => list.push(reference(comment)))
+        list.push(...ending)
         afterLink.set(piece.link, list)
       } else {
-        ending.splice(0).forEach(comment => nodes.push(reference(comment)))
+        nodes.push(...ending)
       }
     }
     point?.after.forEach(comment => nodes.push(reference(comment)))

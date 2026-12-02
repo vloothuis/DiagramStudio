@@ -33,6 +33,10 @@ final class CommentSession: ObservableObject {
     @Published private(set) var comments = DocumentComments()
     /// Where each comment's text is now; a comment without one is outdated.
     @Published private(set) var locations: [UUID: NSRange] = [:]
+    /// The lines and columns of `locations` in the editor's text of
+    /// `revision`, for the highlights.
+    private var positions: [UUID: CommentAnchoring.LineColumns] = [:]
+    private var revision = -1
     @Published var draft: Draft?
     /// Why Add Comment could not add one, for an alert.
     @Published var failure: String?
@@ -60,8 +64,11 @@ final class CommentSession: ObservableObject {
         loadedURL = url
         file = url.map { CommentStore.file(for: $0, folder: folder) }
         deleted = []
-        if let file, case .loaded(let stored) = CommentStore.load(file) {
+        if let file, case .loaded(let stored, _) = CommentStore.load(file) {
             comments = stored
+            // Opening the document keeps its comments from expiring; see
+            // CommentStore.retention.
+            CommentStore.touch(file)
         } else {
             comments = DocumentComments()
         }
@@ -90,6 +97,7 @@ final class CommentSession: ObservableObject {
     // MARK: Adding and editing
 
     /// Edit > Add Comment: opens the sheet for the editor's selection.
+    /// Anchoring reads the whole document, so it runs off the main thread.
     func beginAdd() {
         guard comments.comments.count < DocumentComments.maxCount else {
             failure = String(localized: "This document has the most comments it can have.")
@@ -106,21 +114,56 @@ final class CommentSession: ObservableObject {
                 failure = String(localized: "Select some text to comment on.")
                 return
             }
-            let anchor: Anchor?
-            if let from = value["from"] as? Int, let to = value["to"] as? Int {
-                anchor = CommentAnchoring.anchor(text: text, range: NSRange(location: from, length: to - from))
-            } else if let quote = value["quote"] as? String {
-                anchor = CommentAnchoring.anchor(quote: quote, text: text)
+            let selection: Selection
+            if let from = value["from"] as? Int, let to = value["to"] as? Int, to > from {
+                selection = .range(NSRange(location: from, length: to - from))
+            } else if let quote = value["quote"] as? String, let scope = value["scope"] as? [String: Any],
+                      let from = scope["from"] as? Int, let to = scope["to"] as? Int, to >= from {
+                selection = .quote(quote, near: NSRange(location: from, length: to - from))
             } else {
-                anchor = nil
-            }
-            guard let anchor else {
                 failure = String(localized: "The selected text could not be found in the Markdown, so it cannot have a comment.")
                 return
             }
-            let offset = CommentAnchoring.locate([DocumentComment(text: "", heading: "", anchor: anchor)], in: text).values.first?.location ?? 0
-            draft = Draft(quote: anchor.quote, text: "", anchor: anchor, heading: CommentAnchoring.heading(at: offset, in: text))
+            let result = await Task.detached(priority: .userInitiated) { Self.anchor(selection, in: text) }.value
+            switch result {
+            case .tooLong:
+                failure = String(localized: "The selected text is longer than \(DocumentComments.maxQuoteLength) characters. Select less text to comment on it.")
+            case .notFound:
+                failure = String(localized: "The selected text could not be found in the Markdown, so it cannot have a comment.")
+            case let .found(anchor, heading):
+                draft = Draft(quote: anchor.quote, text: "", anchor: anchor, heading: heading)
+            }
         }
+    }
+
+    enum Selection: Sendable {
+        /// A range of the editor's Markdown.
+        case range(NSRange)
+        /// Text that the editor could not place exactly, and the range of
+        /// the Markdown that its paragraph is in.
+        case quote(String, near: NSRange)
+    }
+
+    enum Anchored: Sendable {
+        case found(Anchor, heading: String)
+        case tooLong
+        case notFound
+    }
+
+    /// The anchor of a selection and the heading of its section.
+    nonisolated static func anchor(_ selection: Selection, in text: String) -> Anchored {
+        let found: (anchor: Anchor, range: NSRange)?
+        switch selection {
+        case .range(let range):
+            guard NSMaxRange(range) <= (text as NSString).length else { return .notFound }
+            if (text as NSString).substring(with: range).count > DocumentComments.maxQuoteLength { return .tooLong }
+            found = CommentAnchoring.anchor(text: text, range: range).map { ($0, range) }
+        case let .quote(quote, near):
+            if quote.count > DocumentComments.maxQuoteLength { return .tooLong }
+            found = CommentAnchoring.anchor(quote: quote, near: near, text: text)
+        }
+        guard let found else { return .notFound }
+        return .found(found.anchor, heading: CommentAnchoring.heading(at: found.range.location, in: text))
     }
 
     func edit(_ comment: DocumentComment) {
@@ -180,7 +223,7 @@ final class CommentSession: ObservableObject {
     }
 
     /// The text changed: the comments' places are resolved again after a
-    /// pause in typing, off the main thread.
+    /// pause in typing, off the main thread. A newer change cancels the work.
     func textChanged(after delay: Duration = .milliseconds(600)) {
         relocation?.cancel()
         relocation = Task {
@@ -188,26 +231,31 @@ final class CommentSession: ObservableObject {
             guard !Task.isCancelled, let snapshot = await checkerSession?.currentSnapshot() ?? model.map({ CheckerSnapshot(text: $0.source, revision: -1) }) else { return }
             let comments = comments.comments
             let text = snapshot.text
-            let locations = await Task.detached(priority: .utility) { CommentAnchoring.locate(comments, in: text) }.value
+            let work = Task.detached(priority: .utility) {
+                let locations = CommentAnchoring.locate(comments, in: text)
+                return (locations, CommentAnchoring.lineColumns(of: locations, in: text))
+            }
+            let (locations, positions) = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
             guard !Task.isCancelled else { return }
             self.locations = locations
-            await highlight(snapshot)
+            self.positions = positions
+            revision = snapshot.revision
+            await highlight()
         }
     }
 
-    /// Highlights the text of the open comments in the editor.
-    private func highlight(_ given: CheckerSnapshot? = nil) async {
+    /// Highlights the text of the open comments in the editor, at the
+    /// places found for the text of `revision`. An editor whose text
+    /// changed since ignores them until the next relocation.
+    private func highlight() async {
         guard let checker = checkerSession, let editor = checker.editor else { return }
-        let snapshot: CheckerSnapshot?
-        if let given, given.revision >= 0 { snapshot = given } else { snapshot = await checker.currentSnapshot() }
-        guard let snapshot else { return }
         var findings: [[String: Any]] = []
         for comment in comments.comments where !comment.isResolved {
-            guard let range = locations[comment.id], let position = ReviewAnchoring.lineColumns(of: range, in: snapshot.text) else { continue }
+            guard let position = positions[comment.id] else { continue }
             findings.append(["id": Self.findingID(comment.id), "line": position.line, "column": position.column,
                              "endLine": position.endLine, "endColumn": position.endColumn, "severity": "comment", "message": comment.text])
         }
-        let payload: [String: Any] = ["checker": Self.checkerID, "name": String(localized: "Comment"), "revision": snapshot.revision, "findings": findings]
+        let payload: [String: Any] = ["checker": Self.checkerID, "name": String(localized: "Comment"), "revision": revision, "findings": findings]
         _ = try? await editor.callAsyncJavaScript("return window.diagramStudio?.setFindings?.(payload) ?? null", arguments: ["payload": payload], contentWorld: .page)
     }
 
@@ -216,7 +264,7 @@ final class CommentSession: ObservableObject {
     private func save() {
         guard let file else { return }
         do {
-            comments = try CommentStore.save(comments, deleted: deleted, to: file)
+            comments = try CommentStore.save(comments, deleted: deleted, to: file, document: loadedURL)
         } catch {
             failure = String(localized: "The comments could not be saved. \(error.localizedDescription)")
         }

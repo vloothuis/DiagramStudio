@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { markdownRange } from '../src/comments.js'
+import { markdownRange, markdownSpan } from '../src/comments.js'
 
 // "See **bold** [link](u)": document positions 1.. for "See bold link".
 const text = 'See **bold** [link](u)'
@@ -26,4 +26,10 @@ test('spans markup inside the selection', () => {
 test('refuses a selection that the map does not cover', () => {
   assert.equal(markdownRange(map, 5, 9, 5), null)
   assert.equal(markdownRange(map, 40, 41, 1), null)
+})
+
+test('gives the Markdown span of the mapped characters', () => {
+  // Positions 1..14 hold "See bold link"; the span runs from "See" to "link".
+  assert.deepEqual(markdownSpan(map, 1, 14), { from: 0, to: 18, count: 13 })
+  assert.equal(markdownSpan(map, 40, 41), null)
 })

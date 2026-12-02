@@ -270,6 +270,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         // Only when the user turned on "Check for style updates weekly".
         ValePackageStore.shared.checkWeeklyIfDue()
+        // Comments of documents that are gone, and comments not used for
+        // the retention period; see CommentStore.removeOrphans.
+        Task.detached(priority: .background) { CommentStore.removeOrphans() }
         let launchDocuments = NSDocumentController.shared.documents.filter { $0.fileURL == nil }
         guard !launchDocuments.isEmpty else { return }
         let closeLaunchDocuments = {

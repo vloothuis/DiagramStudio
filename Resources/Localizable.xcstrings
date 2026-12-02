@@ -24,6 +24,7 @@
     "The comments could not be saved. %@": {},
     "The editor is not ready for comments.": {},
     "The selected text could not be found in the Markdown, so it cannot have a comment.": {},
+    "The selected text is longer than %lld characters. Select less text to comment on it.": {},
     "This cannot be undone.": {},
     "This document has the most comments it can have.": {},
     "# A heading for the sample\n\nWrite a few sentences here to see what the rule finds.": {},
