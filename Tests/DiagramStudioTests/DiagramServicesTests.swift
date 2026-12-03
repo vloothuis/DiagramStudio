@@ -70,7 +70,12 @@ struct DetectedDocumentTests {
 }
 
 /// Uses pasteboards of its own, never the general one.
+/// The tests run one at a time. givesUpWhenTheMainQueueCannotRun runs the
+/// main run loop from a block on the main queue for a second. A service call
+/// of another test that starts in that second also runs inside that block,
+/// so its render cannot run and it gives up too.
 @MainActor
+@Suite(.serialized)
 struct DiagramServicesTests {
     private let pasteboard = NSPasteboard(name: NSPasteboard.Name("DiagramStudioTests.\(UUID().uuidString)"))
     private let services: DiagramServices = {

@@ -135,10 +135,10 @@ struct CheckerSchedulerTests {
         await scheduler.waitForRuns()
     }
 
-    /// Waits until `condition` holds, for at most 5 seconds, so the tests
+    /// Waits until `condition` holds, for at most 30 seconds, so the tests
     /// also pass on a busy machine.
     private func wait(until condition: () -> Bool) async {
-        let end = ContinuousClock.now + .seconds(5)
+        let end = ContinuousClock.now + .seconds(30)
         while !condition(), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
     }
 

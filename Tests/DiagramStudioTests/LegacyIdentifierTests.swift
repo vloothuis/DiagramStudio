@@ -7,6 +7,7 @@ struct LegacyIdentifierTests {
     private let suite = "DiagramStudioTests-\(UUID().uuidString)"
     private let caches = FileManager.default.temporaryDirectory.appendingPathComponent("LegacyIdentifierTests-\(UUID().uuidString)", isDirectory: true)
 
+    // Recent macOS reports a removed persistent domain as empty, not nil.
     private func cleanUp(_ defaults: UserDefaults) {
         defaults.removePersistentDomain(forName: old)
         defaults.removePersistentDomain(forName: suite)
@@ -23,7 +24,7 @@ struct LegacyIdentifierTests {
         LegacyIdentifier.migrate(from: old, to: defaults, caches: caches)
 
         #expect(defaults.string(forKey: "pandocPath") == "/old/pandoc")
-        #expect(defaults.persistentDomain(forName: old) == nil)
+        #expect(defaults.persistentDomain(forName: old)?.isEmpty ?? true)
         #expect(!FileManager.default.fileExists(atPath: oldCache.path))
     }
 
@@ -36,6 +37,6 @@ struct LegacyIdentifierTests {
         LegacyIdentifier.migrate(from: old, to: defaults, caches: caches)
 
         #expect(defaults.string(forKey: "pandocPath") == "/new/pandoc")
-        #expect(defaults.persistentDomain(forName: old) == nil)
+        #expect(defaults.persistentDomain(forName: old)?.isEmpty ?? true)
     }
 }
