@@ -29,10 +29,10 @@ package enum SVGFontFallback {
 
         var stack: [String] {
             switch self {
-            case .sans: return ["system-ui", "-apple-system", "SF Pro Text", "Helvetica Neue", "Helvetica", "Arial"]
-            case .rounded: return ["ui-rounded", "SF Pro Rounded"] + Kind.sans.stack
-            case .monospace: return ["ui-monospace", "SF Mono", "Menlo", "Consolas", "DejaVu Sans Mono"]
-            case .serif: return ["ui-serif", "New York", "Georgia", "Times New Roman"]
+            case .sans: return ["system-ui", "-apple-system", "SF Pro Text", "Helvetica Neue", "Helvetica", "Arial"] // Not localised: font names
+            case .rounded: return ["ui-rounded", "SF Pro Rounded"] + Kind.sans.stack // Not localised: font names
+            case .monospace: return ["ui-monospace", "SF Mono", "Menlo", "Consolas", "DejaVu Sans Mono"] // Not localised: font names
+            case .serif: return ["ui-serif", "New York", "Georgia", "Times New Roman"] // Not localised: font names
             }
         }
 

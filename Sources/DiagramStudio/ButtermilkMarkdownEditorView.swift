@@ -289,12 +289,12 @@ struct ButtermilkMarkdownEditorView: NSViewRepresentable {
             let item = n["list_item"]!
             let keys: [String: Command] = [
                 "Mod-z": History.undo, "Shift-Mod-z": History.redo,
-                "Backspace": InputRules.undoInputRule,
+                "Backspace": InputRules.undoInputRule, // Not localised: a key name
                 "Mod-b": Commands.toggleMark(m["strong"]!),
                 "Mod-i": Commands.toggleMark(m["em"]!),
                 "Mod-e": Commands.toggleMark(m["code"]!),
-                "Enter": ListCommands.splitListItem(item),
-                "Tab": Commands.chain(GFMTableCommands.nextCell, ListCommands.sinkListItem(item)),
+                "Enter": ListCommands.splitListItem(item), // Not localised: a key name
+                "Tab": Commands.chain(GFMTableCommands.nextCell, ListCommands.sinkListItem(item)), // Not localised: a key name
                 "Shift-Tab": Commands.chain(GFMTableCommands.previousCell, ListCommands.liftListItem(item)),
             ]
             return [InputRules.plugin(rules), SmartQuotes.plugin(), TypingStyle.plugin(), History.plugin(),

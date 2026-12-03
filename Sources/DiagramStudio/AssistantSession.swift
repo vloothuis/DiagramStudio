@@ -788,7 +788,7 @@ final class AssistantSession: ObservableObject {
                 let text = AssistantReplies.plain(try await send(request, for: .ghostText, asks: asks))
                 guard !Task.isCancelled, !text.isEmpty else { return }
                 let shown = await call(editor, "return window.diagramStudio?.showGhostText?.(id, text) ?? false", ["id": id, "text": text]) as? Bool ?? false
-                if shown { AccessibilityAnnouncer.announce(String(localized: "Suggestion: \(text)"), about: "ghost text", in: window()) }
+                if shown { AccessibilityAnnouncer.announce(String(localized: "Suggestion: \(text)"), about: "ghost-text", in: window()) }
             } catch {
                 if asks, !Task.isCancelled { report(error, title: AssistantFeature.ghostText.title) }
             }

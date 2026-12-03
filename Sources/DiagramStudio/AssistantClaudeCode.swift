@@ -132,6 +132,10 @@ struct ClaudeCodeProvider: AssistantProvider {
         process.standardOutput = standardOutput
         process.standardError = standardError
         let box = ProcessBox(process)
+        // waitUntilExit on a dispatch thread can wait forever after the
+        // command ended, as seen under heavy load, so wait for the handler.
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Output, Error>) in
                 do {
@@ -158,7 +162,7 @@ struct ClaudeCodeProvider: AssistantProvider {
                     }
                     let outputData = standardOutput.fileHandleForReading.readDataToEndOfFile()
                     group.wait()
-                    process.waitUntilExit()
+                    exited.wait()
                     timer.cancel()
                     continuation.resume(returning: Output(status: process.terminationStatus, standardOutput: outputData,
                                                           standardError: errorData, timedOut: box.timedOut))

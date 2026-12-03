@@ -198,6 +198,10 @@ for path in arguments.dropFirst() {
     for literal in literals(in: source) where looksUserFacing(literal.text) {
         if literal.columns.contains(where: { known.contains(Location(line: literal.line, column: $0)) }) { continue }
         if developerCalls.contains(where: { literal.prefix.contains($0) }) { continue }
+        // A literal passed straight to String(localized:) is localised, also in
+        // code that this build leaves out, such as the Buttermilk editor
+        // without BUTTERMILK_PACKAGE, where the compiler does not list it.
+        if literal.prefix.range(of: #"String\(localized: ?$"#, options: .regularExpression) != nil { continue }
         // A comparison, or a value in a dictionary with string keys, such as
         // JSON, is code.
         if literal.prefix.range(of: #"(==|!=|": ?)\s*$"#, options: .regularExpression) != nil { continue }

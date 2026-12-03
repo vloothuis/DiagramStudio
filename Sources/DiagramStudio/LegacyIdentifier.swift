@@ -10,7 +10,7 @@ enum LegacyIdentifier {
     /// not moved; the app renders the diagrams again when needed.
     static func migrate(from identifier: String = oldIdentifier, to defaults: UserDefaults = .standard,
                         caches: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first) {
-        if let old = defaults.persistentDomain(forName: identifier) {
+        if let old = defaults.persistentDomain(forName: identifier), !old.isEmpty {
             if old.keys.allSatisfy({ defaults.object(forKey: $0) == nil }) {
                 for (key, value) in old { defaults.set(value, forKey: key) }
             }

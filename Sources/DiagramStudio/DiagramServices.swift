@@ -82,17 +82,21 @@ final class DiagramServices: NSObject {
     /// The renderers need the main run loop, so it keeps running meanwhile.
     /// AppKit calls service methods from the run loop, so the nested run loop
     /// also runs the main actor's tasks. Called from a block on the main
-    /// queue it cannot, so it then gives up after a second.
+    /// queue it cannot, so it then gives up after 20 turns of the run loop,
+    /// about a second. It counts turns, not time: a run loop that can run the
+    /// main queue runs it on each turn, also on a busy machine where a
+    /// second of time may not be enough for one turn.
     private func waitFor<T>(_ operation: @escaping @MainActor () async throws -> T) throws -> T {
         let box = ResultBox<T>()
         DispatchQueue.main.async { box.mainQueueRuns = true }
         let task = Task { @MainActor in
             do { box.result = .success(try await operation()) } catch { box.result = .failure(error) }
         }
-        let start = Date()
-        let deadline = start.addingTimeInterval(timeout)
-        while box.result == nil, Date() < deadline, box.mainQueueRuns || Date() < start.addingTimeInterval(1) {
+        let deadline = Date().addingTimeInterval(timeout)
+        var turns = 0
+        while box.result == nil, Date() < deadline, box.mainQueueRuns || turns < 20 {
             RunLoop.current.run(mode: .default, before: min(deadline, Date(timeIntervalSinceNow: 0.05)))
+            turns += 1
         }
         guard let result = box.result else {
             task.cancel()

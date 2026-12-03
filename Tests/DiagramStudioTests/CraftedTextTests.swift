@@ -40,8 +40,17 @@ struct CraftedTextTests {
         ]
     }
 
+    /// The processor time that `body` takes on this thread. Unlike the time
+    /// on the clock, it does not include the time that other work on a busy
+    /// machine, such as tests that run in parallel, keeps the thread waiting.
+    private static func measure(_ body: () -> Void) -> Duration {
+        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        body()
+        return .nanoseconds(Int64(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start))
+    }
+
     private static func expectFast(_ limit: Duration, _ name: String, _ body: () -> Void) {
-        let time = ContinuousClock().measure(body)
+        let time = measure(body)
         #expect(time < limit, "\(name) took \(time)")
     }
 
@@ -92,8 +101,8 @@ struct CraftedTextTests {
             var smallTime = Duration.seconds(1000), largeTime = Duration.seconds(1000)
             var fits = false
             for _ in 0..<3 where !fits {
-                smallTime = min(smallTime, ContinuousClock().measure { read(smallText) })
-                largeTime = min(largeTime, ContinuousClock().measure { read(largeText) })
+                smallTime = min(smallTime, measure { read(smallText) })
+                largeTime = min(largeTime, measure { read(largeText) })
                 fits = largeTime < noiseFloor || largeTime / max(smallTime, .microseconds(100)) <= growthLimit
             }
             #expect(fits, "\(what) of \(name) took \(largeTime) for \(4 * size) bytes and \(smallTime) for \(size) bytes")
