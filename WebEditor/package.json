@@ -29,7 +29,7 @@
     "@lezer/highlight": "^1.2.5",
     "@milkdown/crepe": "^7.22.3",
     "@plantuml/core": "1.2026.9",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "hast-util-to-html": "^9.0.5",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-frontmatter": "^2.0.1",
