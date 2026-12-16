@@ -42,7 +42,7 @@
     "prosemirror-search": "^1.1.1"
   },
   "devDependencies": {
-    "vite": "^8.3.4"
+    "vite": "^8.3.7"
   },
   "overrides": {
     "micromark-extension-math": {
