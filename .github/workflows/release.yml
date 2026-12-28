@@ -15,7 +15,7 @@ jobs:
   build:
     if: github.ref == 'refs/heads/develop'
     environment: release
-    runs-on: macos-26
+    runs-on: xcode-27
     strategy:
       fail-fast: false
       matrix:
