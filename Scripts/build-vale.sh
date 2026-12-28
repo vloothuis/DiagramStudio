@@ -19,11 +19,12 @@
 # Prints the path of the vale program.
 set -euo pipefail
 
+arch="${DIAGRAM_ARCH:-$(uname -m)}"
 version=3.25.1
-case "$(uname -m)" in
+case "$arch" in
   arm64) architecture=arm64; sha256=fbcaa68d9b9e229b9c8dc918f209e93572ce943039700b7e04a423ff12f684cd ;;
   x86_64) architecture=64-bit; sha256=e27097e84a812d45546de8d6a4ffa75538cab39c96f79b153b601240f8cefaf9 ;;
-  *) echo "No Vale release for $(uname -m)." >&2; exit 1 ;;
+  *) echo "No Vale release for $arch." >&2; exit 1 ;;
 esac
 archive="vale_${version}_macOS_${architecture}.tar.gz"
 url="https://github.com/vale-cli/vale/releases/download/v$version/$archive"
@@ -34,7 +35,7 @@ if [[ -z "${VALE_BUILD_DIR:-}" ]]; then
   VALE_BUILD_DIR="$(dirname "$common")/.ignored/vale-build"
 fi
 cache=$VALE_BUILD_DIR
-out="$cache/vale-$version-$(uname -m)"
+out="$cache/vale-$version-$arch"
 stamp="$version $sha256"
 
 if [[ -x "$out/vale" && -f "$out/stamp" && "$(cat "$out/stamp")" == "$stamp" ]]; then
@@ -71,10 +72,13 @@ rm -rf "$work"
 
 # Checks: the program is the pinned version and links only libraries of
 # macOS itself.
-reported=$("$out/vale" --version)
-if [[ "$reported" != "vale version $version" ]]; then
-  echo "The Vale program reports '$reported', expected version $version." >&2
-  exit 1
+lipo "$out/vale" -verify_arch "$arch"
+if [[ "$arch" == "$(uname -m)" ]]; then
+  reported=$("$out/vale" --version)
+  if [[ "$reported" != "vale version $version" ]]; then
+    echo "The Vale program reports '$reported', expected version $version." >&2
+    exit 1
+  fi
 fi
 if otool -L "$out/vale" | tail -n +2 | grep -v -E '^\s+(/usr/lib/|/System/Library/)'; then
   echo "The Vale program links libraries outside macOS." >&2

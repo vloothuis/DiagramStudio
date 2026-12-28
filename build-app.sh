@@ -8,6 +8,11 @@
 # and SwiftPM builds it in .build/app-store with the APP_STORE condition.
 set -euo pipefail
 cd "$(dirname "$0")"
+arch="${DIAGRAM_ARCH:-$(uname -m)}"
+case "$arch" in
+  arm64|x86_64) ;;
+  *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
+esac
 install=false
 configuration=release
 appStore=false
@@ -30,12 +35,12 @@ app="$app.app"
 buildPath=.build
 if $appStore; then
   buildPath=.build/app-store
-  swift build -c "$configuration" --scratch-path "$buildPath" -Xswiftc -DAPP_STORE
+  swift build --arch "$arch" -c "$configuration" --scratch-path "$buildPath" -Xswiftc -DAPP_STORE
 else
   # pandoc.wasm is not in git. The script takes it from the pinned
   # pandoc-wasm package and checks its digest.
   sh WebEditor/pandoc/wasm.sh Sources/DiagramStudioCore/Resources/Pandoc/pandoc.wasm
-  swift build -c "$configuration"
+  swift build --arch "$arch" -c "$configuration"
 fi
 mkdir -p "$app/Contents/MacOS"
 cp Resources/Info.plist "$app/Contents/Info.plist"
@@ -54,7 +59,7 @@ fi
 # Silicon and not in the App Store build. Scripts/build-graphviz.sh builds
 # it from pinned source once and keeps it in a shared cache folder.
 rm -rf "$app/Contents/Helpers"
-if ! $appStore && [[ "$(uname -m)" == arm64 ]]; then
+if ! $appStore && [[ "$arch" == arm64 ]]; then
   dot="$(Scripts/build-graphviz.sh)"
   mkdir -p "$app/Contents/Helpers"
   cp "$dot" "$app/Contents/Helpers/dot"
@@ -171,11 +176,11 @@ for table in Localizable InfoPlist ServicesMenu; do
 done
 xcrun xcstringstool compile "$catalogs/Localizable.xcstrings" --output-directory "$appex/Contents/Resources"
 
-# The one source of the version. The app and the extension get the same
-# version and build number. Raise the build number for each release.
+# The app and its extensions share the same
+# version and build number. GitHub Actions supplies the run number.
 # The About panel shows them as "Version 0.1.0 (1)".
 version="0.1.0"
-build="1"
+build="${DIAGRAM_BUILD:-1}"
 for plist in "$app/Contents/Info.plist" "$appex/Contents/Info.plist" "$spotlight/Contents/Info.plist" "$help/Contents/Info.plist"; do
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build" "$plist"
@@ -224,7 +229,7 @@ if ! xcrun --find appintentsmetadataprocessor >/dev/null 2>&1; then
 fi
 buildDirectory=Release
 [[ "$configuration" == debug ]] && buildDirectory=Debug
-objects="$buildPath/out/Intermediates.noindex/DiagramStudio.build/$buildDirectory/DiagramStudio-p.build/Objects-normal/$(uname -m)"
+objects="$buildPath/out/Intermediates.noindex/DiagramStudio.build/$buildDirectory/DiagramStudio-p.build/Objects-normal/$arch"
 sourceList="$objects/DiagramStudio.SwiftFileList"
 constantList="$(dirname "$iconset")/constvalues.txt"
 # A whole-module build writes one file; other builds write one per source file.
@@ -246,7 +251,7 @@ xcrun appintentsmetadataprocessor --output "$app/Contents/Resources" \
   --toolchain-dir "$(dirname "$(dirname "$(dirname "$(xcrun --find swiftc)")")")" \
   --module-name DiagramStudio --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" \
   --xcode-version "$(xcodebuild -version | awk '/Build version/ { print $3 }')" \
-  --platform-family macOS --deployment-target "$minimum" --target-triple "$(uname -m)-apple-macos$minimum" \
+  --platform-family macOS --deployment-target "$minimum" --target-triple "$arch-apple-macos$minimum" \
   --bundle-identifier "$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist")" \
   --binary-file "$app/Contents/MacOS/DiagramStudio" \
   --source-file-list "$sourceList" --swift-const-vals-list "$constantList" \

@@ -1,0 +1,77 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a GitHub release after verification
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency: release
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/develop'
+    environment: release
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    env:
+      DIAGRAM_ARCH: ${{ matrix.arch }}
+      DIAGRAM_BUILD: ${{ github.run_number }}
+      GRAPHVIZ_JOBS: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: SIGNING_IDENTITY=- ./build-app.sh
+      - name: Sign, notarize and verify
+        env:
+          CERTIFICATE_P12: ${{ secrets.CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: Scripts/ci-release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg-${{ matrix.arch }}
+          if-no-files-found: error
+          path: dist/DiagramStudio-*.dmg*
+
+  publish:
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          pattern: dmg-*
+          merge-multiple: true
+      - name: Verify both downloads and publish
+        working-directory: assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          images=(DiagramStudio-*-arm64.dmg)
+          [[ ${#images[@]} == 1 ]]
+          version=${images[0]#DiagramStudio-}
+          version=${version%-arm64.dmg}
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          for arch in arm64 x86_64; do
+            sha256sum --check "DiagramStudio-$version-$arch.dmg.sha256"
+          done
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "Release v$version already exists. Update the version in build-app.sh." >&2
+            exit 1
+          fi
+          gh release create "v$version" DiagramStudio-*.dmg* \
+            --target "$GITHUB_SHA" --title "Diagram Studio $version" --generate-notes
